@@ -361,6 +361,7 @@
             box-shadow: 0 0 0 2px rgba(75, 119, 190, 0.1);
         }
     </style>
+    
     @endpush
 
     <div class="page-content" x-data="dashboardApp()" x-init="init()">

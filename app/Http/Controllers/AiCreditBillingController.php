@@ -6,9 +6,9 @@ use App\Models\Company;
 use App\Models\CompanyAiCreditTransaction;
 use App\Models\FrexoAiCreditSetting;
 use App\Services\FrexoAiCreditService;
+use App\Services\StripePaymentService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class AiCreditBillingController extends Controller
@@ -16,14 +16,19 @@ class AiCreditBillingController extends Controller
     /**
      * Display tenant AI Credits & Billing dashboard in ERP Settings.
      */
-    public function index(Request $request)
+    public function index(Request $request, StripePaymentService $stripeService)
     {
         $user = Auth::user();
-        $company = $user->company ?: Company::first();
+        if (!$user || !$user->company_id) {
+            abort(403, 'Unauthorized access to AI credits.');
+        }
+        $company = $user->company;
 
         if (!$company) {
             abort(404, 'Tenant company profile not found.');
         }
+
+        $company->loadMissing(['plan', 'users']);
 
         $balance = (float) ($company->frexo_ai_credits ?? 0.0);
         $isUnlimited = (bool) $company->frexo_ai_unlimited;
@@ -58,6 +63,10 @@ class AiCreditBillingController extends Controller
             return $pkg;
         })->toArray();
 
+        // Check if real Stripe is configured
+        $stripeConfigured = $stripeService->isConfigured();
+        $stripePublishableKey = $stripeService->getPublishableKey();
+
         return view('settings.ai-credits', compact(
             'company',
             'balance',
@@ -67,20 +76,84 @@ class AiCreditBillingController extends Controller
             'totalLifetimeRecharged',
             'transactions',
             'packages',
-            'creditSettings'
+            'creditSettings',
+            'stripeConfigured',
+            'stripePublishableKey'
         ));
     }
 
     /**
-     * Process credit card payment via Developer Sandbox & Stripe Test APIs.
-     * Validates card details (Luhn, Expiry, CVV).
-     * Strictly fails and denies credits if card details are invalid or test-declined.
+     * Process credit card payment.
+     * When Stripe keys are configured in .env: Redirects to official Stripe Checkout Session.
+     * When Stripe keys are NOT configured: Falls back to Developer Sandbox simulation.
      */
-    public function createCheckout(Request $request, FrexoAiCreditService $creditService)
-    {
+    public function createCheckout(
+        Request $request,
+        FrexoAiCreditService $creditService,
+        StripePaymentService $stripeService
+    ) {
+        $user = Auth::user();
+        if (!$user || !$user->company_id) {
+            return back()->with('error', 'Unauthorized access.');
+        }
+        $company = $user->company;
+
+        if (!$company) {
+            return back()->with('error', 'Company record not found.');
+        }
+
+        $creditSettings = FrexoAiCreditSetting::current();
+        $packages = collect($creditSettings->packages ?? [])->keyBy('id');
+
+        $packageId = $request->input('package_id');
+        $customCredits = $request->input('custom_credits');
+
+        $creditsToRecharge = 0;
+        $amountUsd = 0.0;
+        $packageName = 'Custom AI Credit Top-Up';
+
+        if (!empty($packageId) && $packages->has($packageId)) {
+            $pkg = $packages->get($packageId);
+            $creditsToRecharge = (float) $pkg['credits'];
+            $amountUsd = (float) $pkg['price_usd'];
+            $packageName = $pkg['name'] ?? ucfirst($packageId) . ' Pack';
+        } elseif (!empty($customCredits)) {
+            $minCredits = (int) ($creditSettings->min_custom_credits ?: 100);
+            if ((float) $customCredits < $minCredits) {
+                return back()->with('error', "Minimum custom top-up is {$minCredits} credits.")->withInput();
+            }
+            $creditsToRecharge = (float) $customCredits;
+            $amountUsd = round($creditsToRecharge * $creditSettings->per_credit_usd, 2);
+            $packageName = number_format($creditsToRecharge) . ' Custom Credits';
+            $packageId = 'custom';
+        } else {
+            return back()->with('error', 'Please select a package or specify a valid credit top-up quantity.');
+        }
+
+        // =========================================================================
+        // CASE 1: REAL STRIPE IS CONFIGURED (Production Live / Test with API keys)
+        // =========================================================================
+        if ($stripeService->isConfigured()) {
+            $sessionResult = $stripeService->createCheckoutSession(
+                $company,
+                $user,
+                $packageId ?: 'custom',
+                $packageName,
+                $creditsToRecharge,
+                $amountUsd
+            );
+
+            if ($sessionResult['success'] && !empty($sessionResult['url'])) {
+                return redirect()->away($sessionResult['url']);
+            }
+
+            return back()->with('error', $sessionResult['message'] ?? 'Unable to initialize Stripe Checkout Session. Please try again.');
+        }
+
+        // =========================================================================
+        // CASE 2: DEVELOPER SANDBOX SIMULATION (Fallback when no STRIPE_SECRET in .env)
+        // =========================================================================
         $validated = $request->validate([
-            'package_id' => ['nullable', 'string'],
-            'custom_credits' => ['nullable', 'numeric', 'min:100'],
             'cardholder_name' => ['required', 'string', 'min:3', 'max:100'],
             'card_number' => ['required', 'string', 'min:12', 'max:30'],
             'card_expiry' => ['required', 'string', 'regex:/^(0[1-9]|1[0-2])\/?([0-9]{2}|[0-9]{4})$/'],
@@ -91,34 +164,6 @@ class AiCreditBillingController extends Controller
             'card_expiry.regex' => 'Expiration date must be formatted as MM/YY (e.g. 12/28).',
             'card_cvc.regex' => 'Security code (CVC/CVV) must be 3 or 4 digits.',
         ]);
-
-        $user = Auth::user();
-        $company = $user->company ?: Company::first();
-
-        if (!$company) {
-            return back()->with('error', 'Company record not found.');
-        }
-
-        $creditSettings = FrexoAiCreditSetting::current();
-        $packages = collect($creditSettings->packages ?? [])->keyBy('id');
-
-        $creditsToRecharge = 0;
-        $amountUsd = 0.0;
-
-        if (!empty($validated['package_id']) && $packages->has($validated['package_id'])) {
-            $pkg = $packages->get($validated['package_id']);
-            $creditsToRecharge = (float) $pkg['credits'];
-            $amountUsd = (float) $pkg['price_usd'];
-        } elseif (!empty($validated['custom_credits'])) {
-            $minCredits = (int) ($creditSettings->min_custom_credits ?: 100);
-            if ((float) $validated['custom_credits'] < $minCredits) {
-                return back()->with('error', "Minimum custom top-up is {$minCredits} credits.")->withInput();
-            }
-            $creditsToRecharge = (float) $validated['custom_credits'];
-            $amountUsd = round($creditsToRecharge * $creditSettings->per_credit_usd, 2);
-        } else {
-            return back()->with('error', 'Please select a package or specify a valid credit top-up quantity.');
-        }
 
         // Clean Card Number (remove spaces, hyphens)
         $cleanCard = preg_replace('/\D/', '', $validated['card_number']);
@@ -140,8 +185,6 @@ class AiCreditBillingController extends Controller
         }
 
         // Stripe Developer Sandbox Declines Simulation Check:
-        // 4000 0000 0000 0002 -> Declined
-        // 4000 0000 0000 9999 -> Insufficient Funds
         if (str_ends_with($cleanCard, '0002') || str_ends_with($cleanCard, '0000')) {
             return back()->with('error', 'Payment Authorization Failed: Your card was declined by the issuer (Test decline triggered). No credits were added.')->withInput();
         }
@@ -154,7 +197,6 @@ class AiCreditBillingController extends Controller
         $chargeId = 'ch_test_' . strtolower(bin2hex(random_bytes(10)));
         $paymentIntentId = 'pi_test_' . strtolower(bin2hex(random_bytes(10)));
 
-        // Successfully verified test card payment!
         $tx = $creditService->rechargeCredits(
             $company,
             $creditsToRecharge,
@@ -171,13 +213,33 @@ class AiCreditBillingController extends Controller
                 'amount_paid' => $amountUsd,
                 'currency' => 'USD',
                 'status' => 'succeeded',
+                'notice' => 'Processed via Developer Sandbox simulation. Configure STRIPE_SECRET in .env for live Stripe payments.',
             ]
         );
 
         return redirect()->route('settings.ai-credits')->with(
             'success',
-            "Payment Authorized! Charged $" . number_format($amountUsd, 2) . " USD to Visa ending in {$last4}. Added " . number_format($creditsToRecharge) . " Frexo AI credits. Current balance: " . number_format($tx->balance_after, 2) . " credits."
+            "[SANDBOX MODE] Payment Simulated! Charged $" . number_format($amountUsd, 2) . " USD. Added " . number_format($creditsToRecharge) . " credits. (Add STRIPE_SECRET in .env for official Stripe Checkout)."
         );
+    }
+
+    /**
+     * Handle return from official Stripe Checkout Session.
+     */
+    public function callback(Request $request, StripePaymentService $stripeService)
+    {
+        $sessionId = $request->query('session_id');
+        if (!$sessionId) {
+            return redirect()->route('settings.ai-credits')->with('error', 'No checkout session ID provided.');
+        }
+
+        $fulfillment = $stripeService->verifyAndFulfillSession($sessionId);
+
+        if ($fulfillment['success']) {
+            return redirect()->route('settings.ai-credits')->with('success', $fulfillment['message']);
+        }
+
+        return redirect()->route('settings.ai-credits')->with('error', $fulfillment['message']);
     }
 
     /**
@@ -196,7 +258,14 @@ class AiCreditBillingController extends Controller
         ]);
 
         $user = Auth::user();
-        $company = $user->company ?: Company::first();
+        if (!$user || !$user->company_id) {
+            return back()->with('error', 'Unauthorized access.');
+        }
+        $company = $user->company;
+
+        if (!$company) {
+            return back()->with('error', 'Company record not found.');
+        }
 
         $slipPath = null;
         if ($request->hasFile('deposit_slip')) {

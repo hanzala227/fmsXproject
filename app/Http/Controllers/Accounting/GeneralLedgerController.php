@@ -21,7 +21,7 @@ class GeneralLedgerController extends Controller
     public function index()
     {
         $offices = Office::where('is_active', true)->orderBy('name')->get();
-        $companyId = auth()->user()->company_id ?? 1;
+        $companyId = $this->getCompanyId();
         $glAccounts = $this->getGLAccounts($companyId);
 
         return view('accounting.general-ledger', compact('offices', 'glAccounts'));
@@ -29,83 +29,21 @@ class GeneralLedgerController extends Controller
 
     /**
      * Get available GL accounts for the filter dropdowns.
+     * Strictly uses the 46 official GL Accounts from AccountingAccountMap.
      */
-    private function getGLAccounts(?int $companyId = null, float $priorNetIncome = 0.0): array
+    private function getGLAccounts(?int $companyId = null): array
     {
-        $baseAccounts = [
-            ['code' => '1000', 'name' => 'Cash & Cash Equivalents', 'type' => 'debit'],
-            ['code' => '1200', 'name' => 'Accounts Receivable', 'type' => 'debit'],
-            ['code' => '1300', 'name' => 'Withholding Tax / TDS Receivable', 'type' => 'debit'],
-            ['code' => '2000', 'name' => 'Accounts Payable', 'type' => 'credit'],
-            ['code' => '2100', 'name' => 'Withholding Tax / TDS Payable', 'type' => 'credit'],
-            ['code' => '3000', 'name' => "Owner's Capital / Opening Equity", 'type' => 'credit'],
-        ];
-
-        // Include Retained Earnings (Prior Net Income) if prior revenues/costs exist
-        if (abs($priorNetIncome) > 0.001) {
-            $baseAccounts[] = [
-                'code' => '3100',
-                'name' => 'Retained Earnings (Prior Periods)',
-                'type' => 'credit',
+        $defs = \App\Services\AccountingAccountMap::getOfficialAccountDefinitions();
+        $accounts = [];
+        foreach ($defs as $code => $d) {
+            $accounts[] = [
+                'code' => $d['code'],
+                'name' => $d['name'],
+                'type' => $d['type'],
             ];
         }
-
-        $baseAccounts[] = ['code' => '4000', 'name' => 'Freight & Operating Revenue', 'type' => 'credit'];
-        $baseAccounts[] = ['code' => '4900', 'name' => 'Sales Discounts Allowed', 'type' => 'debit'];
-        $baseAccounts[] = ['code' => '5000', 'name' => 'Cost of Freight & Operating Expenses', 'type' => 'debit'];
-        $baseAccounts[] = ['code' => '5900', 'name' => 'Purchase Discounts Earned', 'type' => 'credit'];
-
-        // Include any GL accounts from gl_accounts (and fallback legacy gl_codes) that have posted journal entries for this company
-        $usedGlIds = DB::table('journal_entry_lines')
-            ->join('journal_entries', 'journal_entries.id', '=', 'journal_entry_lines.journal_entry_id')
-            ->whereNull('journal_entries.deleted_at')
-            ->where('journal_entries.status', '=', 'POSTED')
-            ->when($companyId, fn($q) => $q->where('journal_entries.company_id', $companyId))
-            ->distinct()
-            ->pluck('journal_entry_lines.gl_account_id')
-            ->filter()
-            ->all();
-
-        if (!empty($usedGlIds)) {
-            $extraGlAccs = DB::table('gl_accounts')
-                ->whereIn('id', $usedGlIds)
-                ->where('is_active', 1)
-                ->get();
-            $matchedAccIds = [];
-            foreach ($extraGlAccs as $gl) {
-                $matchedAccIds[] = $gl->id;
-                $code = (string) $gl->code;
-                if (!in_array($code, array_column($baseAccounts, 'code'))) {
-                    $normalType = in_array(strtoupper($gl->type), ['ASSET', 'EXPENSE']) ? 'debit' : 'credit';
-                    $baseAccounts[] = [
-                        'code' => $code,
-                        'name' => $gl->name ?: 'General Ledger Account',
-                        'type' => $normalType,
-                    ];
-                }
-            }
-
-            $unmatchedGlIds = array_diff($usedGlIds, $matchedAccIds);
-            if (!empty($unmatchedGlIds)) {
-                $extraGlCodes = DB::table('gl_codes')
-                    ->whereIn('id', $unmatchedGlIds)
-                    ->when($companyId, fn($q) => $q->where('company_id', $companyId))
-                    ->get();
-                foreach ($extraGlCodes as $gl) {
-                    $code = (string) $gl->gl_code;
-                    if (!in_array($code, array_column($baseAccounts, 'code'))) {
-                        $baseAccounts[] = [
-                            'code' => $code,
-                            'name' => $gl->gl_name_eng ?: ($gl->gl_name_local ?: 'General Ledger Account'),
-                            'type' => 'debit',
-                        ];
-                    }
-                }
-            }
-        }
-
-        usort($baseAccounts, fn($a, $b) => strcmp($a['code'], $b['code']));
-        return $baseAccounts;
+        usort($accounts, fn($a, $b) => strcmp($a['code'], $b['code']));
+        return $accounts;
     }
 
     /**
@@ -113,24 +51,7 @@ class GeneralLedgerController extends Controller
      */
     private function toUSD(float $amount, ?string $currCode, $modelRate = null): float
     {
-        if ($modelRate && (float) $modelRate > 0) {
-            return ((float) $modelRate != 1.0) ? round($amount / (float) $modelRate, 2) : $amount;
-        }
-        $currCode = $currCode ?: 'USD';
-        if ($currCode === 'USD') return $amount;
-
-        $rateRecord = DB::table('currency_rates')
-            ->where('from_currency', $currCode)
-            ->where('to_currency', 'USD')
-            ->orderByDesc('as_of_date')
-            ->first();
-        if ($rateRecord && (float) $rateRecord->rate_internal > 0) {
-            $rate = (float) $rateRecord->rate_internal;
-        } else {
-            $curr = Currency::where('code', $currCode)->first();
-            $rate = ($curr && (float) $curr->exchange_rate > 0) ? (float) $curr->exchange_rate : 1.0;
-        }
-        return ($rate > 0 && $rate != 1.0) ? round($amount / $rate, 2) : $amount;
+        return \App\Services\AccountingLedgerService::toUSD($amount, $currCode, $modelRate);
     }
 
     /**
@@ -138,6 +59,8 @@ class GeneralLedgerController extends Controller
      */
     public function view(Request $request)
     {
+        @ini_set('memory_limit', '512M');
+        @set_time_limit(300);
         $validator = Validator::make($request->all(), [
             'period_from'  => 'nullable|date',
             'period_to'    => 'nullable|date|after_or_equal:period_from',
@@ -157,45 +80,17 @@ class GeneralLedgerController extends Controller
         $reportType = $request->input('report_type', 'summary');
         $glFrom     = $request->input('gl_from');
         $glTo       = $request->input('gl_to');
-        $companyId  = auth()->user()->company_id ?? 1;
+        $companyId  = $this->getCompanyId();
 
-        // Calculate prior AR and AP for Retained Earnings (Prior Net Income)
-        $priorAR = Invoice::reportable()
-            ->where('company_id', $companyId)
-            ->where('type', 'AR')
-            ->where('invoice_date', '<', $periodFrom)
-            ->when($officeId, fn($q) => $q->where('office_id', $officeId))
-            ->get()
-            ->sum(fn($i) => ($i->document_type === 'CN' ? -1 : 1) * $this->toUSD((float) $i->total_amount, $i->currency?->code, $i->exchange_rate));
-
-        $priorAP = Invoice::reportable()
-            ->where('company_id', $companyId)
-            ->where('type', 'AP')
-            ->where('invoice_date', '<', $periodFrom)
-            ->when($officeId, fn($q) => $q->where('office_id', $officeId))
-            ->get()
-            ->sum(fn($i) => (in_array(strtoupper($i->document_type ?? ''), ['DN', 'CN']) ? -1 : 1) * $this->toUSD((float) $i->total_amount, $i->currency?->code, $i->exchange_rate));
-
-        $priorCustDisc = AccountingPayment::where('company_id', $companyId)
-            ->where('type', 'RECEIVED')->where('payment_date', '<', $periodFrom)
-            ->whereNull('void_date')->whereNull('cancelled_at')
-            ->when($officeId, fn($q) => $q->where('office_id', $officeId))
-            ->with('currency')->get()
-            ->sum(fn($p) => $this->toUSD((float) ($p->discount ?? 0), $p->currency?->code, $p->exchange_rate));
-
-        $priorVendDisc = AccountingPayment::where('company_id', $companyId)
-            ->where('type', 'MADE')->where('payment_date', '<', $periodFrom)
-            ->whereNull('void_date')->whereNull('cancelled_at')
-            ->when($officeId, fn($q) => $q->where('office_id', $officeId))
-            ->with('currency')->get()
-            ->sum(fn($p) => $this->toUSD((float) ($p->discount ?? 0), $p->currency?->code, $p->exchange_rate));
-
-        $priorNetIncome = round($priorAR - $priorAP - $priorCustDisc + $priorVendDisc, 2);
+        // Unified calculation source from AccountingLedgerService
+        // Opening balances (including Retained Earnings 30102) strictly come from AccountingLedgerService
+        $ledger = app(\App\Services\AccountingLedgerService::class)->getLedgerBalances($companyId, $periodTo, $periodFrom, $officeId);
+        $ledgerAccountsByCode = collect($ledger['accounts'])->keyBy('code');
 
         $accounts = [];
 
         // Build GL accounts list with optional range filter
-        $allAccounts = $this->getGLAccounts($companyId, $priorNetIncome);
+        $allAccounts = $this->getGLAccounts($companyId);
         if ($glFrom) {
             $allAccounts = array_filter($allAccounts, fn($a) => $a['code'] >= $glFrom);
         }
@@ -207,26 +102,17 @@ class GeneralLedgerController extends Controller
             $code = $glAccount['code'];
             $name = $glAccount['name'];
             $type = $glAccount['type'] ?? 'debit';
+            $ledgerAcc = $ledgerAccountsByCode->get($code);
 
-            // Calculate opening balance (sum of all transactions before period_from)
-            $openingBalance = $this->calculateOpeningBalance($code, $periodFrom, $officeId, $companyId, $priorNetIncome);
+            $opVal = $ledgerAcc ? (float) $ledgerAcc['opening_balance'] : 0.0;
+            $clVal = $ledgerAcc ? (float) $ledgerAcc['closing_balance'] : 0.0;
+            $totalDebit = $ledgerAcc ? (float) $ledgerAcc['debit'] : 0.0;
+            $totalCredit = $ledgerAcc ? (float) $ledgerAcc['credit'] : 0.0;
 
-            // Get transactions in period
-            $transactions = $this->getTransactions($code, $periodFrom, $periodTo, $officeId, $companyId, $reportType, $openingBalance, $type);
-
-            $totalDebit  = round(array_sum(array_column($transactions, 'debit')), 2);
-            $totalCredit = round(array_sum(array_column($transactions, 'credit')), 2);
-
-            // Closing balance matches final running balance or opening + activity
-            if (!empty($transactions)) {
-                $closingBalance = end($transactions)['running_balance'];
-            } else {
-                $closingBalance = $openingBalance;
-            }
+            // Get transactions in period for audit detail
+            $transactions = $this->getTransactions($code, $periodFrom, $periodTo, $officeId, $companyId, $reportType, $opVal, $type);
 
             $isDeb = ($type === 'debit');
-            $opVal = round($openingBalance, 2);
-            $clVal = round($closingBalance, 2);
 
             $openingDebit  = $isDeb ? max(0.0, $opVal) : max(0.0, -$opVal);
             $openingCredit = $isDeb ? max(0.0, -$opVal) : max(0.0, $opVal);
@@ -237,39 +123,62 @@ class GeneralLedgerController extends Controller
             $closingType = $isDeb ? ($clVal >= 0 ? 'Dr' : 'Cr') : ($clVal >= 0 ? 'Cr' : 'Dr');
 
             // Abnormal balance detection
-            $isAbnormal = ($clVal < -0.001);
+            $contraAccounts = ['20302', '20301'];
+            $isAbnormal = (!in_array($code, $contraAccounts) && $clVal < -0.001);
             $abnormalLabel = $isAbnormal
                 ? ($isDeb ? 'Abnormal Credit Balance (Negative Asset/Expense)' : 'Abnormal Debit Balance (Overpaid/Deficit)')
                 : null;
 
             $accounts[] = [
-                'code'              => $code,
-                'name'              => $name,
-                'type'              => $type,
-                'opening_balance'   => $opVal,
-                'opening_debit'     => $openingDebit,
-                'opening_credit'    => $openingCredit,
-                'opening_type'      => $openingType,
-                'transactions'      => $transactions,
-                'total_debit'       => $totalDebit,
-                'total_credit'      => $totalCredit,
-                'closing_balance'   => $clVal,
-                'closing_debit'     => $closingDebit,
-                'closing_credit'    => $closingCredit,
-                'closing_type'      => $closingType,
-                'is_abnormal'       => $isAbnormal,
-                'abnormal_label'    => $abnormalLabel,
+                'code'            => $code,
+                'name'            => $name,
+                'type'            => $type,
+                'opening_balance' => round($opVal, 2),
+                'closing_balance' => round($clVal, 2),
+                'debit'           => round($totalDebit, 2),
+                'credit'          => round($totalCredit, 2),
+                'opening_debit'   => round($openingDebit, 2),
+                'opening_credit'  => round($openingCredit, 2),
+                'opening_type'    => $openingType,
+                'total_debit'     => round($totalDebit, 2),
+                'total_credit'    => round($totalCredit, 2),
+                'closing_debit'   => round($closingDebit, 2),
+                'closing_credit'  => round($closingCredit, 2),
+                'closing_type'    => $closingType,
+                'is_abnormal'     => $isAbnormal,
+                'abnormal_label'  => $abnormalLabel,
                 'transaction_count' => count($transactions),
+                'transactions'    => $transactions,
             ];
         }
 
-        // Grand totals with strict debit/credit separation
-        $grandTotalDebit    = round(array_sum(array_column($accounts, 'total_debit')), 2);
-        $grandTotalCredit   = round(array_sum(array_column($accounts, 'total_credit')), 2);
-        $totalOpeningDebit  = round(array_sum(array_column($accounts, 'opening_debit')), 2);
-        $totalOpeningCredit = round(array_sum(array_column($accounts, 'opening_credit')), 2);
-        $totalClosingDebit  = round(array_sum(array_column($accounts, 'closing_debit')), 2);
-        $totalClosingCredit = round(array_sum(array_column($accounts, 'closing_credit')), 2);
+        // Pagination (applied after building the full accounts array)
+        $perPage = (int) $request->input('per_page', 50);
+        $page = (int) $request->input('page', 1);
+        $total = count($accounts);
+        $slice = array_slice($accounts, ($page - 1) * $perPage, $perPage);
+        $paginated = new \Illuminate\Pagination\LengthAwarePaginator(
+            $slice,
+            $total,
+            $perPage,
+            $page,
+            ['path' => $request->url(), 'query' => $request->query()]
+        );
+        $accounts = $paginated->items();
+        $pagination = [
+            'current_page' => $paginated->currentPage(),
+            'per_page' => $paginated->perPage(),
+            'total' => $paginated->total(),
+            'last_page' => $paginated->lastPage(),
+        ];
+
+        // Grand totals from unified ledger service
+        $grandTotalDebit    = $ledger['total_debits'];
+        $grandTotalCredit   = $ledger['total_credits'];
+        $totalOpeningDebit  = $ledger['total_opening_debits'];
+        $totalOpeningCredit = $ledger['total_opening_credits'];
+        $totalClosingDebit  = $ledger['total_closing_debits'];
+        $totalClosingCredit = $ledger['total_closing_credits'];
 
         // Strict 3-Way Independent Audit Validations
         $openingBalanced = abs($totalOpeningDebit - $totalOpeningCredit) < 0.01;
@@ -288,6 +197,7 @@ class GeneralLedgerController extends Controller
             'office_id'   => $officeId,
             'report_type' => $reportType,
             'accounts'    => $accounts,
+            'pagination'  => $pagination,
             'summary'     => [
                 'grand_total_debit'    => $grandTotalDebit,
                 'grand_total_credit'   => $grandTotalCredit,
@@ -305,7 +215,7 @@ class GeneralLedgerController extends Controller
                 'opening_variance'     => $openingVariance,
                 'period_variance'      => $periodVariance,
                 'closing_variance'     => $closingVariance,
-                'account_count'        => count($accounts),
+                'account_count'        => $total,
                 'total_transactions'   => array_sum(array_column($accounts, 'transaction_count')),
             ],
         ]);
@@ -317,7 +227,10 @@ class GeneralLedgerController extends Controller
     private function calculateOpeningBalance(string $glCode, string $periodFrom, ?int $officeId, int $companyId, float $priorNetIncome = 0.0): float
     {
         switch ($glCode) {
-            case '1000': // Cash & Cash Equivalents
+            case '1000':
+            case '10201': // Cash on Hand
+            case '10202': // Cash in Bank Local
+            case '10203': // Cash in Bank Foreign
                 $banks = DB::table('banks')
                     ->where('company_id', $companyId)
                     ->where('is_active', 1)
@@ -344,7 +257,8 @@ class GeneralLedgerController extends Controller
 
                 return $initialCash + $priorRec - $priorPay;
 
-            case '1200': // Accounts Receivable (Asset: Debit normal)
+            case '1200':
+            case '10102': // Accounts Receivable (Asset: Debit normal)
                 $arPrior = Invoice::reportable()
                     ->where('company_id', $companyId)
                     ->where('type', 'AR')
@@ -367,7 +281,8 @@ class GeneralLedgerController extends Controller
 
                 return $arPrior - $arRecPrior;
 
-            case '1300': // Withholding Tax / TDS Receivable (Asset: Debit normal)
+            case '1300':
+            case '10101': // Withholding Tax / TDS Receivable (Asset: Debit normal)
                 return (float) AccountingPayment::where('company_id', $companyId)
                     ->where('type', 'RECEIVED')
                     ->where('payment_date', '<', $periodFrom)
@@ -378,7 +293,8 @@ class GeneralLedgerController extends Controller
                     ->get()
                     ->sum(fn($p) => $this->toUSD((float) ($p->tds_tax ?? 0), $p->currency?->code, $p->exchange_rate));
 
-            case '2000': // Accounts Payable (Liability: Credit normal)
+            case '2000':
+            case '20101': // Accounts Payable (Liability: Credit normal)
                 $apPrior = Invoice::reportable()
                     ->where('company_id', $companyId)
                     ->where('type', 'AP')
@@ -401,7 +317,8 @@ class GeneralLedgerController extends Controller
 
                 return $apPrior - $apPayPrior;
 
-            case '2100': // Withholding Tax / TDS Payable (Liability: Credit normal)
+            case '2100':
+            case '20301': // Withholding Tax / TDS Payable (Liability: Credit normal)
                 return (float) AccountingPayment::where('company_id', $companyId)
                     ->where('type', 'MADE')
                     ->where('payment_date', '<', $periodFrom)
@@ -412,20 +329,30 @@ class GeneralLedgerController extends Controller
                     ->get()
                     ->sum(fn($p) => $this->toUSD((float) ($p->tds_tax ?? 0), $p->currency?->code, $p->exchange_rate));
 
-            case '3000': // Owner's Capital / Opening Equity (Equity: Credit normal)
+            case '20302': // VAT Payable
+                return 0.0;
+
+            case '3000':
+            case '30101': // Owner's Capital / Opening Equity (Equity: Credit normal)
                 $banks = DB::table('banks')
                     ->where('company_id', $companyId)
                     ->where('is_active', 1)
                     ->get();
                 return (float) $banks->sum(fn($b) => $this->toUSD((float) $b->initial_amount, $b->currency));
 
-            case '3100': // Retained Earnings (Prior Periods) - Equity (Credit normal)
+            case '3100':
+            case '30102': // Retained Earnings (Prior Periods) - Equity (Credit normal)
                 return (float) $priorNetIncome;
 
-            case '4000': // Revenue (Nominal account)
-            case '4900': // Sales Discounts Allowed (Nominal account)
-            case '5000': // Expenses (Nominal account)
-            case '5900': // Purchase Discounts Earned (Nominal account)
+            case '4000':
+            case '4900':
+            case '40101': case '40102': case '40103': case '40104': case '40105':
+            case '40106': case '40107': case '40108': case '40109': case '40110':
+            case '5000':
+            case '5900':
+            case '50101': case '50102': case '50103': case '50104': case '50105':
+            case '50106': case '50107': case '50108': case '50109': case '50110':
+            case '50111': case '50112': case '50113': case '50114': case '50115': case '50116':
                 return 0.0;
 
             default:
@@ -469,7 +396,10 @@ class GeneralLedgerController extends Controller
         $transactions = [];
 
         switch ($glCode) {
-            case '1000': // Cash - show receipts (Debit) and payments (Credit)
+            case '1000':
+            case '10201': // Cash on Hand
+            case '10202': // Cash in Bank Local
+            case '10203': // Cash in Bank Foreign
                 $receipts = AccountingPayment::where('company_id', $companyId)
                     ->where('type', 'RECEIVED')
                     ->whereBetween('payment_date', [$periodFrom, $periodTo])
@@ -517,7 +447,8 @@ class GeneralLedgerController extends Controller
                 }
                 break;
 
-            case '1200': // AR - show AR invoices (Debit) and payments received (Credit)
+            case '1200':
+            case '10102': // AR - show AR invoices (Debit) and payments received (Credit)
                 $invoices = Invoice::reportable()
                     ->where('company_id', $companyId)
                     ->where('type', 'AR')
@@ -569,7 +500,8 @@ class GeneralLedgerController extends Controller
                 }
                 break;
 
-            case '1300': // TDS Receivable
+            case '1300':
+            case '10101': // TDS Receivable / Recoverable Input Tax
                 $tdsRecPayments = AccountingPayment::where('company_id', $companyId)
                     ->where('type', 'RECEIVED')
                     ->where('tds_tax', '>', 0)
@@ -596,7 +528,8 @@ class GeneralLedgerController extends Controller
                 }
                 break;
 
-            case '2000': // AP - show AP invoices (Credit) and payments made (Debit)
+            case '2000':
+            case '20101': // AP - show AP invoices (Credit) and payments made (Debit)
                 $invoices = Invoice::reportable()
                     ->where('company_id', $companyId)
                     ->where('type', 'AP')
@@ -648,7 +581,8 @@ class GeneralLedgerController extends Controller
                 }
                 break;
 
-            case '2100': // TDS Payable
+            case '2100':
+            case '20301': // TDS Payable
                 $tdsPayPayments = AccountingPayment::where('company_id', $companyId)
                     ->where('type', 'MADE')
                     ->where('tds_tax', '>', 0)
@@ -671,6 +605,32 @@ class GeneralLedgerController extends Controller
                         'partner'     => $p->tradePartner?->name ?? '',
                         'invoice_no'  => $p->invoice?->invoice_no ?? '',
                         'method'      => $p->payment_method ?? '',
+                    ];
+                }
+                break;
+
+            case '20302': // VAT Payable (Output Tax)
+                $vatInvoices = Invoice::reportable()
+                    ->where('company_id', $companyId)
+                    ->where('type', 'AR')
+                    ->where('tax_total', '>', 0)
+                    ->whereBetween('invoice_date', [$periodFrom, $periodTo])
+                    ->when($officeId, fn($q) => $q->where('office_id', $officeId))
+                    ->with(['billTo', 'currency'])
+                    ->get();
+
+                foreach ($vatInvoices as $inv) {
+                    $isCN = strtoupper($inv->document_type ?? '') === 'CN';
+                    $taxUSD = $this->toUSD((float) $inv->tax_total, $inv->currency?->code, $inv->exchange_rate);
+                    $transactions[] = [
+                        'date'        => $inv->invoice_date?->format('Y-m-d') ?? '',
+                        'reference'   => $inv->invoice_no ?? '',
+                        'description' => ($isCN ? 'VAT Reversal (CN) - ' : 'VAT Output Tax - ') . ($inv->billTo?->name ?? 'N/A'),
+                        'debit'       => $isCN ? $taxUSD : 0.0,
+                        'credit'      => $isCN ? 0.0 : $taxUSD,
+                        'partner'     => $inv->billTo?->name ?? '',
+                        'invoice_no'  => $inv->invoice_no ?? '',
+                        'method'      => '',
                     ];
                 }
                 break;
@@ -729,7 +689,9 @@ class GeneralLedgerController extends Controller
                 }
                 break;
 
-            case '4000': // Revenue - show AR invoices (Credit) & CN (Debit)
+            case '4000':
+            case '40101': case '40102': case '40103': case '40104': case '40105':
+            case '40106': case '40107': case '40108': case '40109': case '40110':
                 $invoices = Invoice::reportable()
                     ->where('company_id', $companyId)
                     ->where('type', 'AR')
@@ -740,7 +702,9 @@ class GeneralLedgerController extends Controller
 
                 foreach ($invoices as $inv) {
                     $isCN = strtoupper($inv->document_type ?? '') === 'CN';
-                    $amt = $this->toUSD((float) $inv->total_amount, $inv->currency?->code, $inv->exchange_rate);
+                    $taxTotal = (float)($inv->tax_total ?? 0);
+                    $subtotal = ($taxTotal > 0) ? max(0.0, (float)$inv->total_amount - min($taxTotal, abs((float)$inv->total_amount))) : (float)$inv->total_amount;
+                    $amt = $this->toUSD($subtotal, $inv->currency?->code, $inv->exchange_rate);
                     $transactions[] = [
                         'date'        => $inv->invoice_date?->format('Y-m-d') ?? '',
                         'reference'   => $inv->invoice_no ?? '',
@@ -754,7 +718,10 @@ class GeneralLedgerController extends Controller
                 }
                 break;
 
-            case '5000': // Expenses - show AP invoices (Debit) & DN (Credit)
+            case '5000':
+            case '50101': case '50102': case '50103': case '50104': case '50105':
+            case '50106': case '50107': case '50108': case '50109': case '50110':
+            case '50111': case '50112': case '50113': case '50114': case '50115': case '50116':
                 $invoices = Invoice::reportable()
                     ->where('company_id', $companyId)
                     ->where('type', 'AP')
@@ -765,7 +732,9 @@ class GeneralLedgerController extends Controller
 
                 foreach ($invoices as $inv) {
                     $isCostReduction = in_array(strtoupper($inv->document_type ?? ''), ['DN', 'CN']);
-                    $amt = $this->toUSD((float) $inv->total_amount, $inv->currency?->code, $inv->exchange_rate);
+                    $taxTotal = (float)($inv->tax_total ?? 0);
+                    $subtotal = ($taxTotal > 0) ? max(0.0, (float)$inv->total_amount - min($taxTotal, abs((float)$inv->total_amount))) : (float)$inv->total_amount;
+                    $amt = $this->toUSD($subtotal, $inv->currency?->code, $inv->exchange_rate);
                     $transactions[] = [
                         'date'        => $inv->invoice_date?->format('Y-m-d') ?? '',
                         'reference'   => $inv->invoice_no ?? '',
@@ -850,6 +819,8 @@ class GeneralLedgerController extends Controller
      */
     public function printReport(Request $request)
     {
+        @ini_set('memory_limit', '512M');
+        @set_time_limit(300);
         $data = $this->view($request)->getData(true);
 
         return view('accounting.general-ledger-print', [
@@ -866,6 +837,8 @@ class GeneralLedgerController extends Controller
      */
     public function exportExcel(Request $request)
     {
+        @ini_set('memory_limit', '512M');
+        @set_time_limit(300);
         $data = $this->view($request)->getData(true);
         $accounts = $data['accounts'] ?? [];
         $summary  = $data['summary'] ?? [];

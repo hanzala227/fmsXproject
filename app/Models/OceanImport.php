@@ -7,10 +7,12 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 use App\Traits\BelongsToTenant;
+use App\Traits\GuardsShipmentDeletion;
+use App\Traits\LogsShipmentActivity;
 
 class OceanImport extends Model
 {
-    use HasFactory, SoftDeletes, BelongsToTenant;
+    use HasFactory, SoftDeletes, BelongsToTenant, GuardsShipmentDeletion, LogsShipmentActivity;
 
     protected $fillable = [
         'company_id', 'file_no', 'mbl_no', 'post_date', 'office_id', 'op_id', 
@@ -32,7 +34,8 @@ class OceanImport extends Model
         'c_released_date', 'released_by_id',         'is_ror', 'is_hold', 
         'door_delivery_date', 'trucker_id', 'expiry_date', 'sales_type', 'incoterm_id',
         'color', 'is_blocked', 'routes',
-        'lfd', 'is_do_sent', 'do_sent_date', 'transportation'
+        'lfd', 'is_do_sent', 'do_sent_date', 'transportation',
+        'is_financially_locked', 'financially_locked_at', 'financially_locked_by', 'financial_lock_override_reason',
     ];
 
     protected $casts = [

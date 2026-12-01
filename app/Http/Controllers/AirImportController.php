@@ -13,6 +13,7 @@ use App\Models\Currency;
 use App\Models\Charge;
 use App\Models\ShipmentStatusLog;
 use App\Services\AirImportService;
+use Illuminate\Support\Facades\DB;
 use App\Services\ShipmentMemoAutoPopulationService;
 use App\Http\Requests\StoreAirImportRequest;
 use App\Http\Requests\UpdateAirImportRequest;
@@ -61,8 +62,8 @@ class AirImportController extends Controller
         }
 
         $shipments = $query->latest()->paginate(20)->withQueryString();
-        $companyId = auth()->user()?->company_id;
-        $users = \App\Models\User::when($companyId, fn($q) => $q->where('company_id', $companyId))->orderBy('name')->get();
+        $companyId = $this->getCompanyId(false);
+        $users = $this->scopeTenant(\App\Models\User::query(), $companyId)->orderBy('name')->get();
 
         if ($request->ajax() || $request->wantsJson()) {
             return response()->json([
@@ -121,8 +122,8 @@ class AirImportController extends Controller
         }
 
         $shipments = $query->latest()->paginate(20)->withQueryString();
-        $companyId = auth()->user()?->company_id;
-        $users = \App\Models\User::when($companyId, fn($q) => $q->where('company_id', $companyId))->orderBy('name')->get();
+        $companyId = $this->getCompanyId(false);
+        $users = $this->scopeTenant(\App\Models\User::query(), $companyId)->orderBy('name')->get();
 
         if ($request->ajax() || $request->wantsJson()) {
             return response()->json([
@@ -140,10 +141,13 @@ class AirImportController extends Controller
 
     public function create(Request $request)
     {
-        $companyId = auth()->user()?->company_id;
-        $offices = Office::where('is_active', true)->get();
+        $companyId = $this->getCompanyId(false);
+        $offices = Office::where('company_id', $companyId)->where('is_active', true)->get();
+        if ($offices->isEmpty()) {
+            $offices = Office::where('is_active', true)->get();
+        }
         $ports = Port::where('type', 'AIR')->orderByRaw("CASE WHEN code IN ('DAC', 'DXB', 'JFK', 'LHR', 'KHI') THEN 1 ELSE 2 END")->orderBy('name')->take(25)->get();
-        $users = \App\Models\User::when($companyId, fn($q) => $q->where('company_id', $companyId))->orderBy('name')->get();
+        $users = $this->scopeTenant(\App\Models\User::query(), $companyId)->orderBy('name')->get();
         $packageUnits = \App\Models\PackageUnit::all();
         $containerTypes = ContainerType::all();
         $incoterms = \App\Models\Incoterm::all();
@@ -169,7 +173,7 @@ class AirImportController extends Controller
         if ($forwarders->isEmpty()) $forwarders = $allAgents;
         if ($coloaders->isEmpty()) $coloaders = $allAgents;
         
-        $page = $request->route()->getName();
+        $page = $request->route()?->getName() ?? $request->segment(2) ?? 'create';
         $quotations = \App\Models\Quotation::with(['customer', 'salesPerson', 'pol', 'pod', 'carrier', 'op', 'items.currency'])->forModule('Air Import')->latest()->get();
         
         $chargesData = collect();
@@ -186,8 +190,10 @@ class AirImportController extends Controller
     {
         $shipment = $this->airImportService->store($request->validated());
 
-        return redirect()->route('air-import.edit', $shipment->id)
-            ->with('success', 'Air Import Shipment created successfully.');
+        $tab = $request->input('active_tab', 'basic');
+        return redirect()->route('air-import.edit', ['air_import' => $shipment->id, 'tab' => $tab])
+            ->with('success', 'Air Import Shipment created successfully.')
+            ->with('active_tab', $tab);
     }
 
     public function show($id)
@@ -214,6 +220,7 @@ class AirImportController extends Controller
 
     public function edit(AirImport $airImport)
     {
+        $companyId = $this->getCompanyId(false);
         $airImport->load([
             'hbls.customer', 'hbls.shipper', 'hbls.consignee',
             'charges.currency', 'documents', 'containers',
@@ -260,7 +267,7 @@ class AirImportController extends Controller
         
         $offices = Office::where('is_active', true)->get();
         $ports = Port::orderBy('name')->latest()->take(10)->get();
-        $users = \App\Models\User::orderBy('name')->get();
+        $users = $this->scopeTenant(\App\Models\User::query(), $companyId)->orderBy('name')->get();
         $packageUnits = \App\Models\PackageUnit::all();
         $containerTypes = ContainerType::all();
         $incoterms = \App\Models\Incoterm::all();
@@ -312,6 +319,7 @@ class AirImportController extends Controller
                 'roe' => 1.0,
                 'invoice_no' => $c->invoice_no ?? ($c->inv_no ?? ''),
                 'inv_no' => $c->inv_no ?? ($c->invoice_no ?? ''),
+                'invoice_id' => $c->invoice_id ?? null,
                 'is_invoiced' => $c->is_invoiced,
                 'financial_date' => !empty($c->invoice_date) ? (is_string($c->invoice_date) ? substr($c->invoice_date, 0, 10) : $c->invoice_date->format('Y-m-d')) : date('Y-m-d'),
                 'seal_no2' => $c->seal_no2 ?? '',
@@ -358,26 +366,49 @@ class AirImportController extends Controller
 
     public function update(UpdateAirImportRequest $request, AirImport $airImport)
     {
+        if ($airImport->is_financially_locked && !($request->boolean('lock_override') && auth()->user()?->canOverrideFinancialLock())) {
+            $msg = 'Financial Lock Enforced: This air shipment file is financially locked. Editing weights, buy/sell rates, or operational parameters is prohibited. Controller/CFO override is required.';
+            if ($request->wantsJson() || $request->ajax()) {
+                return response()->json(['success' => false, 'message' => $msg], 403);
+            }
+            abort(403, $msg);
+        }
         $this->airImportService->update($airImport, $request->validated());
 
-        return back()->with('success', 'Air Import Shipment updated successfully.');
+        $tab = $request->input('active_tab', 'basic');
+        if ($request->wantsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'id' => $airImport->id,
+                'tab' => $tab,
+                'message' => 'Air Import Shipment updated successfully.'
+            ]);
+        }
+
+        return redirect()->route('air-import.edit', ['air_import' => $airImport->id, 'tab' => $tab])
+            ->with('success', 'Air Import Shipment updated successfully.')
+            ->with('active_tab', $tab);
     }
 
-    public function mblList()
+    public function mblList(Request $request)
     {
-        $shipments = AirImport::with(['office', 'operator', 'carrier'])
+        $companyId = $this->getCompanyId(false);
+        $shipments = $this->scopeTenant(AirImport::query(), $companyId)->with(['office', 'operator', 'carrier'])
             ->latest()
             ->paginate(20);
-        $users = \App\Models\User::when(auth()->user()?->company_id, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
+        $users = $this->scopeTenant(\App\Models\User::query(), $companyId)->orderBy('name')->get();
         return view('air-import.mbl-list', compact('shipments', 'users'));
     }
 
     public function hblList(Request $request)
     {
-        $query = AirImportHbl::with([
-            'airImport.depPort', 'airImport.dstPort', 'airImport.office', 'airImport.carrier',
-            'customer', 'shipper', 'consignee', 'salesPerson', 'op',
-        ]);
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(AirImportHbl::query(), $companyId)
+            ->whereHas('airImport', fn($q) => $this->scopeTenant($q, $companyId))
+            ->with([
+                'airImport.depPort', 'airImport.dstPort', 'airImport.office', 'airImport.carrier',
+                'customer', 'shipper', 'consignee', 'salesPerson', 'op',
+            ]);
 
         // Global search
         if ($search = $request->get('search')) {
@@ -422,7 +453,7 @@ class AirImportController extends Controller
         if (!in_array($sortDir, ['asc', 'desc'])) $sortDir = 'desc';
 
         $hbls = $query->orderBy($sortField, $sortDir)->paginate(20)->withQueryString();
-        $users = \App\Models\User::orderBy('name')->get();
+        $users = $this->scopeTenant(\App\Models\User::query(), $companyId)->orderBy('name')->get();
 
         if ($request->ajax() || $request->wantsJson()) {
             return response()->json([
@@ -440,15 +471,31 @@ class AirImportController extends Controller
 
     public function destroy(AirImport $airImport)
     {
-        $airImport->delete();
-        return redirect()->route('air-import.index')->with('success', 'Shipment deleted.');
+        try {
+            $airImport->delete();
+            return redirect()->route('air-import.index')->with('success', 'Shipment deleted.');
+        } catch (\Exception $e) {
+            return redirect()->route('air-import.index')->with('error', $e->getMessage());
+        }
     }
 
     public function bulkDelete(Request $request)
     {
         $request->validate(['ids' => 'required|array', 'ids.*' => 'exists:air_imports,id']);
-        AirImport::whereIn('id', $request->ids)->delete();
-        return response()->json(['success' => true, 'message' => count($request->ids) . ' shipment(s) deleted.']);
+        DB::beginTransaction();
+        try {
+            $shipments = AirImport::whereIn('id', $request->ids)->get();
+            $count = 0;
+            foreach ($shipments as $shipment) {
+                $shipment->delete();
+                $count++;
+            }
+            DB::commit();
+            return response()->json(['success' => true, 'message' => $count . ' shipment(s) deleted.']);
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 403);
+        }
     }
 
     public function updateColor(Request $request, AirImport $airImport)
@@ -701,12 +748,35 @@ class AirImportController extends Controller
 
     public function updateContainer(Request $request, AirImportContainer $container)
     {
-        $container->update($request->all());
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin() && $container->airImport && $container->airImport->company_id !== $user->company_id) {
+            abort(403, 'Unauthorized access to air import container.');
+        }
+
+        $data = $request->validate([
+            'container_no' => 'nullable|string|max:100',
+            'pp_ctf' => 'nullable|string|max:50',
+            'container_type' => 'nullable|string|max:50',
+            'seal_no' => 'nullable|string|max:100',
+            'seal_no2' => 'nullable|string|max:100',
+            'lfd' => 'nullable|date',
+            'fdd' => 'nullable|date',
+            'pkg_qty' => 'nullable|numeric|min:0',
+            'weight_kg' => 'nullable|numeric|min:0',
+            'measure_cbm' => 'nullable|numeric|min:0',
+        ]);
+
+        $container->update($data);
         return response()->json(['success' => true, 'container' => $container]);
     }
 
     public function deleteContainer(AirImportContainer $container)
     {
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin() && $container->airImport && $container->airImport->company_id !== $user->company_id) {
+            abort(403, 'Unauthorized access to air import container.');
+        }
+
         $container->delete();
         return response()->json(['success' => true]);
     }
@@ -815,7 +885,23 @@ class AirImportController extends Controller
 
     public function deleteDocument($documentId)
     {
-        $doc = \App\Models\Document::findOrFail($documentId);
+        $doc = \App\Models\Document::withoutGlobalScopes()->findOrFail($documentId);
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($doc->company_id && $doc->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+        }
+        $target = $doc->documentable()->withoutGlobalScopes()->first();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($doc->documentable_id && !$target) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($target && isset($target->company_id) && $target->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+        }
+
         \Illuminate\Support\Facades\Storage::disk('public')->delete($doc->file_path);
         $doc->delete();
         return response()->json(['success' => true]);
@@ -823,7 +909,23 @@ class AirImportController extends Controller
 
     public function downloadDocument($documentId)
     {
-        $doc = \App\Models\Document::findOrFail($documentId);
+        $doc = \App\Models\Document::withoutGlobalScopes()->findOrFail($documentId);
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($doc->company_id && $doc->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+        }
+        $target = $doc->documentable()->withoutGlobalScopes()->first();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($doc->documentable_id && !$target) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($target && isset($target->company_id) && $target->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+        }
+
         return \Illuminate\Support\Facades\Storage::disk('public')->download($doc->file_path, $doc->file_name);
     }
 
@@ -877,7 +979,7 @@ class AirImportController extends Controller
             return response()->json(['success' => false, 'message' => 'No charges found for this shipment. Please add charges first.'], 400);
         }
 
-        $companyId = auth()->user()->company_id ?? 1;
+        $companyId = $this->getCompanyId();
         $result = $invoiceService->generateInvoicesFromCharges(
             $companyId,
             'App\Models\AirImport',
@@ -919,7 +1021,8 @@ class AirImportController extends Controller
 
     public function profitSummaryView($id, Request $request)
     {
-        $shipment = AirImport::with([
+        $companyId = $this->getCompanyId(false);
+        $shipment = $this->scopeTenant(AirImport::query(), $companyId)->with([
             'office', 'operator', 'carrier',
             'depPort', 'dstPort',
             'hbls', 'charges.currency'
@@ -930,7 +1033,8 @@ class AirImportController extends Controller
 
     public function profitDetailView($id, Request $request)
     {
-        $shipment = AirImport::with([
+        $companyId = $this->getCompanyId(false);
+        $shipment = $this->scopeTenant(AirImport::query(), $companyId)->with([
             'office', 'operator', 'carrier',
             'depPort', 'dstPort',
             'hbls', 'charges.currency'

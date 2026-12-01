@@ -70,16 +70,18 @@ class WarehouseAutomobileController extends Controller
         }
 
         $offices = Office::where('is_active', true)->get();
-        $users = User::all();
+        $companyId = $this->getCompanyId(false);
+        $users = $this->scopeTenant(User::query(), $companyId)->orderBy('name')->get();
 
         return view('warehouse.automobile.index', compact('automobiles', 'offices', 'users'));
     }
 
     public function create(Request $request)
     {
-        $customers = TradePartner::all();
+        $companyId = $this->getCompanyId(false);
+        $customers = $this->scopeTenant(TradePartner::query(), $companyId)->orderBy('name')->get();
         $offices = Office::where('is_active', true)->get();
-        $users = User::all();
+        $users = $this->scopeTenant(User::query(), $companyId)->orderBy('name')->get();
 
         $copyFrom = null;
         if ($request->has('copy')) {
@@ -96,31 +98,33 @@ class WarehouseAutomobileController extends Controller
 
         DB::beginTransaction();
         try {
-            WarehouseAutomobile::create($data);
+            $auto = WarehouseAutomobile::create($data);
             DB::commit();
-            return redirect()->route('warehouse.automobile.index')
+            return redirect()->route('warehouse.automobile.edit', $auto->id)
                 ->with('success', 'Automobile created successfully.');
         } catch (\Exception $e) {
             DB::rollBack();
             return redirect()->back()->withInput()
-                ->withErrors(['error' => 'Failed to create automobile: ' . $e->getMessage()]);
+                ->withErrors(['error' => \App\Services\SafeError::message($e, 'Failed to create automobile.')]);
         }
     }
 
     public function show(WarehouseAutomobile $warehouseAutomobile)
     {
         $warehouseAutomobile->load(['receiver', 'customer', 'office', 'creator']);
-        $customers = TradePartner::all();
+        $companyId = $this->getCompanyId(false);
+        $customers = $this->scopeTenant(TradePartner::query(), $companyId)->orderBy('name')->get();
         $offices = Office::where('is_active', true)->get();
-        $users = User::all();
+        $users = $this->scopeTenant(User::query(), $companyId)->orderBy('name')->get();
         return view('warehouse.automobile.show', compact('warehouseAutomobile', 'customers', 'offices', 'users'));
     }
 
     public function edit(WarehouseAutomobile $warehouseAutomobile)
     {
-        $customers = TradePartner::all();
+        $companyId = $this->getCompanyId(false);
+        $customers = $this->scopeTenant(TradePartner::query(), $companyId)->orderBy('name')->get();
         $offices = Office::where('is_active', true)->get();
-        $users = User::all();
+        $users = $this->scopeTenant(User::query(), $companyId)->orderBy('name')->get();
         return view('warehouse.automobile.edit', compact('warehouseAutomobile', 'customers', 'offices', 'users'));
     }
 
@@ -130,12 +134,12 @@ class WarehouseAutomobileController extends Controller
         try {
             $warehouseAutomobile->update($request->validated());
             DB::commit();
-            return redirect()->route('warehouse.automobile.index')
+            return redirect()->route('warehouse.automobile.edit', $warehouseAutomobile->id)
                 ->with('success', 'Automobile updated successfully.');
         } catch (\Exception $e) {
             DB::rollBack();
             return redirect()->back()->withInput()
-                ->withErrors(['error' => 'Failed to update automobile: ' . $e->getMessage()]);
+                ->withErrors(['error' => \App\Services\SafeError::message($e, 'Failed to update automobile.')]);
         }
     }
 
@@ -358,14 +362,28 @@ class WarehouseAutomobileController extends Controller
         ]);
     }
 
-    public function deleteDocument(\App\Models\Document $document)
+    public function deleteDocument($document)
     {
-        if ($document->documentable_type !== WarehouseAutomobile::class) {
+        $doc = \App\Models\Document::withoutGlobalScopes()->findOrFail($document);
+        $currentUser = auth()->user();
+        if ($currentUser && !$currentUser->isSuperAdmin()) {
+            $companyId = $currentUser->company_id;
+            if (!$companyId || ($doc->company_id && $doc->company_id !== $companyId)) {
+                abort(403, 'Unauthorized access to this document.');
+            }
+        }
+
+        if ($doc->documentable_type !== WarehouseAutomobile::class) {
             abort(403);
         }
 
-        \Illuminate\Support\Facades\Storage::disk('public')->delete($document->file_path);
-        $document->delete();
+        $automobile = $doc->documentable()->withoutGlobalScopes()->first();
+        if (!$automobile || ($currentUser && !$currentUser->isSuperAdmin() && (!$currentUser->company_id || $automobile->company_id !== $currentUser->company_id))) {
+            abort(403, 'Unauthorized access to this document.');
+        }
+
+        \Illuminate\Support\Facades\Storage::disk('public')->delete($doc->file_path);
+        $doc->delete();
 
         return response()->json([
             'success' => true,
@@ -373,24 +391,38 @@ class WarehouseAutomobileController extends Controller
         ]);
     }
 
-    public function updateDocumentPurpose(Request $request, \App\Models\Document $document)
+    public function updateDocumentPurpose(Request $request, $document)
     {
-        if ($document->documentable_type !== WarehouseAutomobile::class) {
+        $doc = \App\Models\Document::withoutGlobalScopes()->findOrFail($document);
+        $currentUser = auth()->user();
+        if ($currentUser && !$currentUser->isSuperAdmin()) {
+            $companyId = $currentUser->company_id;
+            if (!$companyId || ($doc->company_id && $doc->company_id !== $companyId)) {
+                abort(403, 'Unauthorized access to this document.');
+            }
+        }
+
+        if ($doc->documentable_type !== WarehouseAutomobile::class) {
             abort(403);
+        }
+
+        $automobile = $doc->documentable()->withoutGlobalScopes()->first();
+        if (!$automobile || ($currentUser && !$currentUser->isSuperAdmin() && (!$currentUser->company_id || $automobile->company_id !== $currentUser->company_id))) {
+            abort(403, 'Unauthorized access to this document.');
         }
 
         $request->validate([
             'document_type' => 'required|string'
         ]);
 
-        $document->update([
+        $doc->update([
             'document_type' => $request->document_type
         ]);
 
         return response()->json([
             'success' => true,
             'message' => 'Purpose updated successfully.',
-            'document' => $document
+            'document' => $doc
         ]);
     }
 

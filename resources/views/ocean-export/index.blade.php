@@ -77,7 +77,18 @@
             return {
                 saved: @json(isset($oceanExport) && $oceanExport->id ? true : false),
                 containerTypesMap: @json(isset($containerTypes) ? $containerTypes->pluck('code', 'id') : []),
-                activeTab: 'basic',
+                activeTab: (function() {
+                    const validTabs = ['basic', 'container', 'charges', 'history', 'filing'];
+                    const urlTab = new URLSearchParams(window.location.search).get('tab');
+                    if (urlTab && validTabs.includes(urlTab)) return urlTab;
+                    const sessionTab = '{{ session("active_tab", old("active_tab", "")) }}';
+                    if (sessionTab && validTabs.includes(sessionTab)) return sessionTab;
+                    const hash = window.location.hash.replace('#', '');
+                    if (hash && validTabs.includes(hash)) return hash;
+                    const stored = sessionStorage.getItem('ocean_export_active_tab_{{ $oceanExport->id ?? "new" }}');
+                    if (stored && validTabs.includes(stored)) return stored;
+                    return 'basic';
+                })(),
                 showMblSection: true,
                 showMblMemo: false,
                 isDirectMaster: {{ (isset($oceanExport) && $oceanExport->is_direct_master) ? 'true' : 'false' }},
@@ -86,6 +97,62 @@
                 showToolsMenu: false,
                 showTrackTraceModal: false,
                 showAiModal: false,
+                showEdiModal: false,
+                ediType: 'iftmin',
+                ediLoading: false,
+                ediPreviewData: null,
+                ediSelectedContainerId: '',
+                openEdiModal(type = 'iftmin') {
+                    this.ediType = type;
+                    if (this.form && this.form.containers && this.form.containers.length > 0 && !this.ediSelectedContainerId) {
+                        this.ediSelectedContainerId = this.form.containers[0].id || '';
+                    }
+                    this.showEdiModal = true;
+                    this.fetchEdiPreview();
+                },
+                fetchEdiPreview() {
+                    const shipmentId = this.form ? this.form.id : null;
+                    if (!shipmentId) {
+                        showToast('warning', 'Please save the shipment first.');
+                        return;
+                    }
+                    this.ediLoading = true;
+                    let url = this.ediType === 'iftmin'
+                        ? `/edi/ocean-export/${shipmentId}/iftmin/preview`
+                        : `/edi/ocean-export/${shipmentId}/vermas/preview?container_id=${this.ediSelectedContainerId}`;
+                    fetch(url, {
+                        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+                    })
+                    .then(r => r.json())
+                    .then(data => {
+                        this.ediLoading = false;
+                        if (data.success) {
+                            this.ediPreviewData = data;
+                        } else {
+                            showToast('error', data.message || 'Failed to generate EDI.');
+                        }
+                    })
+                    .catch(() => {
+                        this.ediLoading = false;
+                        showToast('error', 'Error generating EDI preview.');
+                    });
+                },
+                downloadCurrentEdi() {
+                    const shipmentId = this.form ? this.form.id : null;
+                    if (!shipmentId) return;
+                    let url = this.ediType === 'iftmin'
+                        ? `/edi/ocean-export/${shipmentId}/iftmin/download`
+                        : `/edi/ocean-export/${shipmentId}/vermas/download?container_id=${this.ediSelectedContainerId}`;
+                    window.location.href = url;
+                },
+                copyEdiToClipboard() {
+                    if (!this.ediPreviewData || !this.ediPreviewData.raw_edi) return;
+                    navigator.clipboard.writeText(this.ediPreviewData.raw_edi).then(() => {
+                        showToast('success', 'EDI text copied to clipboard!');
+                    }).catch(() => {
+                        showToast('error', 'Could not copy to clipboard.');
+                    });
+                },
                 frexoAiCredits: {{ (float) (auth()->user()?->company?->frexo_ai_credits ?? 0) }},
                 frexoAiUnlimited: {{ auth()->user()?->company?->frexo_ai_unlimited ? 'true' : 'false' }},
                 lastCreditsDeducted: null,
@@ -115,6 +182,17 @@
                     console.log('🔧 Alpine init() called');
                     console.log('form.id:', this.form.id);
                     console.log('saved (before):', this.saved);
+
+                    this.$watch('activeTab', (newTab) => {
+                        if (newTab) {
+                            sessionStorage.setItem('ocean_export_active_tab_{{ $oceanExport->id ?? "new" }}', newTab);
+                            if (window.history && window.history.replaceState) {
+                                const url = new URL(window.location.href);
+                                url.searchParams.set('tab', newTab);
+                                window.history.replaceState({}, '', url.toString());
+                            }
+                        }
+                    });
                     
                     // Sanitize container dates to YYYY-MM-DD for HTML date inputs
                     if (this.form.containers && Array.isArray(this.form.containers)) {
@@ -764,6 +842,7 @@
                     this.aiLoading = true;
                     this.aiPreviewMode = true;
                     this.extractedData = []; // Clear old data
+                    this.aiWarnings = [];
                     
                     fetch('/api/ai/extract/ocean-export', {
                         method: 'POST',
@@ -788,6 +867,7 @@
                                 this.frexoAiCredits = result.credit_info.balance_after;
                                 this.lastCreditsDeducted = result.credit_info.credits_deducted;
                             }
+                            this.aiWarnings = result.warnings || [];
                             this.extractedData = [];
                             
                             // Parse MBL fields
@@ -1107,79 +1187,84 @@
                     }
 
                     // HBL Mapping
+                    // HBL Mapping (Support multi-HBL packages without dropping HBLs 2+)
                     if (data.hbls && data.hbls.length > 0) {
-                        if (this.hbls.length === 0) {
-                            this.addHbl();
-                        }
-                        const hbl = data.hbls[0];
-                        if (hbl.hbl_no) this.hbls[0].hbl_no = hbl.hbl_no;
-                        if (hbl.pieces) this.hbls[0].total_pieces = hbl.pieces;
-                        if (hbl.weight) this.hbls[0].gross_weight_kg = hbl.weight;
-                        if (hbl.volume) this.hbls[0].volume_cbm = hbl.volume;
-                        if (hbl.hbl_description) this.hbls[0].hbl_description = hbl.hbl_description;
-                        if (hbl.hbl_mark) this.hbls[0].hbl_mark = hbl.hbl_mark;
-                        if (hbl.bl_type) this.hbls[0].bl_type = hbl.bl_type;
-                        if (hbl.cargo_type) this.hbls[0].cargo_type = hbl.cargo_type;
-                        if (hbl.freight_term) this.hbls[0].freight_term = hbl.freight_term;
-                        if (hbl.vessel_name) this.hbls[0].vessel_name = hbl.vessel_name;
-                        if (hbl.voyage) this.hbls[0].voyage_no = hbl.voyage;
-                        if (hbl.pre_carriage_by) this.hbls[0].pre_carriage_by = hbl.pre_carriage_by;
-                        if (hbl.date_of_issue) this.hbls[0].date_of_issue = hbl.date_of_issue;
-                        if (hbl.sc_no) this.hbls[0].sc_no = hbl.sc_no;
-                        if (hbl.ship_mode) this.hbls[0].ship_mode = hbl.ship_mode;
-                        
-                        // Foreign Keys (Jugaar)
-                        if (hbl.shipper_id) {
-                            ensureOptionExists('dm_shipper_id', hbl.shipper_id, hbl.shipper_name || 'Shipper');
-                            this.hbls[0].shipper_id = hbl.shipper_id;
-                            if (!this.form.dm_shipper_id) this.form.dm_shipper_id = hbl.shipper_id;
-                        }
-                        if (hbl.consignee_id) {
-                            ensureOptionExists('dm_consignee_id', hbl.consignee_id, hbl.consignee_name || 'Consignee');
-                            ensureOptionExists('dm_customer_id', hbl.consignee_id, hbl.consignee_name || 'Customer');
-                            this.hbls[0].consignee_id = hbl.consignee_id;
-                            if (!this.form.dm_consignee_id) this.form.dm_consignee_id = hbl.consignee_id;
-                            if (!this.form.dm_customer_id) this.form.dm_customer_id = hbl.consignee_id; 
-                        }
-                        if (hbl.notify_id) {
-                            ensureOptionExists('notify_id', hbl.notify_id, hbl.notify_party_name || 'Notify');
-                            this.hbls[0].notify_id = hbl.notify_id;
-                        }
-                        if (hbl.customer_id) {
-                            ensureOptionExists('customer_id', hbl.customer_id, hbl.customer_name || 'Customer');
-                            this.hbls[0].customer_id = hbl.customer_id;
-                        }
-                        if (hbl.sales_person_id) {
-                            ensureOptionExists('sales_person_id', hbl.sales_person_id, hbl.sales_person_name || 'Sales Person');
-                            this.hbls[0].sales_person_id = hbl.sales_person_id;
-                        }
-                        if (hbl.forwarding_agent_id) {
-                            ensureOptionExists('forwarding_agent_id', hbl.forwarding_agent_id, hbl.forwarding_agent_name || 'Forwarding Agent');
-                            this.hbls[0].forwarding_agent_id = hbl.forwarding_agent_id;
-                        }
-                        if (hbl.receipt_id) {
-                            ensureOptionExists('receipt_id', hbl.receipt_id, hbl.receipt_name || 'Receipt');
-                            this.hbls[0].receipt_id = hbl.receipt_id;
-                        }
-                        if (hbl.pol_id) {
-                            ensureOptionExists('pol_id', hbl.pol_id, hbl.pol_name || 'POL');
-                            this.hbls[0].pol_id = hbl.pol_id;
-                        }
-                        if (hbl.pod_id) {
-                            ensureOptionExists('pod_id', hbl.pod_id, hbl.pod_name || 'POD');
-                            this.hbls[0].pod_id = hbl.pod_id;
-                        }
-                        if (hbl.del_id) {
-                            ensureOptionExists('delivery_location_id', hbl.del_id, hbl.del_name || 'Delivery Loc');
-                            this.hbls[0].delivery_location_id = hbl.del_id;
-                        }
-                        if (hbl.fdest_id) {
-                            ensureOptionExists('fdest_id', hbl.fdest_id, hbl.fdest_name || 'Final Dest');
-                            this.hbls[0].fdest_id = hbl.fdest_id;
-                        }
-                        if (hbl.incoterms_id) {
-                            this.hbls[0].incoterms_id = hbl.incoterms_id;
-                        }
+                        data.hbls.forEach((hbl, idx) => {
+                            if (this.hbls.length <= idx) {
+                                this.addHbl();
+                            }
+                            const target = this.hbls[idx];
+                            if (hbl.hbl_no) target.hbl_no = hbl.hbl_no;
+                            if (hbl.pieces) target.total_pieces = hbl.pieces;
+                            if (hbl.weight) target.gross_weight_kg = hbl.weight;
+                            if (hbl.volume) target.volume_cbm = hbl.volume;
+                            if (hbl.hbl_description) target.hbl_description = hbl.hbl_description;
+                            if (hbl.hbl_mark) target.hbl_mark = hbl.hbl_mark;
+                            if (hbl.bl_type) target.bl_type = hbl.bl_type;
+                            if (hbl.cargo_type) target.cargo_type = hbl.cargo_type;
+                            if (hbl.freight_term) target.freight_term = hbl.freight_term;
+                            if (hbl.vessel_name) target.vessel_name = hbl.vessel_name;
+                            if (hbl.voyage) target.voyage_no = hbl.voyage;
+                            if (hbl.pre_carriage_by) target.pre_carriage_by = hbl.pre_carriage_by;
+                            if (hbl.date_of_issue) target.date_of_issue = hbl.date_of_issue;
+                            if (hbl.sc_no) target.sc_no = hbl.sc_no;
+                            if (hbl.ship_mode) target.ship_mode = hbl.ship_mode;
+                            
+                            // Foreign Keys
+                            if (hbl.shipper_id) {
+                                ensureOptionExists('dm_shipper_id', hbl.shipper_id, hbl.shipper_name || 'Shipper');
+                                target.shipper_id = hbl.shipper_id;
+                                if (idx === 0 && !this.form.dm_shipper_id) this.form.dm_shipper_id = hbl.shipper_id;
+                            }
+                            if (hbl.consignee_id) {
+                                ensureOptionExists('dm_consignee_id', hbl.consignee_id, hbl.consignee_name || 'Consignee');
+                                ensureOptionExists('dm_customer_id', hbl.consignee_id, hbl.consignee_name || 'Customer');
+                                target.consignee_id = hbl.consignee_id;
+                                if (idx === 0) {
+                                    if (!this.form.dm_consignee_id) this.form.dm_consignee_id = hbl.consignee_id;
+                                    if (!this.form.dm_customer_id) this.form.dm_customer_id = hbl.consignee_id; 
+                                }
+                            }
+                            if (hbl.notify_id) {
+                                ensureOptionExists('notify_id', hbl.notify_id, hbl.notify_party_name || 'Notify');
+                                target.notify_id = hbl.notify_id;
+                            }
+                            if (hbl.customer_id) {
+                                ensureOptionExists('customer_id', hbl.customer_id, hbl.customer_name || 'Customer');
+                                target.customer_id = hbl.customer_id;
+                            }
+                            if (hbl.sales_person_id) {
+                                ensureOptionExists('sales_person_id', hbl.sales_person_id, hbl.sales_person_name || 'Sales Person');
+                                target.sales_person_id = hbl.sales_person_id;
+                            }
+                            if (hbl.forwarding_agent_id) {
+                                ensureOptionExists('forwarding_agent_id', hbl.forwarding_agent_id, hbl.forwarding_agent_name || 'Forwarding Agent');
+                                target.forwarding_agent_id = hbl.forwarding_agent_id;
+                            }
+                            if (hbl.receipt_id) {
+                                ensureOptionExists('receipt_id', hbl.receipt_id, hbl.receipt_name || 'Receipt');
+                                target.receipt_id = hbl.receipt_id;
+                            }
+                            if (hbl.pol_id) {
+                                ensureOptionExists('pol_id', hbl.pol_id, hbl.pol_name || 'POL');
+                                target.pol_id = hbl.pol_id;
+                            }
+                            if (hbl.pod_id) {
+                                ensureOptionExists('pod_id', hbl.pod_id, hbl.pod_name || 'POD');
+                                target.pod_id = hbl.pod_id;
+                            }
+                            if (hbl.del_id) {
+                                ensureOptionExists('delivery_location_id', hbl.del_id, hbl.del_name || 'Delivery Loc');
+                                target.delivery_location_id = hbl.del_id;
+                            }
+                            if (hbl.fdest_id) {
+                                ensureOptionExists('fdest_id', hbl.fdest_id, hbl.fdest_name || 'Final Dest');
+                                target.fdest_id = hbl.fdest_id;
+                            }
+                            if (hbl.incoterms_id) {
+                                target.incoterms_id = hbl.incoterms_id;
+                            }
+                        });
                     }
 
                     // Containers Mapping
@@ -1865,7 +1950,8 @@
                                 }
                             }).catch(() => showToast('error', 'Delete failed.'));
                         },
-                        edi: () => showToast('info', 'Opening FreightX EDI export...'),
+                        edi: () => this.openEdiModal('iftmin'),
+                        vermas: () => this.openEdiModal('vermas'),
                         doc_package: () => window.open(`/ocean-export/${shipmentId}/batch-print-view`, '_blank'),
                         hbl_print: () => window.open(`/ocean-export/${shipmentId}/hbl-print/${hblIdx}`, '_blank'),
                         mbl_print: () => window.open(`/ocean-export/${shipmentId}/mbl-print`, '_blank'),
@@ -2172,8 +2258,13 @@
                 toggleAllCharges(e) {
                     const isChecked = e ? e.target.checked : false;
                     this.chargesList.forEach(c => {
-                        c._selected = isChecked;
-                        c.selected = isChecked;
+                        if (!c.is_invoiced && (!c.inv_no || c.inv_no.trim() === '' || c.inv_no === '-')) {
+                            c._selected = isChecked;
+                            c.selected = isChecked;
+                        } else {
+                            c._selected = false;
+                            c.selected = false;
+                        }
                     });
                 },
 
@@ -2296,6 +2387,27 @@
 
                     let selectedIds = uninvoicedCharges.map(c => c.id);
 
+                    // Check mixed bill-to parties
+                    let parties = [...new Set(uninvoicedCharges.map(c => (c.party_name || 'Default Customer').trim()))];
+                    if (parties.length > 1) {
+                        showToast('error', 'Cannot generate invoice with mixed Bill-To parties. Selected charges belong to ' + parties.join(', ') + '. Please uncheck charges for ' + parties.slice(1).join(', ') + ' to proceed.');
+                        return;
+                    }
+
+                    // Check mixed AR/AP types
+                    let prTypes = [...new Set(uninvoicedCharges.map(c => (c.pr === 'Pay' || c.pr === 'AP') ? 'AP' : 'AR'))];
+                    if (prTypes.length > 1) {
+                        showToast('error', 'Cannot mix A/C Receivable and A/C Payable charges in one invoice. Please uncheck the ' + (prTypes.includes('AP') ? 'Payable (AP)' : 'Receivable (AR)') + ' charges.');
+                        return;
+                    }
+
+                    // Check mixed currencies
+                    let currencies = [...new Set(uninvoicedCharges.map(c => (c.currency || 'USD').toUpperCase()))];
+                    if (currencies.length > 1) {
+                        showToast('error', 'Cannot mix currencies (' + currencies.join(', ') + ') in one invoice. Please uncheck charges for ' + currencies.slice(1).join(', ') + '.');
+                        return;
+                    }
+
                     // Calculate totals
                     let foreignAmt = 0;
                     let localAmt = 0;
@@ -2322,6 +2434,20 @@
                     this.invoiceModalData.loc_amt = localAmt;
                     this.invoiceModalData.currency = firstCurrency;
                     this.invoiceModalData.party_info = partyDisplay;
+
+                    let firstCharge = selectedCharges[0] || {};
+                    let pr = (firstCharge.pr === 'Pay' || firstCharge.type === 'AP') ? 'AP' : 'AR';
+                    let curr = (firstCharge.currency || firstCurrency || 'USD').toUpperCase();
+                    let autoType = 'INV';
+                    if (pr === 'AP') {
+                        autoType = 'CN';
+                    } else if (curr === 'USD') {
+                        autoType = 'DN';
+                    } else {
+                        autoType = 'INV';
+                    }
+                    this.invoiceModalData.type = autoType;
+                    this.invoiceModalData.is_locked = false;
                     this.invoiceModalData.fin_date = new Date().toISOString().split('T')[0];
                     this.invoiceModalData.due_date = new Date(Date.now() + 30*24*60*60*1000).toISOString().split('T')[0];
                     this.invoiceModalData.progress = 0;
@@ -2434,7 +2560,7 @@
                         if (data.success) {
                             window.location.reload();
                         } else {
-                            alert('Failed to prorate charges: ' + data.message);
+                            alert(data.message || 'Failed to prorate charges.');
                         }
                     });
                 },
@@ -2574,6 +2700,7 @@
     </script>
 
     <div class="page-content" x-data="oceanExportModule()">
+        <input type="hidden" name="active_tab" :value="activeTab">
         <!-- Breadcrumbs -->
            <div class="page-bar">
             <ul class="page-breadcrumb">
@@ -2599,6 +2726,13 @@
             <div style="display: flex; gap: 8px; align-items: center;">
                <button type="button" @click="showAiModal = true; refreshAiCredits()" class="frexo-trigger-btn" title="Auto-fill shipment details using Frexo AI">
                    <i class="fa fa-bolt"></i> Frexo AI
+               </button>
+               <button type="button" x-show="saved" @click="openEdiModal('iftmin')"
+                       style="background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; padding: 5px 12px; border-radius: 4px; font-size: 11px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 0.15s ease;"
+                       onmouseover="this.style.background='#dbeafe'"
+                       onmouseout="this.style.background='#eff6ff'"
+                       title="UN/EDIFACT IFTMIN & VERMAS Electronic Data Interchange">
+                   <i class="fa fa-exchange" style="color: #2563eb;"></i> <span>EDI TRANSMISSION</span>
                </button>
                <button type="button" @click="if(validateForm()) $el.closest('form').submit()"
                        style="background: rgba(16, 185, 129, 0.12); color: #065f46; border: 1px solid rgba(16, 185, 129, 0.35); padding: 5px 14px; border-radius: 4px; font-size: 11px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 0.15s ease;"
@@ -2657,6 +2791,10 @@
                             <li><button type="button" @click="saved ? ToolsAction('profit_summary') : null; showToolsMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; cursor:pointer;"><i class="fa fa-bar-chart" style="width:14px; text-align:center; margin-right:4px;"></i> Profit Summary</button></li>
                             <li><button type="button" @click="saved ? ToolsAction('profit_detail') : null; showToolsMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; cursor:pointer;"><i class="fa fa-pie-chart" style="width:14px; text-align:center; margin-right:4px;"></i> Profit Detail</button></li>
                             <li><button type="button" @click="saved ? ToolsAction('track_trace') : null; showToolsMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; cursor:pointer;"><i class="fa fa-map-marker" style="width:14px; text-align:center; margin-right:4px;"></i> Track-Trace</button></li>
+                            <li style="border-top: 1px solid #e5e7eb; margin: 4px 0;"></li>
+                            <li style="padding: 2px 12px; font-size: 10px; font-weight: bold; color: #6b7280; text-transform: uppercase;">EDI Transmissions</li>
+                            <li><button type="button" @click="saved ? openEdiModal('iftmin') : null; showToolsMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; cursor:pointer;"><i class="fa fa-exchange" style="width:14px; text-align:center; margin-right:4px; color:#2563eb;"></i> UN/EDIFACT IFTMIN (SI)</button></li>
+                            <li><button type="button" @click="saved ? openEdiModal('vermas') : null; showToolsMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; cursor:pointer;"><i class="fa fa-balance-scale" style="width:14px; text-align:center; margin-right:4px; color:#059669;"></i> SOLAS VGM (VERMAS)</button></li>
                         </ul>
                     </div>
                 </div>
@@ -2747,7 +2885,7 @@
                                     <select name="office_id" class="form-control-gf" x-model="form.office_id" required>
                                         <option value="">Select...</option>
                                         @foreach($offices as $office)
-                                            <option value="{{ $office->id }}">{{ $office->code }}</option>
+                                            <option value="{{ $office->id }}">{{ $office->code }} - {{ $office->name }}</option>
                                         @endforeach
                                     </select>
                                 </div>
@@ -4156,7 +4294,7 @@
                             <th style="padding: 4px 3px; width: 22px; text-align: center;">
                                 <input type="checkbox" @change="toggleAllCharges()" style="width: 13px; height: 13px; cursor: pointer; accent-color: #3b82f6;" title="Select All">
                             </th>
-                            <th style="padding: 4px 3px;">Party</th>
+                            <th style="padding: 4px 3px;">Party Type</th>
                             <th style="padding: 4px 3px;">Party Name</th>
                             <th style="padding: 4px 3px;">SAL</th>
                             <th style="padding: 4px 3px;">P/R</th>
@@ -4171,7 +4309,7 @@
                             <th style="padding: 4px 3px;">VAT</th>
                             <th style="padding: 4px 3px;">L.Amnt</th>
                             <th style="padding: 4px 3px;">Inv/Dr/Cr/No</th>
-                            <th style="padding: 4px 3px;">Fin. Dt</th>
+                            <th style="padding: 4px 3px;">MBL No.</th>
                             <th style="padding: 4px 3px;">Remark</th>
                             <th style="padding: 4px 3px; width: 22px; text-align: center;">
                                 <button type="button" @click="addNewCharge" class="btn-tool-icon-blue" style="border:none; padding: 2px 4px; border-radius: 2px; cursor: pointer; display: inline-block;" title="Add Row">
@@ -4184,7 +4322,9 @@
                         <template x-for="(charge, idx) in chargesList" :key="idx">
                             <tr x-show="shouldShowChargeRow(charge)" :class="{ 'bg-blue-50': charge._selected }">
                                 <td style="padding: 3px 2px; text-align: center;">
-                                    <input type="checkbox" x-model="charge._selected" style="width: 13px; height: 13px; cursor: pointer; accent-color: #3b82f6; display: block; margin: 0 auto;" title="Select for Invoicing">
+                                    <input type="checkbox" x-model="charge._selected" 
+                                           :disabled="charge.is_invoiced || (charge.inv_no && charge.inv_no.trim() !== '' && charge.inv_no !== '-')"
+                                           style="width: 13px; height: 13px; cursor: pointer; accent-color: #3b82f6; display: block; margin: 0 auto;" title="Select for Invoicing">
                                     <input type="hidden" :name="'charges[' + idx + '][id]'" :value="charge.id">
                                 </td>
                                 <td style="padding: 3px 2px;">
@@ -4278,7 +4418,7 @@
                                     <span x-text="(charge.rate * charge.qty).toFixed(2)" style="display: inline-block; min-width: 42px; text-align: right; font-size: 10px;">0.00</span>
                                 </td>
                                 <td style="padding: 3px 2px;">
-                                    <input type="number" class="form-control-gf" style="width: 38px; text-align: right; font-size: 10px; padding: 2px 2px; height: 24px;" x-model="charge.roe" :name="'charges[' + idx + '][roe]'" @input="updateLocalAmount(idx)">
+                                    <input type="number" step="any" class="form-control-gf" style="width: 62px; min-width: 62px; text-align: right; font-size: 10px; padding: 2px 3px; height: 24px;" x-model="charge.roe" :name="'charges[' + idx + '][roe]'" @input="updateLocalAmount(idx)">
                                 </td>
                                 <td style="padding: 3px 2px;">
                                     <input type="number" class="form-control-gf" style="width: 32px; text-align: right; font-size: 10px; padding: 2px 2px; height: 24px;" x-model="charge.vat" :name="'charges[' + idx + '][vat]'" @input="updateLocalAmount(idx)">
@@ -4287,18 +4427,29 @@
                                     <span x-text="calculateLocalAmount(charge).toFixed(2)" style="display: inline-block; min-width: 42px; text-align: right; font-size: 10px;">0.00</span>
                                 </td>
                                 <td style="padding: 3px 2px;">
-                                    <span x-text="charge.inv_no || '-'" style="display: inline-block; min-width: 58px; color: #3b82f6; font-weight: bold; font-size: 10px;"></span>
+                                    <template x-if="charge.inv_no && charge.inv_no.trim() !== '' && charge.inv_no !== '-'">
+                                        <a :href="charge.invoice_id ? ('/accounting/invoice/' + charge.invoice_id + '/print') : ('/accounting/invoice?search=' + encodeURIComponent(charge.inv_no))"
+                                           target="_blank"
+                                           style="display: inline-block; min-width: 58px; color: #2563eb; font-weight: bold; font-size: 10px; text-decoration: underline; cursor: pointer;"
+                                           :title="'Open ' + charge.inv_no + ' in new tab'"
+                                           x-text="charge.inv_no">
+                                        </a>
+                                    </template>
+                                    <template x-if="!charge.inv_no || charge.inv_no.trim() === '' || charge.inv_no === '-'">
+                                        <span style="display: inline-block; min-width: 58px; color: #94a3b8; font-size: 10px;">-</span>
+                                    </template>
                                     <input type="hidden" :name="'charges[' + idx + '][inv_no]'" :value="charge.inv_no">
+                                    <input type="hidden" :name="'charges[' + idx + '][financial_date]'" :value="charge.financial_date || ''">
                                 </td>
                                 <td style="padding: 3px 2px;">
-                                    <input type="date" class="form-control-gf" style="width: 76px; font-size: 10px; padding: 2px 1px; height: 24px;" x-model="charge.financial_date" :name="'charges[' + idx + '][financial_date]'">
+                                    <input type="text" class="form-control-gf" style="width: 75px; font-size: 10px; padding: 2px 3px; height: 24px; background: #f8fafc;" :value="charge.mbl_no || form.mbl_no || form.booking_no || ''" readonly placeholder="MBL No.">
+                                    <input type="hidden" :name="'charges[' + idx + '][mbl_no]'" :value="charge.mbl_no || form.mbl_no || form.booking_no || ''">
                                 </td>
-                                    <input type="hidden" :name="'charges[' + idx + '][mbl_no]'" :value="charge.mbl_no">
                                 <td style="padding: 3px 2px;">
-                                    <input type="text" class="form-control-gf" style="width: 75px; font-size: 10px; padding: 2px 3px; height: 24px;" x-model="charge.remark" :name="'charges[' + idx + '][remark]'" placeholder="Remark">
+                                    <input type="text" class="form-control-gf" style="width: 75px; font-size: 10px; padding: 2px 3px; height: 24px;" x-model="charge.remark" :name="'charges[' + idx + '][remark]'" placeholder="Remark" :disabled="charge.is_invoiced">
                                 </td>
                                 <td style="padding: 3px 2px; text-align: center;">
-                                    <button type="button" @click="removeCharge(idx)" class="btn-tool-icon" style="color: #ef4444; border:none; padding: 2px; background: transparent; cursor: pointer; display: inline-block;" title="Delete Row">
+                                    <button type="button" @click="removeCharge(idx)" :disabled="charge.is_invoiced || (charge.inv_no && charge.inv_no !== '-')" class="btn-tool-icon" style="color: #ef4444; border:none; padding: 2px; background: transparent; cursor: pointer; display: inline-block;" title="Delete Row">
                                         <i class="fa fa-trash"></i>
                                     </button>
                                 </td>
@@ -4762,6 +4913,79 @@
                             @click="quoteStep++">Next <i class="fa fa-arrow-right"></i></button>
 
                    <button type="button" x-show="quoteStep === 3" class="btn-freightx" @click="confirmQuoteSelection"><i class="fa fa-check"></i> Confirm</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- EDI Transmission Modal -->
+        <div x-show="showEdiModal" class="modal-overlay" style="display:none;" x-cloak>
+            <div class="modal-container" style="max-width: 850px; display: flex; flex-direction: column; background: #fff; border-radius: 8px; overflow: hidden; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.2);">
+                <div class="modal-header" style="background: #1e293b; color: #fff; padding: 12px 18px; display: flex; align-items: center; justify-content: space-between;">
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <i class="fa fa-exchange" style="color: #38bdf8; font-size: 16px;"></i>
+                        <span style="font-size: 14px; font-weight: 700; letter-spacing: 0.5px;">EDI TRANSMISSION & EXPORT (UN/EDIFACT)</span>
+                    </div>
+                    <button type="button" @click="showEdiModal = false" style="background: none; border: none; color: #94a3b8; font-size: 18px; cursor: pointer;">&times;</button>
+                </div>
+
+                <div class="modal-body" style="padding: 16px; max-height: 75vh; overflow-y: auto;">
+                    <!-- EDI Type Switcher -->
+                    <div style="display: flex; gap: 8px; margin-bottom: 14px; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px;">
+                        <button type="button" 
+                                @click="ediType = 'iftmin'; fetchEdiPreview()" 
+                                :style="ediType === 'iftmin' ? 'background: #2563eb; color: #fff;' : 'background: #f1f5f9; color: #475569;'"
+                                style="border: none; padding: 6px 14px; border-radius: 4px; font-size: 11px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
+                            <i class="fa fa-file-text-o"></i> IFTMIN (Shipping Instructions D96A)
+                        </button>
+                        <button type="button" 
+                                @click="ediType = 'vermas'; fetchEdiPreview()" 
+                                :style="ediType === 'vermas' ? 'background: #059669; color: #fff;' : 'background: #f1f5f9; color: #475569;'"
+                                style="border: none; padding: 6px 14px; border-radius: 4px; font-size: 11px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
+                            <i class="fa fa-balance-scale"></i> VERMAS (SOLAS VGM D16A)
+                        </button>
+                    </div>
+
+                    <!-- Container Selector for VERMAS -->
+                    <div x-show="ediType === 'vermas'" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 14px; margin-bottom: 12px; display: flex; align-items: center; gap: 12px;">
+                        <label style="font-size: 11px; font-weight: 600; color: #334155; margin: 0;">Select Container:</label>
+                        <select x-model="ediSelectedContainerId" @change="fetchEdiPreview()" style="font-size: 11px; padding: 4px 8px; border: 1px solid #cbd5e1; border-radius: 4px; background: #fff; min-width: 220px;">
+                            <option value="">All Containers (Consolidated)</option>
+                            <template x-for="c in (form?.containers || [])" :key="c.id">
+                                <option :value="c.id" x-text="(c.container_no || 'Pending No') + ' (' + (c.weight_kg || 0) + ' kg)'"></option>
+                            </template>
+                        </select>
+                    </div>
+
+                    <!-- Meta info banner -->
+                    <div x-show="ediPreviewData" style="display: flex; gap: 16px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 6px; padding: 8px 12px; font-size: 11px; color: #166534; margin-bottom: 12px;">
+                        <div><strong>Message:</strong> <span x-text="ediPreviewData?.message_type"></span></div>
+                        <div><strong>Control Ref:</strong> <code x-text="ediPreviewData?.control_ref" style="font-size: 10px; background: #dcfce7; padding: 1px 4px; border-radius: 3px;"></code></div>
+                        <div><strong>Segments:</strong> <span x-text="ediPreviewData?.segment_count"></span></div>
+                        <div><strong>File:</strong> <span x-text="ediPreviewData?.file_name"></span></div>
+                    </div>
+
+                    <!-- Loading State -->
+                    <div x-show="ediLoading" style="text-align: center; padding: 40px; color: #64748b;">
+                        <i class="fa fa-spinner fa-spin" style="font-size: 24px; color: #2563eb;"></i>
+                        <p style="margin-top: 8px; font-size: 12px;">Compiling UN/EDIFACT message...</p>
+                    </div>
+
+                    <!-- Raw EDI Output -->
+                    <div x-show="!ediLoading && ediPreviewData">
+                        <pre style="background: #0f172a; color: #38bdf8; font-family: 'Courier New', Courier, monospace; font-size: 11px; line-height: 1.5; padding: 14px; border-radius: 6px; max-height: 360px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; border: 1px solid #1e293b;" x-text="ediPreviewData?.raw_edi"></pre>
+                    </div>
+                </div>
+
+                <div class="modal-footer" style="padding: 10px 16px; background: #f8fafc; border-top: 1px solid #e2e8f0; display: flex; align-items: center; justify-content: space-between;">
+                    <button type="button" class="btn-default-gf" @click="showEdiModal = false">Close</button>
+                    <div style="display: flex; gap: 8px;">
+                        <button type="button" @click="copyEdiToClipboard" class="btn-default-gf" style="display: inline-flex; align-items: center; gap: 5px;">
+                            <i class="fa fa-copy"></i> Copy EDI
+                        </button>
+                        <button type="button" @click="downloadCurrentEdi" class="btn-freightx" style="display: inline-flex; align-items: center; gap: 5px;">
+                            <i class="fa fa-download"></i> Download .edi File
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>

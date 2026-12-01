@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 use App\Rules\IataMawbRule;
 use App\Support\AirTactWeight;
 
@@ -41,10 +42,16 @@ class UpdateAirExportRequest extends FormRequest
 
     public function rules()
     {
-        $id = $this->route('air_export') ? $this->route('air_export')->id : null;
+        $companyId = auth()->user()?->company_id ?? 1;
+        $param = $this->route('air_export');
+        $id = is_object($param) ? ($param->id ?? null) : $param;
 
         return [
-            'file_no' => 'required|string|unique:air_exports,file_no,' . $id,
+            'file_no' => [
+                'required',
+                'string',
+                Rule::unique('air_exports', 'file_no')->where(fn($q) => $q->where('company_id', $companyId))->ignore($id),
+            ],
             'mawb_no' => ['nullable', 'string', new IataMawbRule()],
             'booking_no' => 'nullable|string',
             'post_date' => 'nullable|date',

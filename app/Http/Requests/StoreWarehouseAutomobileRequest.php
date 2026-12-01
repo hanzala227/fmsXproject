@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreWarehouseAutomobileRequest extends FormRequest
 {
@@ -13,12 +14,32 @@ class StoreWarehouseAutomobileRequest extends FormRequest
 
     public function rules(): array
     {
+        $companyId = auth()->user()?->company_id;
+
         return [
-            'vin_no' => 'required|string|max:50|unique:warehouse_automobiles,vin_no',
+            'vin_no' => [
+                'required',
+                'string',
+                'max:50',
+                new \App\Rules\Iso3779VinRule(),
+                Rule::unique('warehouse_automobiles', 'vin_no')->where(function ($query) use ($companyId) {
+                    return $companyId ? $query->where('company_id', $companyId) : $query;
+                }),
+            ],
             'wh_receipt_no' => 'nullable|string|max:50',
-            'received_by' => 'nullable|exists:users,id',
+            'received_by' => [
+                'nullable',
+                Rule::exists('users', 'id')->where(function ($query) use ($companyId) {
+                    return $companyId ? $query->where('company_id', $companyId) : $query;
+                }),
+            ],
             'received_date' => 'nullable|date',
-            'customer_id' => 'nullable|exists:trade_partners,id',
+            'customer_id' => [
+                'nullable',
+                Rule::exists('trade_partners', 'id')->where(function ($query) use ($companyId) {
+                    return $companyId ? $query->where('company_id', $companyId) : $query;
+                }),
+            ],
             'maker' => 'nullable|string|max:100',
             'year' => 'nullable|string|max:10',
             'model' => 'nullable|string|max:100',

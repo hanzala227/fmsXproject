@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreTruckShipmentRequest extends FormRequest
 {
@@ -13,8 +14,14 @@ class StoreTruckShipmentRequest extends FormRequest
 
     public function rules(): array
     {
+        $companyId = auth()->user()?->company_id ?? 1;
+
         return [
-            'file_no' => 'required|string|unique:truck_shipments,file_no',
+            'file_no' => [
+                'required',
+                'string',
+                Rule::unique('truck_shipments', 'file_no')->where(fn($q) => $q->where('company_id', $companyId)),
+            ],
             'mbl_no' => 'nullable|string|max:255',
             'hbl_no' => 'nullable|string|max:255',
             'vessel_flight_no' => 'nullable|string|max:255',

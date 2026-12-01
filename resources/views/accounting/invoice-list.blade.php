@@ -308,8 +308,8 @@
                         <button class="btn-tool" id="btn-copy"   disabled title="Copy Selected (select 1 row)" onclick="copySelected()">
                             <i class="fa fa-files-o"></i>
                         </button>
-                        <button class="btn-tool" id="btn-print-payable" disabled title="Select a payable (AP) invoice to print" onclick="printSelectedPayable()" style="color:#0284c7;">
-                            <i class="fa fa-print"></i> Print AP
+                        <button class="btn-tool" id="btn-print-payable" disabled title="Select a document to print" onclick="printSelectedDoc()" style="color:#0284c7;">
+                            <i class="fa fa-print"></i> Print
                         </button>
                         <button class="btn-tool" id="btn-delete" disabled title="Delete Selected" onclick="confirmDelete()">
                             <i class="fa fa-trash"></i>
@@ -370,13 +370,13 @@
                                         <th class="sticky-col sticky-col-header" data-col="check" style="width:25px;text-align:center;">
                                             <input type="checkbox" id="select-all" onclick="toggleSelectAll(this)" title="Select All">
                                         </th>
-                                        <th class="sticky-col sticky-col-header" data-col="lock" style="width:25px;left:25px;text-align:center;"><i class="fa fa-lock"></i></th>
-                                        <th class="sticky-col sticky-col-header" data-col="party" style="width:130px;left:50px;">Party</th>
-                                        <th class="sticky-col sticky-col-header" data-col="file_no" style="width:90px;left:180px;">Booking No.</th>
-                                        <th class="sticky-col sticky-col-header" data-col="inv_no" style="width:100px;left:270px;">Invoice No.</th>
+                                        <th class="sticky-col sticky-col-header" data-col="party" style="width:130px;left:25px;">Party</th>
+                                        <th class="sticky-col sticky-col-header" data-col="file_no" style="width:90px;left:155px;">Booking No.</th>
+                                        <th class="sticky-col sticky-col-header" data-col="inv_no" style="width:100px;left:245px;">Invoice No.</th>
                                         <th data-col="type" style="width:45px;">Type</th>
                                         <th data-col="post_date" style="width:85px;cursor:pointer;" onclick="doSort('invoice_date')">Post Date <i class="fa fa-sort" id="sort-invoice_date"></i></th>
                                         <th data-col="pub_status" style="width:90px;text-align:center;">Publication Status</th>
+                                        <th data-col="verified_by" style="width:95px;text-align:left;">Verified By</th>
                                         <th data-col="inv_date" style="width:80px;cursor:pointer;" onclick="doSort('invoice_date')">Invoice Date <i class="fa fa-sort" id="sort-invoice_date2"></i></th>
                                         <th data-col="due_date" style="width:80px;cursor:pointer;" onclick="doSort('due_date')">Due Date <i class="fa fa-sort" id="sort-due_date"></i></th>
                                         <th data-col="amount" style="width:110px;cursor:pointer;" onclick="doSort('total_amount')">Amount <i class="fa fa-sort" id="sort-total_amount"></i></th>
@@ -402,13 +402,11 @@
                                     {{-- FILTER ROW (hidden by default) --}}
                                     <tr id="filter-row" style="display:none;">
                                         <td class="sticky-col" style="left:0;"></td>
-                                        <td class="sticky-col" style="left:25px;"></td>
-                                        <td class="sticky-col" style="left:50px;"><input class="filter-input" data-col-idx="2" placeholder="Party..." oninput="filterOnInput()"></td>
-                                        <td class="sticky-col" style="left:180px;"><input class="filter-input" data-col-idx="3" placeholder="Booking No..." oninput="filterOnInput()"></td>
-                                        <td class="sticky-col" style="left:270px;"><input class="filter-input" data-col-idx="4" placeholder="Invoice No..." oninput="filterOnInput()"></td>
-                                        <td class="sticky-col" style="left:370px;"></td>
+                                        <td class="sticky-col" style="left:25px;"><input class="filter-input" data-col-idx="2" placeholder="Party..." oninput="filterOnInput()"></td>
+                                        <td class="sticky-col" style="left:155px;"><input class="filter-input" data-col-idx="3" placeholder="Booking No..." oninput="filterOnInput()"></td>
+                                        <td class="sticky-col" style="left:245px;"><input class="filter-input" data-col-idx="4" placeholder="Invoice No..." oninput="filterOnInput()"></td>
                                         <td><input class="filter-input" data-col-idx="6" placeholder="Type..." oninput="filterOnInput()"></td>
-                                        <td colspan="20"></td>
+                                        <td colspan="22"></td>
                                         <td style="text-align:center;"><button class="btn-tool green" onclick="filterOnInput()" style="height:18px;">Filter</button></td>
                                     </tr>
                                 </thead>
@@ -436,20 +434,10 @@
                                         <td class="sticky-col" style="width:25px;text-align:center;" onclick="event.stopPropagation()">
                                             <input type="checkbox" name="ids[]" value="{{ $invoice->id }}" class="row-check" onchange="updateToolbar()">
                                         </td>
-                                        {{-- Lock --}}
-                                        <td class="sticky-col" style="width:25px;left:25px;text-align:center;" onclick="event.stopPropagation()">
-                                            @if($hasSettlements)
-                                                <i class="fa fa-lock" style="color:#ef4444;font-size:11px;" title="Locked: Money Receipt / Settlement active. Editing is disabled."></i>
-                                            @elseif($isApproved)
-                                                <i class="fa fa-lock" style="color:#64748b;font-size:11px;" title="Locked: Approved Document"></i>
-                                            @else
-                                                <i class="fa fa-unlock" style="color:#cbd5e1;cursor:pointer;font-size:10px;" title="Draft / Unlocked"></i>
-                                            @endif
-                                        </td>
                                         {{-- Party --}}
-                                        <td class="sticky-col" style="width:130px;left:50px;">{{ $invoice->billTo ? Str::limit($invoice->billTo->name, 18) : '' }}</td>
+                                        <td class="sticky-col" style="width:130px;left:25px;">{{ $invoice->billTo ? Str::limit($invoice->billTo->name, 18) : '' }}</td>
                                         {{-- Booking No. --}}
-                                        <td class="sticky-col" style="width:90px;left:180px;" onclick="event.stopPropagation()">
+                                        <td class="sticky-col" style="width:90px;left:155px;" onclick="event.stopPropagation()">
                                             @php
                                                 $relatedShipment = null;
                                                 try {
@@ -471,7 +459,7 @@
                                             @endif
                                         </td>
                                         {{-- Invoice No. --}}
-                                        <td class="sticky-col" style="width:100px;left:270px;">
+                                        <td class="sticky-col" style="width:100px;left:245px;">
                                             <a href="{{ route('accounting.invoices.show', $invoice) }}" class="col-link">{{ $invoice->invoice_no }}</a>
                                         </td>
                                         {{-- Scrollable columns --}}
@@ -501,6 +489,17 @@
                                                                 : $invoice->status)));
                                             @endphp
                                             <span class="badge-status {{ $statusBadge }}">{{ $displayStatus }}</span>
+                                        </td>
+                                        <td>
+                                            @if($invoice->verifier)
+                                                <span style="font-weight:600;color:#166534;" title="Verified at {{ $invoice->verified_at }}">
+                                                    {{ $invoice->verifier->name }}
+                                                </span>
+                                            @elseif($invoice->verified_by)
+                                                <span style="color:#64748b;">User #{{ $invoice->verified_by }}</span>
+                                            @else
+                                                <span style="color:#94a3b8;font-style:italic;">—</span>
+                                            @endif
                                         </td>
                                         <td>{{ $invoice->invoice_date ? $invoice->invoice_date->format('m-d-Y') : '' }}</td>
                                         <td>{{ $invoice->due_date ? $invoice->due_date->format('m-d-Y') : '' }}</td>
@@ -537,7 +536,7 @@
                                     </tr>
                                 @empty
                                     <tr id="empty-row">
-                                        <td colspan="30" style="text-align:center;padding:30px 10px;color:#94a3b8;">
+                                        <td colspan="31" style="text-align:center;padding:30px 10px;color:#94a3b8;">
                                             <i class="fa fa-inbox" style="font-size:28px;display:block;margin-bottom:8px;"></i>
                                             No invoices found.
                                         </td>
@@ -617,13 +616,14 @@
             btnCancel.disabled = !(n === 1 && selectedCancelCandidate && !selectedCancelCandidate.isCancelled);
         }
 
-        const isPayableSelected = (n === 1 && checked[0]?.closest('tr')?.dataset?.type === 'AP');
+        const isSingleSelected = (n === 1);
         const btnPrintPayable = document.getElementById('btn-print-payable');
         if (btnPrintPayable) {
-            btnPrintPayable.disabled = !isPayableSelected;
-            btnPrintPayable.title = isPayableSelected 
-                ? 'Print Selected Payable Invoice (' + (checked[0]?.closest('tr')?.dataset?.invNo || '') + ')' 
-                : 'Select a payable (AP) invoice to print';
+            btnPrintPayable.disabled = !isSingleSelected;
+            const docNo = checked[0]?.closest('tr')?.dataset?.invNo || '';
+            btnPrintPayable.title = isSingleSelected 
+                ? 'Print Document (' + docNo + ')' 
+                : 'Select 1 document to print';
         }
 
         const badge = document.getElementById('sel-badge');
@@ -654,21 +654,26 @@
     }
 
     /* ================================================================
-       PRINT PAYABLE INVOICE (CR-008)
+       PRINT SELECTED DOCUMENT (INV / DN / CN)
     ================================================================ */
-    function printSelectedPayable() {
+    function printSelectedDoc() {
         const checked = [...document.querySelectorAll('.row-check:checked')];
         if (checked.length !== 1) {
-            showToast('warning', 'Please select exactly one payable invoice to print.');
+            showToast('warning', 'Please select exactly one document to print.');
             return;
         }
         const row = checked[0].closest('tr');
-        if (!row || row.dataset.type !== 'AP') {
-            showToast('warning', 'Please select a payable (AP) invoice to print.');
+        if (!row || !row.dataset.id) {
+            showToast('warning', 'Invalid document selection.');
             return;
         }
         const invId = row.dataset.id;
         window.open('/accounting/invoice/' + invId + '/print', '_blank');
+    }
+
+    // Backward-compatible alias
+    function printSelectedPayable() {
+        printSelectedDoc();
     }
 
     /* ================================================================
@@ -1186,7 +1191,7 @@
     /* ================================================================
        CONFIG PANEL — column visibility
     ================================================================ */
-    var PINNED_COLS = ['check', 'lock', 'party', 'file_no', 'inv_no', 'color'];
+    var PINNED_COLS = ['check', 'party', 'file_no', 'inv_no', 'color'];
 
     function toggleConfig() {
         const panel = document.getElementById('config-panel');

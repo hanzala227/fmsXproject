@@ -1,7 +1,7 @@
 @extends('super-admin.layout')
 
 @section('content')
-<div style="padding: 16px 20px;">
+<div style="padding: 16px 20px;" x-data="superAdminDashboard(@json($stats))" x-init="initDashboard()">
     {{-- Page Header & Actions --}}
     <div style="margin-bottom: 20px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
         <div>
@@ -12,13 +12,20 @@
             <p style="font-size: 12px; color: #64748b; margin: 4px 0 0;">Multi-tenant freight forwarding operations, tenant health, and platform infrastructure</p>
         </div>
         <div style="display: flex; align-items: center; gap: 8px;">
-            <button onclick="window.location.reload()" style="height: 32px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 500; color: #475569; background: #fff; border: 1px solid #cbd5e1; border-radius: 4px; cursor: pointer;">
-                <i class="fa fa-refresh"></i> Refresh
+            <div style="display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; height: 32px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 4px; font-size: 11px; color: #64748b;">
+                <span style="width: 7px; height: 7px; border-radius: 50%; background: #10b981; display: inline-block; box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.25);" :style="isLoading ? 'background: #f59e0b; box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25);' : ''"></span>
+                <span>Live: <strong x-text="lastUpdated" style="color: #334155;">{{ date('h:i A') }}</strong></span>
+            </div>
+            <button type="button" @click="fetchStats(true)" :disabled="isLoading" style="height: 32px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 500; color: #475569; background: #fff; border: 1px solid #cbd5e1; border-radius: 4px; cursor: pointer; transition: all 0.15s ease;" onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='#fff'">
+                <i class="fa fa-refresh" :class="isLoading ? 'fa-spin' : ''"></i> <span x-text="isLoading ? 'Updating...' : 'Refresh'">Refresh</span>
             </button>
             <form method="GET" action="{{ route('super-admin.dashboard') }}" style="display: flex; align-items: center; gap: 4px; margin: 0;">
-                <input type="date" name="date" value="{{ $stats['selected_date'] ?? '' }}" onchange="this.form.submit()" title="Filter platform snapshot as of this date" style="height: 32px; padding: 0 10px; font-size: 11px; font-weight: 500; color: #475569; background: #fff; border: 1px solid #cbd5e1; border-radius: 4px; outline: none; cursor: pointer;">
+                <input type="date" name="date" x-model="selectedDate" @change="onDateFilter()" value="{{ $stats['selected_date'] ?? '' }}" title="Filter platform snapshot as of this date" style="height: 32px; padding: 0 10px; font-size: 11px; font-weight: 500; color: #475569; background: #fff; border: 1px solid #cbd5e1; border-radius: 4px; outline: none; cursor: pointer;">
+                <template x-if="selectedDate">
+                    <button type="button" @click="resetDateFilter()" style="height: 32px; padding: 0 8px; display: inline-flex; align-items: center; color: #ef4444; font-size: 11px; background: none; border: none; cursor: pointer;" title="Clear date filter"><i class="fa fa-times"></i></button>
+                </template>
                 @if(!empty($stats['selected_date']))
-                <a href="{{ route('super-admin.dashboard') }}" style="height: 32px; padding: 0 8px; display: inline-flex; align-items: center; color: #ef4444; font-size: 11px; text-decoration: none;" title="Clear date filter"><i class="fa fa-times"></i></a>
+                <a href="{{ route('super-admin.dashboard') }}" x-show="!selectedDate" style="height: 32px; padding: 0 8px; display: inline-flex; align-items: center; color: #ef4444; font-size: 11px; text-decoration: none;" title="Clear date filter"><i class="fa fa-times"></i></a>
                 @endif
             </form>
             <a href="{{ route('super-admin.dashboard.export', ['date' => $stats['selected_date'] ?? '']) }}" style="height: 32px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; color: #fff; background: #0ab39c; text-decoration: none; border-radius: 4px; cursor: pointer; transition: background 0.15s ease;" onmouseover="this.style.background='#089784'" onmouseout="this.style.background='#0ab39c'">
@@ -47,14 +54,14 @@
     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-bottom: 20px;">
         @php
             $cards = [
-                ['label' => 'Total Companies', 'value' => $stats['total_companies'], 'icon' => 'fa-building', 'color' => '#3b82f6', 'bg' => 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)', 'sub' => 'Freight Tenants'],
-                ['label' => 'Active Tenants', 'value' => $stats['active_companies'], 'icon' => 'fa-check-circle', 'color' => '#10b981', 'bg' => 'linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%)', 'sub' => '100% Operational'],
-                ['label' => 'Trial Accounts', 'value' => $stats['trial_companies'], 'icon' => 'fa-clock-o', 'color' => '#f59e0b', 'bg' => 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)', 'sub' => 'Active Trials'],
-                ['label' => 'Suspended', 'value' => $stats['suspended_companies'], 'icon' => 'fa-ban', 'color' => '#ef4444', 'bg' => 'linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%)', 'sub' => 'Zero Lockouts'],
-                ['label' => 'Total Users', 'value' => $stats['total_users'], 'icon' => 'fa-users', 'color' => '#8b5cf6', 'bg' => 'linear-gradient(135deg, #f5f3ff 0%, #ede9fe 100%)', 'sub' => 'Across All Tenants'],
-                ['label' => 'Open Bugs', 'value' => $stats['open_bugs'], 'icon' => 'fa-bug', 'color' => '#f43f5e', 'bg' => 'linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%)', 'sub' => 'Active In System'],
-                ['label' => 'Support Tickets', 'value' => $stats['support_tickets'], 'icon' => 'fa-life-ring', 'color' => '#6366f1', 'bg' => 'linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%)', 'sub' => 'Pending Review'],
-                ['label' => 'Monthly Revenue', 'value' => ($stats['currency_symbol'] ?? '$') . number_format($stats['monthly_revenue']), 'icon' => 'fa-line-chart', 'color' => '#059669', 'bg' => 'linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%)', 'sub' => 'MRR (' . ($stats['currency_code'] ?? 'USD') . ')'],
+                ['label' => 'Total Companies', 'key' => 'total_companies', 'value' => $stats['total_companies'], 'icon' => 'fa-building', 'color' => '#3b82f6', 'bg' => 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)', 'sub' => 'Freight Tenants'],
+                ['label' => 'Active Tenants', 'key' => 'active_companies', 'value' => $stats['active_companies'], 'icon' => 'fa-check-circle', 'color' => '#10b981', 'bg' => 'linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%)', 'sub' => '100% Operational'],
+                ['label' => 'Trial Accounts', 'key' => 'trial_companies', 'value' => $stats['trial_companies'], 'icon' => 'fa-clock-o', 'color' => '#f59e0b', 'bg' => 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)', 'sub' => 'Active Trials'],
+                ['label' => 'Suspended', 'key' => 'suspended_companies', 'value' => $stats['suspended_companies'], 'icon' => 'fa-ban', 'color' => '#ef4444', 'bg' => 'linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%)', 'sub' => 'Zero Lockouts'],
+                ['label' => 'Total Users', 'key' => 'total_users', 'value' => $stats['total_users'], 'icon' => 'fa-users', 'color' => '#8b5cf6', 'bg' => 'linear-gradient(135deg, #f5f3ff 0%, #ede9fe 100%)', 'sub' => 'Across All Tenants'],
+                ['label' => 'Open Bugs', 'key' => 'open_bugs', 'value' => $stats['open_bugs'], 'icon' => 'fa-bug', 'color' => '#f43f5e', 'bg' => 'linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%)', 'sub' => 'Active In System'],
+                ['label' => 'Support Tickets', 'key' => 'support_tickets', 'value' => $stats['support_tickets'], 'icon' => 'fa-life-ring', 'color' => '#6366f1', 'bg' => 'linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%)', 'sub' => 'Pending Review'],
+                ['label' => 'Monthly Revenue', 'key' => 'monthly_revenue', 'value' => ($stats['currency_symbol'] ?? '$') . number_format($stats['monthly_revenue']), 'icon' => 'fa-line-chart', 'color' => '#059669', 'bg' => 'linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%)', 'sub' => 'MRR (' . ($stats['currency_code'] ?? 'USD') . ')'],
             ];
         @endphp
 
@@ -63,7 +70,9 @@
             <div style="position: absolute; top: -15px; right: -15px; width: 90px; height: 90px; background: {{ $card['bg'] }}; border-radius: 50%; opacity: 0.5; z-index: 0; filter: blur(18px);"></div>
             <div style="z-index: 1;">
                 <div style="font-size: 11px; color: #64748b; font-weight: 700; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;">{{ $card['label'] }}</div>
-                <div style="font-size: 28px; font-weight: 800; color: #0f172a; font-family: 'Inter', sans-serif; letter-spacing: -0.5px; line-height: 1;">{{ $card['value'] }}</div>
+                <div style="font-size: 28px; font-weight: 800; color: #0f172a; font-family: 'Inter', sans-serif; letter-spacing: -0.5px; line-height: 1;">
+                    <span x-text="formatCardValue('{{ $card['key'] }}', '{{ $card['label'] }}')">{{ $card['value'] }}</span>
+                </div>
                 <div style="font-size: 11px; color: #94a3b8; margin-top: 6px; font-weight: 500;">{{ $card['sub'] }}</div>
             </div>
             <div style="width: 44px; height: 44px; border-radius: 12px; background: {{ $card['bg'] }}; display: flex; align-items: center; justify-content: center; z-index: 1; border: 1px solid rgba(255,255,255,0.7); box-shadow: 0 2px 4px rgba(0,0,0,0.04);">
@@ -87,7 +96,7 @@
             </div>
             <div style="display: flex; align-items: center; gap: 12px;">
                 <span style="font-size: 11px; background: rgba(16, 185, 129, 0.2); color: #34d399; padding: 4px 10px; border-radius: 20px; font-weight: 600; border: 1px solid rgba(16, 185, 129, 0.3);">
-                    <i class="fa fa-circle" style="font-size: 8px; margin-right: 4px;"></i> Carrier APIs Active ({{ $stats['active_carrier_apis'] }})
+                    <i class="fa fa-circle" style="font-size: 8px; margin-right: 4px;"></i> Carrier APIs Active (<span x-text="stats.active_carrier_apis">{{ $stats['active_carrier_apis'] }}</span>)
                 </span>
                 <span style="font-size: 11px; background: rgba(139, 92, 246, 0.2); color: #c084fc; padding: 4px 10px; border-radius: 20px; font-weight: 600; border: 1px solid rgba(139, 92, 246, 0.3);">
                     <i class="fa fa-bolt" style="margin-right: 4px;"></i> Frexo AI Resilient
@@ -102,10 +111,10 @@
                     <span style="font-size: 11px; font-weight: 600; color: #38bdf8; text-transform: uppercase; letter-spacing: 0.5px;">Ocean Freight</span>
                     <i class="fa fa-ship" style="color: #38bdf8;"></i>
                 </div>
-                <div style="font-size: 24px; font-weight: 800; color: #fff;">{{ $stats['ocean_shipments'] }} <span style="font-size: 11px; font-weight: 500; color: #94a3b8;">Shipments</span></div>
+                <div style="font-size: 24px; font-weight: 800; color: #fff;"><span x-text="stats.ocean_shipments">{{ $stats['ocean_shipments'] }}</span> <span style="font-size: 11px; font-weight: 500; color: #94a3b8;">Shipments</span></div>
                 <div style="font-size: 10px; color: #cbd5e1; margin-top: 6px; display: flex; justify-content: space-between;">
-                    <span>Containers: <strong>{{ $stats['ocean_containers'] }} TEU</strong></span>
-                    <span>HBLs: <strong>{{ $stats['ocean_hbls'] }}</strong></span>
+                    <span>Containers: <strong><span x-text="stats.ocean_containers">{{ $stats['ocean_containers'] }}</span> TEU</strong></span>
+                    <span>HBLs: <strong><span x-text="stats.ocean_hbls">{{ $stats['ocean_hbls'] }}</span></strong></span>
                 </div>
             </div>
 
@@ -115,9 +124,9 @@
                     <span style="font-size: 11px; font-weight: 600; color: #a78bfa; text-transform: uppercase; letter-spacing: 0.5px;">Air Cargo</span>
                     <i class="fa fa-plane" style="color: #a78bfa;"></i>
                 </div>
-                <div style="font-size: 24px; font-weight: 800; color: #fff;">{{ $stats['air_shipments'] }} <span style="font-size: 11px; font-weight: 500; color: #94a3b8;">Shipments</span></div>
+                <div style="font-size: 24px; font-weight: 800; color: #fff;"><span x-text="stats.air_shipments">{{ $stats['air_shipments'] }}</span> <span style="font-size: 11px; font-weight: 500; color: #94a3b8;">Shipments</span></div>
                 <div style="font-size: 10px; color: #cbd5e1; margin-top: 6px; display: flex; justify-content: space-between;">
-                    <span>HAWBs: <strong>{{ $stats['air_hawbs'] }}</strong></span>
+                    <span>HAWBs: <strong><span x-text="stats.air_hawbs">{{ $stats['air_hawbs'] }}</span></strong></span>
                     <span>IATA Standard: <strong>1:6000</strong></span>
                 </div>
             </div>
@@ -128,7 +137,7 @@
                     <span style="font-size: 11px; font-weight: 600; color: #fbbf24; text-transform: uppercase; letter-spacing: 0.5px;">Land Transport</span>
                     <i class="fa fa-truck" style="color: #fbbf24;"></i>
                 </div>
-                <div style="font-size: 24px; font-weight: 800; color: #fff;">{{ $stats['truck_shipments'] }} <span style="font-size: 11px; font-weight: 500; color: #94a3b8;">Shipments</span></div>
+                <div style="font-size: 24px; font-weight: 800; color: #fff;"><span x-text="stats.truck_shipments">{{ $stats['truck_shipments'] }}</span> <span style="font-size: 11px; font-weight: 500; color: #94a3b8;">Shipments</span></div>
                 <div style="font-size: 10px; color: #cbd5e1; margin-top: 6px;">
                     <span>Cross-Border & Drayage Dispatch</span>
                 </div>
@@ -140,7 +149,7 @@
                     <span style="font-size: 11px; font-weight: 600; color: #34d399; text-transform: uppercase; letter-spacing: 0.5px;">Total Movements</span>
                     <i class="fa fa-exchange" style="color: #34d399;"></i>
                 </div>
-                <div style="font-size: 24px; font-weight: 800; color: #fff;">{{ $stats['total_freight_movements'] }} <span style="font-size: 11px; font-weight: 500; color: #94a3b8;">Jobs</span></div>
+                <div style="font-size: 24px; font-weight: 800; color: #fff;"><span x-text="stats.total_freight_movements">{{ $stats['total_freight_movements'] }}</span> <span style="font-size: 11px; font-weight: 500; color: #94a3b8;">Jobs</span></div>
                 <div style="font-size: 10px; color: #cbd5e1; margin-top: 6px;">
                     <span>Multimodal Cloud Architecture</span>
                 </div>
@@ -328,6 +337,90 @@
         </div>
     </div>
 </div>
+
+<script>
+function superAdminDashboard(initialStats) {
+    return {
+        stats: initialStats || {},
+        isLoading: false,
+        selectedDate: (initialStats && initialStats.selected_date) ? initialStats.selected_date : '',
+        lastUpdated: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+        pollTimer: null,
+
+        initDashboard() {
+            // Auto-poll stats in background every 30 seconds
+            if (!this.pollTimer) {
+                this.pollTimer = setInterval(() => {
+                    this.fetchStats(false);
+                }, 30000);
+            }
+        },
+
+        formatCardValue(key, label) {
+            if (!this.stats) return '0';
+            if (key === 'monthly_revenue') {
+                const sym = this.stats.currency_symbol || '$';
+                const rev = Number(this.stats.monthly_revenue || 0);
+                return sym + rev.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+            }
+            const val = this.stats[key];
+            return (val !== undefined && val !== null) ? Number(val).toLocaleString() : '0';
+        },
+
+        async fetchStats(manual = true) {
+            if (manual) this.isLoading = true;
+            try {
+                let url = '/api/dashboard/stats';
+                if (this.selectedDate) {
+                    url += '?date=' + encodeURIComponent(this.selectedDate);
+                }
+                const res = await fetch(url, {
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    }
+                });
+                if (!res.ok) throw new Error('Network error: ' + res.status);
+                const json = await res.json();
+                if (json && json.success && json.stats) {
+                    this.stats = json.stats;
+                    this.lastUpdated = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                }
+            } catch (err) {
+                console.warn('Dashboard stats refresh error:', err);
+            } finally {
+                if (manual) this.isLoading = false;
+            }
+        },
+
+        onDateFilter() {
+            this.fetchStats(true);
+        },
+
+        resetDateFilter() {
+            this.selectedDate = '';
+            this.fetchStats(true);
+        },
+
+        get oceanData() {
+            return (this.stats && this.stats.freight_trends && this.stats.freight_trends.ocean) ? this.stats.freight_trends.ocean : [];
+        },
+        get airData() {
+            return (this.stats && this.stats.freight_trends && this.stats.freight_trends.air) ? this.stats.freight_trends.air : [];
+        },
+        get coData() {
+            return (this.stats && this.stats.monthly_growth && this.stats.monthly_growth.data) ? this.stats.monthly_growth.data : [];
+        },
+        get maxBarVolume() {
+            const all = [...this.oceanData, ...this.airData, ...this.coData, 10];
+            return Math.max(...all);
+        },
+        getBarHeight(val) {
+            return Math.max(((val || 0) / this.maxBarVolume) * 200, 4);
+        }
+    };
+}
+</script>
 
 @if(session('success'))
 <script>document.addEventListener('DOMContentLoaded', function() { showToast('success', '{{ session('success') }}'); });</script>

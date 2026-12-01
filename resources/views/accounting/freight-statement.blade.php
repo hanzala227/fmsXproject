@@ -176,7 +176,7 @@
                     <tbody id="resultsBody"></tbody>
                     <tfoot>
                         <tr class="total-row">
-                            <td colspan="3" style="text-align:right;font-weight:700;">TOTAL (BALANCE)</td>
+                            <td colspan="3" style="text-align:right;font-weight:700;" id="totalLabel">TOTAL (BALANCE)</td>
                             <td class="col-booking-no"></td>
                             <td colspan="4"></td>
                             <td id="totalDR" class="num" style="font-weight:700;">0.00</td>
@@ -322,13 +322,23 @@
             });
         }
 
+        var statementRows = [];
+        var statementSummary = null;
+        var statementCurrencyTotals = [];
+
         function renderCurrencySummary(totals) {
+            var box = document.getElementById('currencySummaryBox');
             var tbody = document.getElementById('currencySummaryBody');
             tbody.innerHTML = '';
-            if (!totals || totals.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#94a3b8;">No currency breakdown.</td></tr>';
+
+            // Only show Currency Summary breakdown if there are multiple currencies
+            if (!totals || totals.length <= 1) {
+                if (box) box.style.display = 'none';
                 return;
             }
+
+            if (box) box.style.display = 'block';
+
             totals.forEach(function(c) {
                 var tr = document.createElement('tr');
                 tr.innerHTML = 
@@ -339,6 +349,64 @@
                     '<td class="num" style="font-weight:700;">' + formatNumber(c.balance) + '</td>';
                 tbody.appendChild(tr);
             });
+        }
+
+        function updateSummaryDisplay(summary) {
+            if (!summary) return;
+            var currLabel = summary.currency ? ('TOTAL (' + summary.currency + ')') : 'TOTAL (BALANCE)';
+            document.getElementById('totalLabel').textContent = currLabel;
+            document.getElementById('totalDR').textContent = formatNumber(summary.total_dr);
+            document.getElementById('totalCR').textContent = formatNumber(summary.total_cr);
+            document.getElementById('totalPaid').textContent = formatNumber(summary.total_paid);
+            document.getElementById('totalBalance').textContent = formatNumber(summary.total_balance);
+        }
+
+        function recalculateFilteredSummary(rows) {
+            var curTotals = {};
+            var totalDrUSD = 0, totalCrUSD = 0, totalPaidUSD = 0, totalBalUSD = 0;
+
+            rows.forEach(function(r) {
+                var c = r.currency || 'USD';
+                var rate = parseFloat(r.exchange_rate) || 1.0;
+                if (rate <= 0) rate = 1.0;
+
+                if (!curTotals[c]) {
+                    curTotals[c] = { currency: c, dr: 0, cr: 0, paid: 0, balance: 0 };
+                }
+                curTotals[c].dr += parseFloat(r.dr_amount) || 0;
+                curTotals[c].cr += parseFloat(r.cr_amount) || 0;
+                curTotals[c].paid += parseFloat(r.paid_amount) || 0;
+                curTotals[c].balance += parseFloat(r.balance) || 0;
+
+                var drUSD = c === 'USD' ? (parseFloat(r.dr_amount) || 0) : ((parseFloat(r.dr_amount) || 0) / rate);
+                var crUSD = c === 'USD' ? (parseFloat(r.cr_amount) || 0) : ((parseFloat(r.cr_amount) || 0) / rate);
+                var paidUSD = c === 'USD' ? (parseFloat(r.paid_amount) || 0) : ((parseFloat(r.paid_amount) || 0) / rate);
+                var balUSD = c === 'USD' ? (parseFloat(r.balance) || 0) : ((parseFloat(r.balance) || 0) / rate);
+
+                totalDrUSD += drUSD;
+                totalCrUSD += crUSD;
+                totalPaidUSD += paidUSD;
+                totalBalUSD += balUSD;
+            });
+
+            var curList = Object.values(curTotals);
+            var isMulti = curList.length > 1;
+            var curName = isMulti ? 'USD (Base Equivalent)' : (curList.length === 1 ? curList[0].currency : 'USD');
+
+            var totalDr = isMulti ? totalDrUSD : curList.reduce(function(acc, x) { return acc + x.dr; }, 0);
+            var totalCr = isMulti ? totalCrUSD : curList.reduce(function(acc, x) { return acc + x.cr; }, 0);
+            var totalPaid = isMulti ? totalPaidUSD : curList.reduce(function(acc, x) { return acc + x.paid; }, 0);
+            var totalBal = isMulti ? totalBalUSD : curList.reduce(function(acc, x) { return acc + x.balance; }, 0);
+
+            updateSummaryDisplay({
+                currency: curName,
+                total_dr: totalDr,
+                total_cr: totalCr,
+                total_paid: totalPaid,
+                total_balance: totalBal
+            });
+
+            renderCurrencySummary(curList);
         }
 
         document.getElementById('btnSearch').addEventListener('click', function() {
@@ -382,18 +450,16 @@
                 }
 
                 statementRows = json.results || [];
+                statementSummary = json.summary || null;
+                statementCurrencyTotals = json.currency_totals || [];
+
                 document.getElementById('recordCount').textContent = '(' + statementRows.length + ' records)';
+                document.getElementById('quickSearch').value = '';
                 renderRows(statementRows);
 
-                // Update summary footer
-                if (json.summary) {
-                    document.getElementById('totalDR').textContent = formatNumber(json.summary.total_dr);
-                    document.getElementById('totalCR').textContent = formatNumber(json.summary.total_cr);
-                    document.getElementById('totalPaid').textContent = formatNumber(json.summary.total_paid);
-                    document.getElementById('totalBalance').textContent = formatNumber(json.summary.total_balance);
-                }
-
-                renderCurrencySummary(json.currency_totals || []);
+                // Update summary footer & currency breakdown
+                updateSummaryDisplay(statementSummary);
+                renderCurrencySummary(statementCurrencyTotals);
 
                 // Smooth scroll to results
                 document.getElementById('resultsSection').scrollIntoView({ behavior: 'smooth' });
@@ -402,7 +468,7 @@
             .catch(function(err) {
                 btn.disabled = false;
                 btn.innerHTML = '<i class="fa fa-search"></i> View Statement';
-                showToast('error', 'Error: ' + err.message);
+                showToast('error', (err && err.message) ? err.message : 'Failed to generate freight statement.');
             });
         });
 
@@ -411,6 +477,9 @@
             var term = this.value.toLowerCase().trim();
             if (!term) {
                 renderRows(statementRows);
+                document.getElementById('recordCount').textContent = '(' + statementRows.length + ' records)';
+                updateSummaryDisplay(statementSummary);
+                renderCurrencySummary(statementCurrencyTotals);
                 return;
             }
             var filtered = statementRows.filter(function(r) {
@@ -421,11 +490,15 @@
                        (r.partner_name && r.partner_name.toLowerCase().includes(term));
             });
             renderRows(filtered);
+            document.getElementById('recordCount').textContent = '(' + filtered.length + ' of ' + statementRows.length + ' records)';
+            recalculateFilteredSummary(filtered);
         });
 
         // Print & Export
         document.getElementById('btnPrint').addEventListener('click', function() {
-            window.open('{{ route("accounting.report.freight-statement.print") }}?' + buildParams().toString(), '_blank');
+            var params = buildParams();
+            params.set('legacy', '1');
+            window.open('{{ route("accounting.report.freight-statement.print") }}?' + params.toString(), '_blank');
         });
 
         document.getElementById('btnExport').addEventListener('click', function() {

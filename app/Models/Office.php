@@ -11,6 +11,7 @@ class Office extends Model
     use HasFactory, SoftDeletes;
 
     protected $fillable = [
+        'company_id',
         'code',
         'name',
         'address',
@@ -22,6 +23,36 @@ class Office extends Model
     protected $casts = [
         'is_active' => 'boolean',
     ];
+
+    public function company()
+    {
+        return $this->belongsTo(Company::class);
+    }
+
+    public function isSystemDefault(): bool
+    {
+        return is_null($this->company_id);
+    }
+
+    /**
+     * Scope offices to current tenant (system defaults + company's custom offices).
+     */
+    public function scopeForCurrentTenant($query, ?int $companyId = null)
+    {
+        $user = auth()->user();
+        if ($user && $user->isSuperAdmin() && !$companyId) {
+            return $query;
+        }
+
+        $cid = $companyId ?: ($user?->company_id ?? null);
+        if (!$cid) {
+            return $query->whereNull('company_id');
+        }
+
+        return $query->where(function ($q) use ($cid) {
+            $q->whereNull('company_id')->orWhere('company_id', $cid);
+        });
+    }
 
     public function tradePartners()
     {

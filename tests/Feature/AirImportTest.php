@@ -8,12 +8,12 @@ use App\Models\AirImportHbl;
 use App\Models\Office;
 use App\Models\Port;
 use App\Models\TradePartner;
-use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class AirImportTest extends TestCase
 {
-    use DatabaseTransactions;
+    use RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -23,14 +23,19 @@ class AirImportTest extends TestCase
 
     public function test_air_import_all_fields_persist_on_create_and_update()
     {
-        $user = User::first() ?? User::factory()->create();
+        $company = \App\Models\Company::first() ?? \App\Models\Company::create(['name' => 'Air Test Co', 'status' => 'active']);
+        $user = User::factory()->create(['company_id' => $company->id]);
         $office = Office::first() ?? Office::create(['code' => 'TEST', 'name' => 'Test Office', 'is_active' => true]);
-        $port = Port::first() ?? Port::create(['code' => 'NYC', 'name' => 'New York', 'country_id' => 1]);
-        $agent = TradePartner::first() ?? TradePartner::create(['name' => 'Test Agent', 'code' => 'TA01']);
+        $country = \App\Models\Country::firstOrCreate(['code' => 'USA', 'iso_alpha2' => 'US'], ['name' => 'United States']);
+        $port = Port::first() ?? Port::create(['code' => 'NYC', 'name' => 'New York', 'country_id' => $country->id]);
+        $agent = TradePartner::create(['company_id' => $company->id, 'name' => 'Test Agent ' . uniqid(), 'code' => 'TA' . rand(100, 999)]);
 
         $ts = time();
         $fileNo = 'AI-TEST-' . $ts;
-        $mawbNo = 'MAWB-TEST-' . $ts;
+        $serial = (int) substr((string) $ts, -7);
+        $mawbNo = sprintf('176-%07d%d', $serial, $serial % 7);
+        $serialUpd = $serial + 1;
+        $mawbNoUpd = sprintf('176-%07d%d', $serialUpd, $serialUpd % 7);
         $hawbNo = 'HAWB-TEST-' . $ts;
 
         $storePayload = [
@@ -97,6 +102,7 @@ class AirImportTest extends TestCase
 
         // 1. POST /air-import
         $response = $this->actingAs($user)->post(route('air-import.store'), $storePayload);
+        $response->assertSessionHasNoErrors();
         $response->assertStatus(302);
 
         $shipment = AirImport::where('file_no', $fileNo)->with('hbls')->first();
@@ -130,7 +136,7 @@ class AirImportTest extends TestCase
 
         // 3. PUT /air-import/{id}
         $updatePayload = $storePayload;
-        $updatePayload['mawb_no'] = $mawbNo . '-UPD';
+        $updatePayload['mawb_no'] = $mawbNoUpd;
         $updatePayload['freight_term'] = 'COLLECT';
         $updatePayload['cargo_type'] = 'PERISHABLE';
         $updatePayload['available_date'] = '2026-10-29';
@@ -149,7 +155,7 @@ class AirImportTest extends TestCase
         $shipment->refresh();
         $hbl->refresh();
 
-        $this->assertEquals($mawbNo . '-UPD', $shipment->mawb_no);
+        $this->assertEquals($mawbNoUpd, $shipment->mawb_no);
         $this->assertEquals('COLLECT', $shipment->freight_term);
         $this->assertEquals('PERISHABLE', $shipment->cargo_type);
         $this->assertEquals('2026-10-29', $shipment->available_date->format('Y-m-d'));

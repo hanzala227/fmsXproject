@@ -102,7 +102,29 @@
     <td style="text-align:right;">{{ number_format($shipment->containers->sum('measure_cbm'), 2) }}</td>
     <td>{{ $shipment->freight_term ?? '--' }}</td>
     <td>--</td>
-    <td>{{ $shipment->containers->max('lfd') ? \Carbon\Carbon::parse($shipment->containers->max('lfd'))->format('m-d-Y') : '--' }}</td>
+    <td>
+        @php
+            $maxLfd = $shipment->containers->max('lfd');
+            $lfdDate = $maxLfd ? \Carbon\Carbon::parse($maxLfd) : null;
+            $daysToLfd = $lfdDate ? (int) now()->startOfDay()->diffInDays($lfdDate->startOfDay(), false) : null;
+        @endphp
+        @if($lfdDate)
+            <div style="display:flex; flex-direction:column; align-items:flex-start; gap:2px;">
+                <span>{{ $lfdDate->format('m-d-Y') }}</span>
+                @if($daysToLfd !== null)
+                    @if($daysToLfd < 0)
+                        <span style="font-size:8px; padding:0 3px; border-radius:2px; background:#fee2e2; color:#b91c1c; font-weight:700;">Demurrage ({{ abs($daysToLfd) }}d)</span>
+                    @elseif($daysToLfd <= 2)
+                        <span style="font-size:8px; padding:0 3px; border-radius:2px; background:#fef3c7; color:#b45309; font-weight:700;">Expiring ({{ $daysToLfd }}d)</span>
+                    @else
+                        <span style="font-size:8px; padding:0 3px; border-radius:2px; background:#dcfce7; color:#15803d; font-weight:600;">Safe</span>
+                    @endif
+                @endif
+            </div>
+        @else
+            --
+        @endif
+    </td>
     <td>{{ ($shipment->vessel->name ?? '--') }} / {{ $shipment->voyage ?? '--' }}</td>
     <td>{{ $shipment->containers->first()?->container_no ?? '--' }}</td>
     <td>{{ $shipment->bl_type ?? '--' }}</td>

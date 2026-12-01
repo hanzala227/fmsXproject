@@ -36,11 +36,34 @@ class RegisteredUserController extends Controller
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
         ]);
 
+        $companyName = $request->input('company_name', $request->name . ' Freight');
+        $slug = \Illuminate\Support\Str::slug($companyName) . '-' . strtolower(\Illuminate\Support\Str::random(5));
+
+        $company = \App\Models\Company::create([
+            'name' => $companyName,
+            'subdomain' => $slug,
+            'status' => 'active',
+            'is_active' => true,
+            'subscription_status' => 'trial',
+            'storage_limit' => 5000,
+            'user_limit' => 10,
+            'default_language' => 'en',
+            'timezone' => 'UTC',
+        ]);
+
         $user = User::create([
             'name' => $request->name,
             'email' => $request->email,
             'password' => Hash::make($request->password),
+            'company_id' => $company->id,
+            'role' => 'Admin',
+            'status' => 'Enable',
+            'is_active' => 1,
+            'email_verified_at' => now(),
         ]);
+
+        // Auto-provision tenant operational workspace
+        app(\App\Services\TenantProvisioningService::class)->provisionTenant($company, $user);
 
         event(new Registered($user));
 

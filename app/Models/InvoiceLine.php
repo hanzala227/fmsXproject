@@ -13,6 +13,7 @@ class InvoiceLine extends Model
 
     protected $fillable = [
         'invoice_id',
+        'charge_id',
         'description',
         'qty',
         'rate',
@@ -30,5 +31,10 @@ class InvoiceLine extends Model
     public function invoice()
     {
         return $this->belongsTo(Invoice::class, 'invoice_id');
+    }
+
+    public function charge()
+    {
+        return $this->belongsTo(Charge::class, 'charge_id');
     }
 }

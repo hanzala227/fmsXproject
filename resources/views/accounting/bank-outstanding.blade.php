@@ -225,14 +225,32 @@
 
         html += '<tr class="total-row">';
         html += '<td colspan="' + (data.group_by_office ? 2 : 1) + '">GRAND TOTAL</td>';
-        html += '<td></td>';
+        html += '<td style="font-weight:700;">' + escapeHtml(totals.currency || '') + '</td>';
         html += '<td class="num">' + fmt(totals.check_received) + '</td>';
         html += '<td class="num">' + fmt(totals.check_paid) + '</td>';
         var grandTotal = parseFloat(totals.total);
         html += '<td class="num" style="color:' + (grandTotal < 0 ? '#dc2626' : grandTotal > 0 ? '#16a34a' : '#475569') + ';">' + fmt(totals.total) + '</td>';
         html += '</tr>';
-
         html += '</tbody></table></div>';
+
+        // Render Currency Summary Breakdown if Multi-Currency
+        if (data.currency_totals && data.currency_totals.length > 1) {
+            html += '<div style="margin-top:14px;background:#fff;border:1px solid #cbd5e1;padding:10px;border-radius:2px;">';
+            html += '<div style="font-size:11px;font-weight:700;color:#1e293b;text-transform:uppercase;margin-bottom:6px;">Currency Summary (Original Currency Totals)</div>';
+            html += '<table class="grid-table" style="width:auto;min-width:480px;"><thead><tr>';
+            html += '<th>Currency</th><th class="num">Check Received</th><th class="num">Check Paid</th><th class="num">Total</th>';
+            html += '</tr></thead><tbody>';
+            data.currency_totals.forEach(function(c) {
+                html += '<tr>';
+                html += '<td><strong>' + escapeHtml(c.currency) + '</strong></td>';
+                html += '<td class="num" style="color:#16a34a;">' + fmt(c.check_received) + '</td>';
+                html += '<td class="num" style="color:#dc2626;">' + fmt(c.check_paid) + '</td>';
+                var curTot = parseFloat(c.total);
+                html += '<td class="num fw-600" style="color:' + (curTot < 0 ? '#dc2626' : curTot > 0 ? '#16a34a' : '#475569') + ';">' + fmt(c.total) + '</td>';
+                html += '</tr>';
+            });
+            html += '</tbody></table></div>';
+        }
         html += '<div style="margin-top:8px;font-size:10px;color:#64748b;text-align:right;">';
         html += 'As of: ' + data.as_of_date + ' &middot; ' + rows.length + ' bank(s) &middot; Generated ' + new Date().toLocaleString();
         html += '</div>';

@@ -16,12 +16,14 @@ use App\Models\OceanExport;
 use App\Models\ActivityLog;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class OceanBookingController extends Controller
 {
     public function index(Request $request)
     {
-        $query = OceanBooking::with([
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(OceanBooking::query(), $companyId)->with([
             'customer', 'carrier', 'vessel', 'pol', 'pod',
             'op', 'salesPerson', 'office', 'por', 'del',
             'hblAgent', 'actualShipper', 'consignee', 'notify',
@@ -55,11 +57,11 @@ class OceanBookingController extends Controller
             }
         }
 
-        $offices       = Office::where('is_active', true)->get();
-        $tradePartners = TradePartner::all();
-        $customers     = TradePartner::whereIn('type', ['CS', 'CLIENT'])->get();
-        $carriers      = TradePartner::whereIn('type', ['CR', 'CARRIER'])->get();
-        $users         = User::when(auth()->user()?->company_id, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
+        $offices       = Office::forCurrentTenant($companyId)->where('is_active', true)->get();
+        $tradePartners = $this->scopeTenant(TradePartner::query(), $companyId)->get();
+        $customers     = $this->scopeTenant(TradePartner::query(), $companyId)->whereIn('type', ['CS', 'CLIENT'])->get();
+        $carriers      = $this->scopeTenant(TradePartner::query(), $companyId)->whereIn('type', ['CR', 'CARRIER'])->get();
+        $users         = User::when($companyId, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
 
         if ($customers->isEmpty()) $customers = $tradePartners;
         if ($carriers->isEmpty())  $carriers  = $tradePartners;
@@ -133,8 +135,9 @@ class OceanBookingController extends Controller
 
     public function store(Request $request)
     {
+        $companyId = $this->getCompanyId();
         $validated = $request->validate([
-            'booking_no'          => 'required|string|unique:ocean_bookings,booking_no',
+            'booking_no'          => ['required', 'string', Rule::unique('ocean_bookings', 'booking_no')->where('company_id', $companyId)],
             'booking_date'        => 'required|date',
             'quotation_no'        => 'nullable|string',
             'itn_no'              => 'nullable|string',
@@ -195,12 +198,31 @@ class OceanBookingController extends Controller
         $validated['is_hold'] = $request->boolean('is_hold');
         $validated['is_freight_released'] = $request->boolean('is_freight_released');
         $validated['is_express_bl'] = $request->boolean('is_express_bl');
+
+        // Sanctions compliance check
+        $partnerIds = array_filter([
+            $validated['customer_id'] ?? null,
+            $validated['actual_shipper_id'] ?? null,
+            $validated['consignee_id'] ?? null,
+            $validated['carrier_id'] ?? null,
+            $validated['bill_to_id'] ?? null,
+        ]);
+        if (!empty($partnerIds)) {
+            $partners = \App\Models\TradePartner::whereIn('id', $partnerIds)->get();
+            foreach ($partners as $tp) {
+                if ($tp->is_sanctioned || $tp->sanctions_status === 'FLAGGED') {
+                    abort(422, "Regulatory Compliance Violation: Trade partner '{$tp->name}' is flagged on OFAC SDN / BIS Denied Parties list. Booking confirmation is prohibited by federal law.");
+                }
+            }
+        }
         $validated['show_preferences'] = $request->boolean('show_preferences');
 
         $booking = OceanBooking::create($validated);
 
-        return redirect()->route('ocean-bookings.edit', $booking->id)
-            ->with('success', 'Ocean Export Booking created successfully.');
+        $tab = $request->input('active_tab', 'basic');
+        return redirect()->route('ocean-bookings.edit', ['id' => $booking->id, 'tab' => $tab])
+            ->with('success', 'Ocean Export Booking created successfully.')
+            ->with('active_tab', $tab);
     }
 
     public function edit($id)
@@ -223,9 +245,10 @@ class OceanBookingController extends Controller
     public function update(Request $request, $id)
     {
         $booking = OceanBooking::findOrFail($id);
+        $companyId = $booking->company_id ?: $this->getCompanyId();
 
         $validated = $request->validate([
-            'booking_no'          => 'required|string|unique:ocean_bookings,booking_no,' . $booking->id,
+            'booking_no'          => ['required', 'string', Rule::unique('ocean_bookings', 'booking_no')->where('company_id', $companyId)->ignore($booking->id)],
             'booking_date'        => 'required|date',
             'quotation_no'        => 'nullable|string',
             'itn_no'              => 'nullable|string',
@@ -286,12 +309,31 @@ class OceanBookingController extends Controller
         $validated['is_hold'] = $request->boolean('is_hold');
         $validated['is_freight_released'] = $request->boolean('is_freight_released');
         $validated['is_express_bl'] = $request->boolean('is_express_bl');
+
+        // Sanctions compliance check
+        $partnerIds = array_filter([
+            $validated['customer_id'] ?? null,
+            $validated['actual_shipper_id'] ?? null,
+            $validated['consignee_id'] ?? null,
+            $validated['carrier_id'] ?? null,
+            $validated['bill_to_id'] ?? null,
+        ]);
+        if (!empty($partnerIds)) {
+            $partners = \App\Models\TradePartner::whereIn('id', $partnerIds)->get();
+            foreach ($partners as $tp) {
+                if ($tp->is_sanctioned || $tp->sanctions_status === 'FLAGGED') {
+                    abort(422, "Regulatory Compliance Violation: Trade partner '{$tp->name}' is flagged on OFAC SDN / BIS Denied Parties list. Booking confirmation is prohibited by federal law.");
+                }
+            }
+        }
         $validated['show_preferences'] = $request->boolean('show_preferences');
 
         $booking->update($validated);
 
-        return redirect()->route('ocean-bookings.index')
-            ->with('success', 'Ocean Export Booking updated successfully.');
+        $tab = $request->input('active_tab', 'basic');
+        return redirect()->route('ocean-bookings.edit', ['id' => $booking->id, 'tab' => $tab])
+            ->with('success', 'Ocean Export Booking updated successfully.')
+            ->with('active_tab', $tab);
     }
 
     public function destroy($id)

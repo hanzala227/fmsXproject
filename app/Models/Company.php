@@ -30,6 +30,13 @@ class Company extends Model
         'subscription_ends_at',
         'frexo_ai_credits',
         'frexo_ai_unlimited',
+        'smtp_host',
+        'smtp_port',
+        'smtp_username',
+        'smtp_password',
+        'smtp_encryption',
+        'from_address',
+        'from_name',
     ];
 
     protected $casts = [

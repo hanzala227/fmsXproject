@@ -20,10 +20,9 @@ class GaExpenseController extends Controller
      */
     public function index(Request $request)
     {
-        $companyId = auth()->user()?->company_id;
-        $query = Invoice::with(['billTo', 'currency', 'office', 'issuer', 'payments'])
-            ->where('type', 'AP')
-            ->when($companyId, fn($q) => $q->where('company_id', $companyId));
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(Invoice::with(['billTo', 'currency', 'office', 'issuer', 'payments']), $companyId)
+            ->where('type', 'AP');
 
         // Quick search
         if ($request->filled('search')) {
@@ -94,14 +93,34 @@ class GaExpenseController extends Controller
         $pageSize = $request->input('limit', 15);
         $expenses = $query->orderBy($sortField, $sortDir)->paginate($pageSize)->withQueryString();
 
-        // Summary stats scoped to company and active/reportable expenses
-        $summaryBase = Invoice::where('type', 'AP')
-            ->when($companyId, fn($q) => $q->where('company_id', $companyId))
+        // Summary stats scoped to company and active/reportable expenses in functional base USD
+        $summaryBase = $this->scopeTenant(Invoice::where('type', 'AP'), $companyId)
             ->where('status', '!=', 'VOID')
             ->whereNotIn('verification_status', ['Cancelled', 'Rejected']);
-        $totalAmount = (clone $summaryBase)->sum('total_amount');
-        $totalPaid = (clone $summaryBase)->sum('paid_amount');
-        $totalBalance = (clone $summaryBase)->sum('balance_amount');
+
+        $summaryInvoices = (clone $summaryBase)->with('currency')->get();
+        $totalAmount = 0.0;
+        $totalPaid = 0.0;
+        $totalBalance = 0.0;
+
+        foreach ($summaryInvoices as $inv) {
+            $sign = in_array(strtoupper($inv->document_type ?? ''), ['DN', 'CN']) ? -1.0 : 1.0;
+            $currCode = $inv->currency?->code ?: 'USD';
+            $rate = $inv->exchange_rate;
+
+            $amtUSD = (float) ($inv->total_amount_usd ?? \App\Services\AccountingLedgerService::toUSD($inv->total_amount, $currCode, $rate));
+            $paidUSD = (float) \App\Services\AccountingLedgerService::toUSD($inv->paid_amount, $currCode, $rate);
+            $balUSD = (float) \App\Services\AccountingLedgerService::toUSD($inv->balance_amount, $currCode, $rate);
+
+            $totalAmount += ($sign * $amtUSD);
+            $totalPaid += ($sign * $paidUSD);
+            $totalBalance += ($sign * $balUSD);
+        }
+
+        $totalAmount = round($totalAmount, 2);
+        $totalPaid = round($totalPaid, 2);
+        // Guarantee accounting identity: Total Amount = Total Paid + Total Balance
+        $totalBalance = round($totalAmount - $totalPaid, 2);
 
         return view('accounting.ga-expense-list', compact('expenses', 'totalAmount', 'totalPaid', 'totalBalance'));
     }
@@ -111,11 +130,11 @@ class GaExpenseController extends Controller
      */
     public function create()
     {
-        $tradePartners = TradePartner::orderBy('name')->get();
+        $companyId = $this->getCompanyId(false);
+        $tradePartners = $this->scopeTenant(TradePartner::query(), $companyId)->orderBy('name')->get();
         $currencies = Currency::all();
         $offices = Office::where('is_active', true)->get();
-        $companyId = auth()->user()?->company_id;
-        $users = User::when($companyId, fn($q) => $q->where('company_id', $companyId))->orderBy('name')->get();
+        $users = $this->scopeTenant(User::query(), $companyId)->orderBy('name')->get();
         return view('accounting.create-ga-expense', compact('tradePartners', 'currencies', 'offices', 'users'));
     }
 
@@ -135,7 +154,7 @@ class GaExpenseController extends Controller
         }
 
         $data['type'] = 'AP';
-        $data['company_id'] = auth()->user()?->company_id;
+        $data['company_id'] = $this->getCompanyId();
         $data['payable_to'] = $request->input('payable_to');
         $data['discount_pct'] = $data['discount_pct'] ?? 0;
         $data['tax_pct'] = $data['tax_pct'] ?? 0;
@@ -172,9 +191,11 @@ class GaExpenseController extends Controller
                 }
             }
 
+            \App\Http\Controllers\InvoiceController::syncInvoiceTotals($invoice);
+
             DB::commit();
 
-            if ($request->ajax()) {
+            if ($request->ajax() || $request->wantsJson()) {
                 return response()->json([
                     'success' => true,
                     'message' => 'G&A Expense created successfully.',
@@ -192,10 +213,11 @@ class GaExpenseController extends Controller
                 ->with('success', 'G&A Expense created successfully.');
         } catch (\Exception $e) {
             DB::rollBack();
-            if ($request->ajax()) {
-                return response()->json(['success' => false, 'message' => 'Failed to create: ' . $e->getMessage()], 422);
+            $safeMsg = \App\Services\SafeError::message($e, 'Failed to create expense.');
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['success' => false, 'message' => $safeMsg], 422);
             }
-            return redirect()->back()->withInput()->withErrors(['error' => 'Failed to create expense: ' . $e->getMessage()]);
+            return redirect()->back()->withInput()->withErrors(['error' => $safeMsg]);
         }
     }
 
@@ -204,8 +226,9 @@ class GaExpenseController extends Controller
      */
     public function show(Invoice $ga_expense)
     {
-        $companyId = auth()->user()?->company_id;
-        if ($ga_expense->type !== 'AP' || ($companyId && $ga_expense->company_id && $ga_expense->company_id != $companyId)) {
+        $companyId = $this->getCompanyId(false);
+        $user = auth()->user();
+        if ($ga_expense->type !== 'AP' || (!$user?->isSuperAdmin() && (!$companyId || $ga_expense->company_id != $companyId))) {
             abort(404);
         }
         $ga_expense->load(['billTo', 'currency', 'office', 'issuer', 'lines', 'payments']);
@@ -217,8 +240,9 @@ class GaExpenseController extends Controller
      */
     public function edit(Invoice $ga_expense)
     {
-        $companyId = auth()->user()?->company_id;
-        if ($ga_expense->type !== 'AP' || ($companyId && $ga_expense->company_id && $ga_expense->company_id != $companyId)) {
+        $companyId = $this->getCompanyId(false);
+        $user = auth()->user();
+        if ($ga_expense->type !== 'AP' || (!$user?->isSuperAdmin() && (!$companyId || $ga_expense->company_id != $companyId))) {
             abort(404);
         }
         if ($ga_expense->hasActiveSettlements()) {
@@ -231,10 +255,10 @@ class GaExpenseController extends Controller
             }
         }
         $ga_expense->load(['lines', 'documents']);
-        $tradePartners = TradePartner::orderBy('name')->get();
+        $tradePartners = $this->scopeTenant(TradePartner::query(), $companyId)->orderBy('name')->get();
         $currencies = Currency::all();
         $offices = Office::where('is_active', true)->get();
-        $users = User::when($companyId, fn($q) => $q->where('company_id', $companyId))->orderBy('name')->get();
+        $users = $this->scopeTenant(User::query(), $companyId)->orderBy('name')->get();
         return view('accounting.create-ga-expense', compact('ga_expense', 'tradePartners', 'currencies', 'offices', 'users'));
     }
 
@@ -243,8 +267,8 @@ class GaExpenseController extends Controller
      */
     public function update(UpdateInvoiceRequest $request, Invoice $ga_expense)
     {
-        $companyId = auth()->user()?->company_id;
-        if ($ga_expense->type !== 'AP' || ($companyId && $ga_expense->company_id && $ga_expense->company_id != $companyId)) {
+        $companyId = $this->getCompanyId();
+        if ($ga_expense->type !== 'AP' || (!auth()->user()?->isSuperAdmin() && $ga_expense->company_id != $companyId)) {
             abort(404);
         }
 
@@ -313,10 +337,10 @@ class GaExpenseController extends Controller
                 }
             }
 
-            AccountingPaymentController::syncInvoiceBalance($ga_expense->id);
+            \App\Http\Controllers\InvoiceController::syncInvoiceTotals($ga_expense);
             DB::commit();
 
-            if ($request->ajax()) {
+            if ($request->ajax() || $request->wantsJson()) {
                 return response()->json([
                     'success' => true,
                     'message' => 'G&A Expense updated successfully.',
@@ -333,10 +357,11 @@ class GaExpenseController extends Controller
                 ->with('success', 'G&A Expense updated successfully.');
         } catch (\Exception $e) {
             DB::rollBack();
-            if ($request->ajax()) {
-                return response()->json(['success' => false, 'message' => 'Failed to update: ' . $e->getMessage()], 422);
+            $safeMsg = \App\Services\SafeError::message($e, 'Failed to update expense.');
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['success' => false, 'message' => $safeMsg], 422);
             }
-            return redirect()->back()->withInput()->withErrors(['error' => 'Failed to update expense: ' . $e->getMessage()]);
+            return redirect()->back()->withInput()->withErrors(['error' => $safeMsg]);
         }
     }
 
@@ -345,8 +370,9 @@ class GaExpenseController extends Controller
      */
     public function destroy(Invoice $ga_expense)
     {
-        $companyId = auth()->user()?->company_id;
-        if ($ga_expense->type !== 'AP' || ($companyId && $ga_expense->company_id && $ga_expense->company_id != $companyId)) {
+        $companyId = $this->getCompanyId(false);
+        $user = auth()->user();
+        if ($ga_expense->type !== 'AP' || (!$user?->isSuperAdmin() && (!$companyId || $ga_expense->company_id != $companyId))) {
             abort(404);
         }
         if ($ga_expense->is_blocked || \App\Models\AccountingBlockDate::isDateBlocked($ga_expense->post_date ?? $ga_expense->invoice_date, $ga_expense->office_id)) {
@@ -369,8 +395,9 @@ class GaExpenseController extends Controller
      */
     public function updateColor(Request $request, Invoice $ga_expense)
     {
-        $companyId = auth()->user()?->company_id;
-        if ($ga_expense->type !== 'AP' || ($companyId && $ga_expense->company_id && $ga_expense->company_id != $companyId)) {
+        $companyId = $this->getCompanyId(false);
+        $user = auth()->user();
+        if ($ga_expense->type !== 'AP' || (!$user?->isSuperAdmin() && (!$companyId || $ga_expense->company_id != $companyId))) {
             return response()->json(['success' => false, 'message' => 'Not found.'], 404);
         }
         $request->validate(['color' => 'nullable|string|max:20']);
@@ -383,16 +410,13 @@ class GaExpenseController extends Controller
      */
     public function bulkDelete(Request $request)
     {
-        $companyId = auth()->user()?->company_id;
+        $companyId = $this->getCompanyId(false);
         $ids = $request->input('ids', []);
         if (empty($ids)) {
             return response()->json(['success' => false, 'message' => 'No expenses selected.']);
         }
 
-        $expensesForDelete = Invoice::whereIn('id', $ids)
-            ->where('type', 'AP')
-            ->when($companyId, fn($q) => $q->where('company_id', $companyId))
-            ->get();
+        $expensesForDelete = $this->scopeTenant(Invoice::whereIn('id', $ids)->where('type', 'AP'), $companyId)->get();
         foreach ($expensesForDelete as $exp) {
             if ($exp->is_blocked || \App\Models\AccountingBlockDate::isDateBlocked($exp->post_date ?? $exp->invoice_date, $exp->office_id)) {
                 return response()->json([
@@ -402,9 +426,7 @@ class GaExpenseController extends Controller
             }
         }
 
-        $protected = Invoice::whereIn('id', $ids)
-            ->where('type', 'AP')
-            ->when($companyId, fn($q) => $q->where('company_id', $companyId))
+        $protected = $this->scopeTenant(Invoice::whereIn('id', $ids)->where('type', 'AP'), $companyId)
             ->where(function ($q) {
                 $q->whereIn('status', ['POSTED', 'PARTIAL', 'PAID', 'VOID'])
                   ->orWhereIn('verification_status', ['Verified', 'Cancelled']);
@@ -418,10 +440,7 @@ class GaExpenseController extends Controller
             ], 403);
         }
 
-        $deleted = Invoice::whereIn('id', $ids)
-            ->where('type', 'AP')
-            ->when($companyId, fn($q) => $q->where('company_id', $companyId))
-            ->delete();
+        $deleted = $this->scopeTenant(Invoice::whereIn('id', $ids)->where('type', 'AP'), $companyId)->delete();
 
         return response()->json(['success' => true, 'message' => $deleted . ' expense(s) deleted.']);
     }
@@ -431,7 +450,7 @@ class GaExpenseController extends Controller
      */
     public function batchUpdateStatus(Request $request)
     {
-        $companyId = auth()->user()?->company_id;
+        $companyId = $this->getCompanyId(false);
         $request->validate([
             'ids' => 'required|array',
             'status' => 'required|in:DRAFT,POSTED,PAID,PARTIAL,VOID',
@@ -447,10 +466,7 @@ class GaExpenseController extends Controller
             ], 403);
         }
 
-        $expenses = Invoice::whereIn('id', $ids)
-            ->where('type', 'AP')
-            ->when($companyId, fn($q) => $q->where('company_id', $companyId))
-            ->get();
+        $expenses = $this->scopeTenant(Invoice::whereIn('id', $ids)->where('type', 'AP'), $companyId)->get();
 
         foreach ($expenses as $exp) {
             if ($exp->is_blocked || \App\Models\AccountingBlockDate::isDateBlocked($exp->post_date ?? $exp->invoice_date, $exp->office_id)) {
@@ -479,10 +495,7 @@ class GaExpenseController extends Controller
             }
         }
 
-        $updated = Invoice::whereIn('id', $ids)
-            ->where('type', 'AP')
-            ->when($companyId, fn($q) => $q->where('company_id', $companyId))
-            ->update(['status' => $status]);
+        $updated = $this->scopeTenant(Invoice::whereIn('id', $ids)->where('type', 'AP'), $companyId)->update(['status' => $status]);
 
         return response()->json([
             'success' => true,
@@ -495,10 +508,8 @@ class GaExpenseController extends Controller
      */
     public function exportCsv(Request $request)
     {
-        $companyId = auth()->user()?->company_id;
-        $query = Invoice::with(['billTo', 'currency', 'office'])
-            ->where('type', 'AP')
-            ->when($companyId, fn($q) => $q->where('company_id', $companyId));
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(Invoice::with(['billTo', 'currency', 'office'])->where('type', 'AP'), $companyId);
 
         if ($request->filled('search')) {
             $search = $request->input('search');
@@ -524,16 +535,24 @@ class GaExpenseController extends Controller
         return response()->stream(function () use ($expenses) {
             $handle = fopen('php://output', 'w');
             fprintf($handle, chr(0xEF) . chr(0xBB) . chr(0xBF));
-            fputcsv($handle, ['Reference No.', 'Party', 'Amount Before Tax', 'Tax', 'Total Amount', 'Paid Amount', 'Balance', 'Post Date', 'Due Date', 'Office', 'Issued By', 'Status']);
+            fputcsv($handle, ['Reference No.', 'Party', 'Amount Before Tax (USD)', 'Tax (USD)', 'Total Amount (USD)', 'Paid Amount (USD)', 'Balance (USD)', 'Post Date', 'Due Date', 'Office', 'Issued By', 'Status']);
             foreach ($expenses as $exp) {
+                $currCode = $exp->currency?->code ?: 'USD';
+                $rate = $exp->exchange_rate;
+                $subtotalUSD = \App\Services\AccountingLedgerService::toUSD($exp->subtotal, $currCode, $rate);
+                $taxUSD = \App\Services\AccountingLedgerService::toUSD($exp->tax_total, $currCode, $rate);
+                $totalUSD = (float) ($exp->total_amount_usd ?? \App\Services\AccountingLedgerService::toUSD($exp->total_amount, $currCode, $rate));
+                $paidUSD = \App\Services\AccountingLedgerService::toUSD($exp->paid_amount, $currCode, $rate);
+                $balUSD = \App\Services\AccountingLedgerService::toUSD($exp->balance_amount, $currCode, $rate);
+
                 fputcsv($handle, [
                     $exp->invoice_no,
                     $exp->billTo->name ?? '',
-                    number_format($exp->subtotal, 2),
-                    number_format($exp->tax_total, 2),
-                    number_format($exp->total_amount, 2),
-                    number_format($exp->paid_amount, 2),
-                    number_format($exp->balance_amount, 2),
+                    number_format($subtotalUSD, 2),
+                    number_format($taxUSD, 2),
+                    number_format($totalUSD, 2),
+                    number_format($paidUSD, 2),
+                    number_format($balUSD, 2),
                     $exp->invoice_date ? $exp->invoice_date->format('Y-m-d') : '',
                     $exp->due_date ? $exp->due_date->format('Y-m-d') : '',
                     $exp->office->code ?? '',
@@ -550,15 +569,16 @@ class GaExpenseController extends Controller
      */
     public function duplicate(Invoice $ga_expense)
     {
-        $companyId = auth()->user()?->company_id;
-        if ($ga_expense->type !== 'AP' || ($companyId && $ga_expense->company_id && $ga_expense->company_id != $companyId)) {
+        $companyId = $this->getCompanyId(false);
+        $user = auth()->user();
+        if ($ga_expense->type !== 'AP' || (!$user?->isSuperAdmin() && (!$companyId || $ga_expense->company_id != $companyId))) {
             abort(404);
         }
         $ga_expense->load(['billTo', 'currency', 'office', 'issuer', 'lines']);
-        $tradePartners = TradePartner::orderBy('name')->get();
+        $tradePartners = $this->scopeTenant(TradePartner::query(), $companyId)->orderBy('name')->get();
         $currencies = Currency::all();
         $offices = Office::where('is_active', true)->get();
-        $users = User::when($companyId, fn($q) => $q->where('company_id', $companyId))->orderBy('name')->get();
+        $users = $this->scopeTenant(User::query(), $companyId)->orderBy('name')->get();
 
         $ga_expense->invoice_no = $ga_expense->invoice_no . '-COPY-' . time();
         $ga_expense->status = 'DRAFT';
@@ -566,5 +586,36 @@ class GaExpenseController extends Controller
         $ga_expense->paid_amount = 0;
 
         return view('accounting.create-ga-expense', compact('ga_expense', 'tradePartners', 'currencies', 'offices', 'users'));
+    }
+
+    /**
+     * Admin Approval for AP G&A Expense.
+     */
+    public function approve(Request $request, Invoice $ga_expense)
+    {
+        $user = auth()->user();
+        if (!$user || (!in_array($user->role, ['SuperAdmin', 'Admin']) && !$user->isAdmin() && !$user->isSuperAdmin() && !$user->can('invoice.verify'))) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized: Only an Administrator can approve AP expenses.'], 403);
+        }
+
+        if ($ga_expense->verification_status === 'Verified') {
+            return response()->json(['success' => false, 'message' => 'This expense is already approved.'], 422);
+        }
+
+        $ga_expense->update([
+            'verification_status' => 'Verified',
+            'verified_by' => $user->id,
+            'verified_at' => now(),
+            'status' => in_array($ga_expense->status, ['DRAFT', 'PENDING']) ? 'POSTED' : $ga_expense->status,
+        ]);
+
+        if ($request->ajax() || $request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => "G&A Expense {$ga_expense->invoice_no} approved successfully.",
+            ]);
+        }
+
+        return redirect()->back()->with('success', "G&A Expense {$ga_expense->invoice_no} approved successfully.");
     }
 }

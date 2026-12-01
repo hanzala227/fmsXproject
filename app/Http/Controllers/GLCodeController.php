@@ -50,15 +50,20 @@ class GLCodeController extends Controller
         try {
             $codes = $request->input('codes', []);
             $savedCodes = [];
+            $companyId = auth()->user()?->company_id;
 
             foreach ($codes as $codeData) {
                 if (isset($codeData['id']) && $codeData['id']) {
                     $code = GLCode::find($codeData['id']);
                     if ($code) {
+                        unset($codeData['company_id']);
                         $code->update($codeData);
                         $savedCodes[] = $code;
                     }
                 } else {
+                    if ($companyId) {
+                        $codeData['company_id'] = $companyId;
+                    }
                     $code = GLCode::create($codeData);
                     $savedCodes[] = $code;
                 }
@@ -69,6 +74,15 @@ class GLCodeController extends Controller
                 'message' => count($savedCodes) . ' G/L code(s) saved successfully',
                 'codes' => $savedCodes
             ]);
+        } catch (\Illuminate\Database\UniqueConstraintViolationException | \Illuminate\Database\QueryException $e) {
+            $msg = 'Failed to save G/L code.';
+            if (str_contains($e->getMessage(), 'Duplicate entry') || $e->getCode() == 23000) {
+                $msg = 'G/L code already exists in your company.';
+            }
+            return response()->json([
+                'success' => false,
+                'message' => $msg
+            ], 422);
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,

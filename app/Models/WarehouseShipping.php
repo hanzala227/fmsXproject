@@ -30,6 +30,7 @@ class WarehouseShipping extends Model
         'order_no',
         'truck_bl_no',
         'order_date',
+        'storage_invoice_id',
         'out_date',
         'pallet',
         'status',

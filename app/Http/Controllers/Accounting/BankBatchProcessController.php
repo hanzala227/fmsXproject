@@ -3,28 +3,30 @@
 namespace App\Http\Controllers\Accounting;
 
 use App\Http\Controllers\Controller;
+use App\Models\AccountingBlockDate;
 use App\Models\AccountingPayment;
 use App\Models\BankBatchLog;
 use App\Models\Office;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
 class BankBatchProcessController extends Controller
 {
     public function index()
     {
-        $companyId = auth()->user()?->company_id ?? 1;
+        $companyId = $this->getCompanyId();
         $bankNames = DB::table('banks')
             ->where('company_id', $companyId)
             ->where('is_active', true)
             ->pluck('bank_name')
-            ->merge(AccountingPayment::whereNotNull('bank_name')->where('bank_name', '!=', '')->distinct()->pluck('bank_name'))
+            ->merge(AccountingPayment::where('company_id', $companyId)->whereNotNull('bank_name')->where('bank_name', '!=', '')->distinct()->pluck('bank_name'))
             ->filter()
             ->unique()
             ->sort()
             ->values();
-        $offices = Office::where('is_active', true)->orderBy('code')->get();
+        $offices = Office::forCurrentTenant($companyId)->where('is_active', true)->orderBy('code')->get();
 
         return view('accounting.bank-batch-process', compact('bankNames', 'offices'));
     }
@@ -48,8 +50,9 @@ class BankBatchProcessController extends Controller
         $actionDate = $request->input('action_date');
         $officeId = $request->input('office_id');
         $bankName = $request->input('bank_name');
+        $companyId = $this->getCompanyId();
 
-        $query = AccountingPayment::with(['tradePartner', 'currency', 'office']);
+        $query = AccountingPayment::where('company_id', $companyId)->with(['tradePartner', 'currency', 'office']);
 
         if ($officeId) {
             $query->where('office_id', $officeId);
@@ -125,8 +128,21 @@ class BankBatchProcessController extends Controller
         $postDate = $request->input('post_date');
         $actionDate = $request->input('action_date');
         $ids = $request->input('payment_ids');
+        $companyId = $this->getCompanyId();
 
-        $payments = AccountingPayment::whereIn('id', $ids)->get();
+        $payments = AccountingPayment::where('company_id', $companyId)->whereIn('id', $ids)->get();
+
+        if (in_array($op, ['Deposit', 'Clear Check'])) {
+            foreach ($payments as $checkP) {
+                if (AccountingBlockDate::isDateBlocked($postDate, $checkP->office_id, $companyId)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => "Posting date {$postDate} falls within a locked accounting period for payment #{$checkP->payment_no}.",
+                    ], 422);
+                }
+            }
+        }
+
         $totalAmount = 0;
         $processedIds = [];
 
@@ -147,6 +163,7 @@ class BankBatchProcessController extends Controller
         $bankLabel = $request->input('bank_name') ?: '';
 
         BankBatchLog::create([
+            'company_id' => $companyId,
             'user_id' => auth()->id(),
             'operation_type' => $op,
             'post_date' => $postDate,
@@ -209,8 +226,12 @@ class BankBatchProcessController extends Controller
 
     public function logDetail(Request $request)
     {
+        $companyId = $this->getCompanyId();
         $validator = Validator::make($request->all(), [
-            'log_id' => 'required|exists:bank_batch_logs,id',
+            'log_id' => [
+                'required',
+                Rule::exists('bank_batch_logs', 'id')->where('company_id', $companyId),
+            ],
         ]);
 
         if ($validator->fails()) {
@@ -258,7 +279,11 @@ class BankBatchProcessController extends Controller
 
     public function exportExcel(Request $request)
     {
-        $logs = BankBatchLog::with('user')->latest()->get();
+        $companyId = $this->getCompanyId(false);
+        $logs = $this->scopeTenant(BankBatchLog::query(), $companyId)
+            ->with('user')
+            ->latest()
+            ->get();
 
         $filename = 'bank-batch-log-' . now()->format('YmdHis') . '.csv';
 

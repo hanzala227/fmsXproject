@@ -429,6 +429,58 @@
                 if (this.agent_id || this.booking_no || this.po_no || this.country_of_origin || this.via || this.tt || this.liner_code || this.departure || this.destination || this.final_destination || this.place_of_receipt || this.place_of_delivery || this.schedule_id) {
                     this.moreFields = true;
                 }
+            },
+
+            converting: false,
+
+            convertToBooking() {
+                if (!this.editId) return;
+                if (!confirm('Convert this quotation into an active booking? All customer, routing, and charge data will be automatically cloned.')) return;
+                this.converting = true;
+                fetch('/quotations/' + this.editId + '/convert-to-booking', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+                        'Accept': 'application/json'
+                    }
+                }).then(r => r.json()).then(data => {
+                    this.converting = false;
+                    if (data.success) {
+                        alert(data.message);
+                        window.location.href = data.redirect_url;
+                    } else {
+                        alert(data.message || 'Conversion failed.');
+                    }
+                }).catch(err => {
+                    this.converting = false;
+                    alert('Conversion error: ' + err.message);
+                });
+            },
+
+            convertToShipment() {
+                if (!this.editId) return;
+                if (!confirm('Convert this quotation directly into an operational shipment? All customer, routing, and charge data will be automatically cloned.')) return;
+                this.converting = true;
+                fetch('/quotations/' + this.editId + '/convert-to-shipment', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+                        'Accept': 'application/json'
+                    }
+                }).then(r => r.json()).then(data => {
+                    this.converting = false;
+                    if (data.success) {
+                        alert(data.message);
+                        window.location.href = data.redirect_url;
+                    } else {
+                        alert(data.message || 'Conversion failed.');
+                    }
+                }).catch(err => {
+                    this.converting = false;
+                    alert('Conversion error: ' + err.message);
+                });
             }
         };
     }
@@ -539,6 +591,19 @@
                     <button type="button" class="btn-freightx" @click="saveAllTabs()" :disabled="saving">
                         <i class="fa" :class="saving ? 'fa-spinner fa-spin' : 'fa-save'"></i>
                         <span x-text="saving ? 'SAVING...' : 'SAVE CHANGES'"></span>
+                    </button>
+                </template>
+
+                <template x-if="saved && editId">
+                    <button type="button" class="btn-freightx" style="background:#2563eb;" @click="convertToBooking()" :disabled="converting || saving" title="Convert to Booking">
+                        <i class="fa fa-calendar-check-o"></i>
+                        <span x-text="converting ? 'CONVERTING...' : 'TO BOOKING'"></span>
+                    </button>
+                </template>
+                <template x-if="saved && editId">
+                    <button type="button" class="btn-freightx" style="background:#0891b2;" @click="convertToShipment()" :disabled="converting || saving" title="Convert to Shipment">
+                        <i class="fa fa-ship"></i>
+                        <span x-text="converting ? 'CONVERTING...' : 'TO SHIPMENT'"></span>
                     </button>
                 </template>
 

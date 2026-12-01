@@ -13,7 +13,7 @@ class BankReconciliationController extends Controller
 {
     public function index()
     {
-        $companyId = auth()->user()?->company_id ?? 1;
+        $companyId = $this->getCompanyId();
         $bankNames = DB::table('banks')
             ->where('company_id', $companyId)
             ->where('is_active', true)
@@ -37,7 +37,7 @@ class BankReconciliationController extends Controller
 
     private function getReportData(Request $request)
     {
-        $companyId = auth()->user()?->company_id ?? 1;
+        $companyId = $this->getCompanyId();
         $bankName = $request->input('bank_name');
         $periodDate = $request->input('period_date', date('Y-m-d'));
         $officeId = $request->input('office_id');
@@ -46,8 +46,9 @@ class BankReconciliationController extends Controller
             ? DB::table('banks')->where('bank_name', $bankName)->where('company_id', $companyId)->first()
             : null;
         if ($bankRow) {
-            $openingBalance = (float) $bankRow->initial_amount;
-            $bankCurrency = $bankRow->currency ?? 'USD';
+            $rawCurrency = $bankRow->currency ?? 'USD';
+            $openingBalance = \App\Services\AccountingLedgerService::toUSD((float) $bankRow->initial_amount, $rawCurrency);
+            $bankCurrency = 'USD';
         } else {
             // bank_accounts table is legacy and unscoped by company_id; default safely without crashing
             $openingBalance = 0.0;
@@ -55,7 +56,14 @@ class BankReconciliationController extends Controller
         }
 
         $baseQuery = AccountingPayment::where('company_id', $companyId)
-            ->where('bank_name', $bankName)
+            ->where(function ($q) use ($bankRow, $bankName) {
+                if ($bankRow) {
+                    $q->where('bank_id', $bankRow->id)
+                      ->orWhere(fn($sub) => $sub->whereNull('bank_id')->where('bank_name', $bankName));
+                } else {
+                    $q->where('bank_name', $bankName);
+                }
+            })
             ->whereNull('deleted_at')
             ->whereNull('cancelled_at')
             ->whereNull('void_date')
@@ -70,8 +78,10 @@ class BankReconciliationController extends Controller
         $deposits = $allPayments->where('type', 'RECEIVED');
         $checks = $allPayments->where('type', 'MADE');
 
-        $totalDeposits = $deposits->sum('amount');
-        $totalChecks = $checks->sum('amount');
+        $toUSD = fn($p) => (float) ($p->amount_usd ?? \App\Services\AccountingLedgerService::toUSD($p->amount, $p->currency?->code, $p->exchange_rate));
+
+        $totalDeposits = $deposits->sum($toUSD);
+        $totalChecks = $checks->sum($toUSD);
 
         $isClearedByPeriod = fn ($p) => $p->clear_date !== null && $p->clear_date->toDateString() <= $periodDate;
 
@@ -80,10 +90,10 @@ class BankReconciliationController extends Controller
         $outstandingDeposits = $deposits->reject($isClearedByPeriod);
         $outstandingChecks = $checks->reject($isClearedByPeriod);
 
-        $clearedDepositAmount = $clearedDeposits->sum('amount');
-        $clearedCheckAmount = $clearedChecks->sum('amount');
-        $outstandingDepositAmount = $outstandingDeposits->sum('amount');
-        $outstandingCheckAmount = $outstandingChecks->sum('amount');
+        $clearedDepositAmount = $clearedDeposits->sum($toUSD);
+        $clearedCheckAmount = $clearedChecks->sum($toUSD);
+        $outstandingDepositAmount = $outstandingDeposits->sum($toUSD);
+        $outstandingCheckAmount = $outstandingChecks->sum($toUSD);
 
         $statementBeginning = $openingBalance;
         $statementEnding = $openingBalance + $clearedDepositAmount - $clearedCheckAmount;
@@ -99,8 +109,8 @@ class BankReconciliationController extends Controller
                 'post_date' => $p->payment_date?->format('Y-m-d') ?? '--',
                 'check_no' => $p->check_no ?: 'View',
                 'received_from' => $p->tradePartner?->name ?? 'N/A',
-                'currency' => $p->currency?->code ?? $bankCurrency,
-                'amount' => round((float) $p->amount, 2),
+                'currency' => 'USD',
+                'amount' => round($toUSD($p), 2),
                 'office' => $p->office?->code ?? 'N/A',
                 'deposit' => $p->clear_date ? 'Y' : 'N',
                 'deposit_date' => $p->clear_date?->format('Y-m-d') ?? '--',
@@ -116,8 +126,8 @@ class BankReconciliationController extends Controller
                 'post_date' => $p->payment_date?->format('Y-m-d') ?? '--',
                 'check_no' => $p->check_no ?: 'View',
                 'pay_to' => $p->tradePartner?->name ?? 'N/A',
-                'currency' => $p->currency?->code ?? $bankCurrency,
-                'amount' => round((float) $p->amount, 2),
+                'currency' => 'USD',
+                'amount' => round($toUSD($p), 2),
                 'office' => $p->office?->code ?? 'N/A',
                 'clear' => $p->clear_date ? 'Y' : 'N',
                 'clear_date' => $p->clear_date?->format('Y-m-d') ?? '--',
@@ -176,8 +186,8 @@ class BankReconciliationController extends Controller
             'clear_date' => 'required|date',
         ]);
 
-        $companyId = auth()->user()?->company_id;
-        $payment = AccountingPayment::when($companyId, fn($q) => $q->where('company_id', $companyId))->findOrFail($request->input('payment_id'));
+        $companyId = $this->getCompanyId();
+        $payment = AccountingPayment::where('company_id', $companyId)->findOrFail($request->input('payment_id'));
         $payment->clear_date = $request->input('clear_date');
         $payment->save();
 
@@ -190,8 +200,8 @@ class BankReconciliationController extends Controller
             'payment_id' => 'required|exists:payments,id',
         ]);
 
-        $companyId = auth()->user()?->company_id;
-        $payment = AccountingPayment::when($companyId, fn($q) => $q->where('company_id', $companyId))->findOrFail($request->input('payment_id'));
+        $companyId = $this->getCompanyId();
+        $payment = AccountingPayment::where('company_id', $companyId)->findOrFail($request->input('payment_id'));
         $payment->clear_date = null;
         $payment->save();
 

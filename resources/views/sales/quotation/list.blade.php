@@ -188,6 +188,14 @@
                         </button>
                     </div>
                     <div class="btn-group">
+                        <button class="btn-tool" id="btn-convert-booking" disabled title="Convert to Booking (select 1 row)" onclick="convertToBooking()" style="color:#2563eb;font-weight:600;">
+                            <i class="fa fa-calendar-check-o"></i> To Booking
+                        </button>
+                        <button class="btn-tool" id="btn-convert-shipment" disabled title="Convert to Shipment (select 1 row)" onclick="convertToShipment()" style="color:#0891b2;font-weight:600;">
+                            <i class="fa fa-ship"></i> To Shipment
+                        </button>
+                    </div>
+                    <div class="btn-group">
                         <div class="status-dropdown-wrap" id="status-dropdown-wrap">
                             <button class="btn-tool" id="btn-status" disabled style="padding:0 12px;" onclick="toggleStatusDropdown(event)">
                                 Change Status <i class="fa fa-angle-down"></i>
@@ -341,6 +349,10 @@
         document.getElementById('btn-delete').disabled  = n === 0;
         document.getElementById('btn-copy').disabled    = n !== 1;
         document.getElementById('btn-status').disabled  = n === 0;
+        const btnBkg = document.getElementById('btn-convert-booking');
+        if (btnBkg) btnBkg.disabled = n !== 1;
+        const btnShp = document.getElementById('btn-convert-shipment');
+        if (btnShp) btnShp.disabled = n !== 1;
 
         const badge = document.getElementById('sel-badge');
         badge.style.display = n > 0 ? 'inline' : 'none';
@@ -410,6 +422,81 @@
                 showToast('error', data.message || 'Failed to delete');
             }
         }).catch(function() { showToast('error', 'Failed to delete'); });
+    }
+
+    /* ================================================================
+       CONVERT TO BOOKING / SHIPMENT (1-CLICK AUTOMATION)
+    ================================================================ */
+    function convertToBooking() {
+        const checked = [...document.querySelectorAll('.row-check:checked')];
+        if (checked.length !== 1) return;
+        const row = checked[0].closest('tr');
+        const quoteId = row.dataset.id;
+        const quoteNo = row.dataset.quote || '';
+
+        if (!confirm('Convert Quotation ' + quoteNo + ' into a new operational Booking?')) return;
+
+        showToast('info', 'Converting quotation ' + quoteNo + ' to booking...');
+        fetch('/quotations/' + quoteId + '/convert-to-booking', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+                'Accept': 'application/json'
+            }
+        }).then(function(r) { return r.json(); }).then(function(data) {
+            if (data.success) {
+                showToast('success', data.message);
+                const statusBadge = row.querySelector('.badge-status');
+                if (statusBadge) {
+                    statusBadge.textContent = 'CONVERTED';
+                    statusBadge.className = 'badge-status bg-blue';
+                }
+                setTimeout(function() {
+                    window.open(data.redirect_url, '_blank');
+                }, 800);
+            } else {
+                showToast('error', data.message || 'Conversion failed.');
+            }
+        }).catch(function(err) {
+            showToast('error', 'Error converting quotation: ' + err.message);
+        });
+    }
+
+    function convertToShipment() {
+        const checked = [...document.querySelectorAll('.row-check:checked')];
+        if (checked.length !== 1) return;
+        const row = checked[0].closest('tr');
+        const quoteId = row.dataset.id;
+        const quoteNo = row.dataset.quote || '';
+
+        if (!confirm('Convert Quotation ' + quoteNo + ' directly into an Operational Shipment?')) return;
+
+        showToast('info', 'Converting quotation ' + quoteNo + ' to shipment...');
+        fetch('/quotations/' + quoteId + '/convert-to-shipment', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+                'Accept': 'application/json'
+            }
+        }).then(function(r) { return r.json(); }).then(function(data) {
+            if (data.success) {
+                showToast('success', data.message);
+                const statusBadge = row.querySelector('.badge-status');
+                if (statusBadge) {
+                    statusBadge.textContent = 'CONVERTED';
+                    statusBadge.className = 'badge-status bg-blue';
+                }
+                setTimeout(function() {
+                    window.open(data.redirect_url, '_blank');
+                }, 800);
+            } else {
+                showToast('error', data.message || 'Conversion failed.');
+            }
+        }).catch(function(err) {
+            showToast('error', 'Error converting quotation: ' + err.message);
+        });
     }
 
     /* ================================================================

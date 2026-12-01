@@ -3,42 +3,285 @@
 #silk-container-template {
     position: relative;
     width: 794px;
+    height: 1123px;
     margin: 0 auto;
     background: #fff;
+    overflow: hidden;
 }
 #silk-container-template img {
     width: 100%;
-    height: auto;
+    height: 100%;
     display: block;
 }
-/* Field IDs and Positionings for Silk Container */
-#silk_shipper          { top: 3.4%; left: 2.4%; width: 45%; height: 8%; }
-#silk_consignee        { top: 13%; left: 2.4%; width: 45%; height: 8%; }
-#silk_notify           { top: 22.5%; left: 2.4%; width: 45%; height: 7.6%; }
-#silk_date_issue       { top: 22%; left: 48.5%; width: 23%; height: 4.5%; }
-#silk_bl_no            { top: 22%; left: 72.3%; width: 23%; height: 4.5%; }
-#silk_delivery_agent   { top: 28.5%; left: 49%; width: 46%; height: 9%; font-size: 8px; }
-#silk_receipt          { top: 32%; left: 2.4%; width: 22%; height: 2.2%; }
-#silk_pol              { top: 32%; left: 25.5%; width: 22%; height: 2.2%; }
-#silk_vessel           { top: 36%; left: 2.4%; width: 22%; height: 2.2%; }
-#silk_voyage           { top: 36%; left: 25.4%; width: 22%; height: 2.2%; }
-#silk_pod              { top: 40%; left: 2.4%; width: 22%; height: 2.2%; }
-#silk_del              { top: 40%; left: 25.4%; width: 23%; height: 2.2%; }
-#silk_final_dest       { top: 40%; left: 49%; width: 15%; height: 2.2%; }
-#silk_freight_pay      { top: 40%; left: 65%; width: 14%; height: 2.2%; }
-#silk_orig_bl          { top: 40%; left: 81%; width: 14%; height: 2.2%; }
-#silk_marks            { top: 46%; left: 2.4%; width: 23%; height: 29%; font-size: 8px; }
-#silk_pkgs             { top: 46%; left: 25.4%; width: 13%; height: 29%; font-size: 8px; }
-#silk_desc             { top: 46%; left: 38.5%; width: 34%; height: 29%; font-size: 8px; }
-#silk_weight           { top: 46%; left: 73%; width: 11.6%; height: 29%; font-size: 8px; }
-#silk_measure          { top: 46%; left: 84.5%; width: 11%; height: 29%; font-size: 8px; }
-#silk_shipped_on_board { top: 76.2%; left: 23.5%; width: 28%; height: 2.2%; }
-#silk_dated            { top: 79%; left: 7.5%; width: 44.5%; height: 2.2%; }
-#silk_freight_charges  { top: 85%; left: 2.4%; width: 24%; height: 9%; font-size: 8px; }
-#silk_prepaid          { top: 85%; left: 27%; width: 13%; height: 9%; text-align: center; }
-#silk_collect          { top: 85%; left: 40%; width: 13%; height: 9%; text-align: center; }
 
+/* Precision Alignment for Silk Container Lines Pre-Printed Stationery */
+#silk_shipper {
+    top: 3.6%;
+    left: 2.8%;
+    width: 44.5%;
+    height: 7.6%;
+    font-size: 9.5px;
+    font-weight: 600;
+    line-height: 1.35;
+}
 
+#silk_consignee {
+    top: 12.8%;
+    left: 2.8%;
+    width: 44.5%;
+    height: 7.8%;
+    font-size: 9.5px;
+    font-weight: 600;
+    line-height: 1.35;
+}
+
+#silk_notify {
+    top: 22.0%;
+    left: 2.8%;
+    width: 44.5%;
+    height: 7.8%;
+    font-size: 9.5px;
+    font-weight: 600;
+    line-height: 1.35;
+}
+
+#silk_date_issue {
+    top: 23.2%;
+    left: 49.0%;
+    width: 22.5%;
+    height: 3.4%;
+    font-size: 10px;
+    font-weight: 700;
+    font-family: monospace;
+}
+
+#silk_bl_no {
+    top: 23.2%;
+    left: 73.0%;
+    width: 22.5%;
+    height: 3.4%;
+    font-size: 11px;
+    font-weight: 800;
+    font-family: monospace;
+    letter-spacing: 0.5px;
+}
+
+#silk_delivery_agent {
+    top: 28.0%;
+    left: 49.0%;
+    width: 46.5%;
+    height: 9.5%;
+    font-size: 9px;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+/* Routing Grid */
+#silk_receipt {
+    top: 31.6%;
+    left: 2.8%;
+    width: 22.2%;
+    height: 2.4%;
+    font-size: 9px;
+    font-weight: 600;
+}
+
+#silk_pol {
+    top: 31.6%;
+    left: 25.8%;
+    width: 22.0%;
+    height: 2.4%;
+    font-size: 9px;
+    font-weight: 700;
+}
+
+#silk_vessel {
+    top: 35.6%;
+    left: 2.8%;
+    width: 22.2%;
+    height: 2.4%;
+    font-size: 9px;
+    font-weight: 600;
+}
+
+#silk_voyage {
+    top: 35.6%;
+    left: 25.8%;
+    width: 22.0%;
+    height: 2.4%;
+    font-size: 9px;
+    font-weight: 700;
+}
+
+#silk_pod {
+    top: 39.8%;
+    left: 2.8%;
+    width: 22.2%;
+    height: 2.4%;
+    font-size: 9px;
+    font-weight: 700;
+}
+
+#silk_del {
+    top: 39.8%;
+    left: 25.8%;
+    width: 22.0%;
+    height: 2.4%;
+    font-size: 9px;
+    font-weight: 600;
+}
+
+#silk_final_dest {
+    top: 39.8%;
+    left: 48.8%;
+    width: 15.5%;
+    height: 2.4%;
+    font-size: 8.5px;
+    font-weight: 600;
+}
+
+#silk_freight_pay {
+    top: 39.8%;
+    left: 65.0%;
+    width: 15.5%;
+    height: 2.4%;
+    font-size: 8.5px;
+    font-weight: 700;
+}
+
+#silk_orig_bl {
+    top: 39.8%;
+    left: 81.0%;
+    width: 14.5%;
+    height: 2.4%;
+    font-size: 8.5px;
+    font-weight: 700;
+    text-align: center;
+}
+
+/* Cargo Columns */
+#silk_marks {
+    top: 46.2%;
+    left: 2.8%;
+    width: 22.2%;
+    height: 28.5%;
+    font-size: 8.5px;
+    font-weight: 600;
+    line-height: 1.35;
+    white-space: pre-wrap;
+}
+
+#silk_pkgs {
+    top: 46.2%;
+    left: 25.8%;
+    width: 12.0%;
+    height: 28.5%;
+    font-size: 9.5px;
+    font-weight: 700;
+    text-align: center;
+    line-height: 1.35;
+}
+
+#silk_desc {
+    top: 46.2%;
+    left: 38.6%;
+    width: 34.0%;
+    height: 28.5%;
+    font-size: 8.5px;
+    font-weight: 600;
+    line-height: 1.35;
+    white-space: pre-wrap;
+}
+
+#silk_weight {
+    top: 46.2%;
+    left: 73.4%;
+    width: 10.8%;
+    height: 28.5%;
+    font-size: 9px;
+    font-weight: 700;
+    text-align: right;
+    line-height: 1.35;
+}
+
+#silk_measure {
+    top: 46.2%;
+    left: 84.9%;
+    width: 10.4%;
+    height: 28.5%;
+    font-size: 9px;
+    font-weight: 700;
+    text-align: right;
+    line-height: 1.35;
+}
+
+/* Shipped on Board & Bottom Execution */
+#silk_shipped_on_board {
+    top: 76.5%;
+    left: 23.5%;
+    width: 28%;
+    height: 2.2%;
+    font-size: 9px;
+    font-weight: 700;
+}
+
+#silk_dated {
+    top: 79.2%;
+    left: 7.5%;
+    width: 44.5%;
+    height: 2.2%;
+    font-size: 9px;
+    font-weight: 700;
+}
+
+#silk_freight_charges {
+    top: 85.0%;
+    left: 2.8%;
+    width: 23.0%;
+    height: 9.0%;
+    font-size: 8.5px;
+    font-weight: 700;
+}
+
+#silk_prepaid {
+    top: 85.0%;
+    left: 27.0%;
+    width: 13.0%;
+    height: 9.0%;
+    text-align: center;
+    font-size: 9px;
+    font-weight: 800;
+}
+
+#silk_collect {
+    top: 85.0%;
+    left: 40.5%;
+    width: 13.0%;
+    height: 9.0%;
+    text-align: center;
+    font-size: 9px;
+    font-weight: 800;
+}
+
+/* Print Specific Rules for Precision Laser/Typewriter Alignment */
+@media print {
+    body.stationery-text-mode #silk-container-template {
+        width: 100% !important;
+        height: 297mm !important;
+        margin: 0 !important;
+    }
+    body.stationery-text-mode .hbl-field {
+        font-family: "Courier New", Courier, "Lucida Console", monospace !important;
+        font-size: 9.5px !important;
+        font-weight: 700 !important;
+        color: #000 !important;
+        letter-spacing: 0.2px !important;
+    }
+    body.stationery-text-mode #silk_bl_no {
+        font-size: 11px !important;
+        font-weight: 800 !important;
+    }
+}
 </style>
 
 <div id="silk-container-template">
@@ -75,5 +318,4 @@
     <textarea id="silk_freight_charges" class="hbl-field">{{ $data['freight_payable_at'] ?? '' }}</textarea>
     <input type="text" id="silk_prepaid" class="hbl-field" value="{{ $data['prepaid_amount'] ?? '' }}">
     <input type="text" id="silk_collect" class="hbl-field" value="{{ $data['collect_amount'] ?? '' }}">
-
 </div>

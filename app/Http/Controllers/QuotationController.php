@@ -10,6 +10,14 @@ use App\Models\Office;
 use App\Models\User;
 use App\Models\Schedule;
 use App\Models\Document;
+use App\Models\OceanBooking;
+use App\Models\AirBooking;
+use App\Models\OceanExport;
+use App\Models\AirExport;
+use App\Models\ServiceTerm;
+use App\Models\Charge;
+use App\Support\AirTactWeight;
+use App\Services\DocumentSequenceService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -23,6 +31,7 @@ class QuotationController extends Controller
             ['label' => 'Sent', 'color' => '#3498db', 'icon' => 'fa-circle'],
             ['label' => 'Pending', 'color' => '#f1c40f', 'icon' => 'fa-circle'],
             ['label' => 'Won', 'color' => '#1abc9c', 'icon' => 'fa-circle'],
+            ['label' => 'Converted', 'color' => '#2563eb', 'icon' => 'fa-check-circle'],
             ['label' => 'Lost', 'color' => '#e74c3c', 'icon' => 'fa-circle'],
             ['label' => 'Expired', 'color' => '#e74c3c', 'icon' => 'fa-circle'],
             ['label' => 'Cancelled', 'color' => '#e85a5a', 'icon' => 'fa-circle'],
@@ -32,14 +41,15 @@ class QuotationController extends Controller
 
     private function getFormData()
     {
-        $customers = TradePartner::where('type', 'CLIENT')->orderBy('name')->get(['id', 'name', 'type']);
+        $companyId = $this->getCompanyId(false);
+        $customers = $this->scopeTenant(TradePartner::query(), $companyId)->where('type', 'CLIENT')->orderBy('name')->get(['id', 'name', 'type']);
         $ports = Port::orderBy('name')->latest()->take(10)->get(['id', 'name']);
         $currencies = Currency::orderBy('code')->get(['id', 'code', 'name']);
-        $carriers = TradePartner::where('type', 'CARRIER')->orderBy('name')->get(['id', 'name']);
-        $offices = Office::where('is_active', true)->orderBy('name')->get(['id', 'name', 'code']);
-        $users = User::orderBy('name')->get(['id', 'name']);
+        $carriers = $this->scopeTenant(TradePartner::query(), $companyId)->where('type', 'CARRIER')->orderBy('name')->get(['id', 'name']);
+        $offices = Office::forCurrentTenant($companyId)->where('is_active', true)->orderBy('name')->get(['id', 'name', 'code']);
+        $users = User::forCurrentTenant($companyId)->orderBy('name')->get(['id', 'name']);
         $salesPersons = $users;
-        $agents = TradePartner::where('type', 'AGENT')->orderBy('name')->get(['id', 'name']);
+        $agents = $this->scopeTenant(TradePartner::query(), $companyId)->where('type', 'AGENT')->orderBy('name')->get(['id', 'name']);
         $schedules = Schedule::orderBy('schedule_no')->get(['id', 'schedule_no', 'vessel_name', 'voyage', 'etd', 'eta']);
         $statuses = $this->getStatuses();
         $statusColors = array_combine(array_column($statuses, 'label'), array_column($statuses, 'color'));
@@ -108,7 +118,7 @@ class QuotationController extends Controller
         if ($request->filled('lead_id')) {
             $lead = \App\Models\Lead::find($request->lead_id);
             if ($lead) {
-                $companyId = auth()->user()->company_id ?? 1;
+                $companyId = $this->getCompanyId();
                 $tp = TradePartner::where('company_id', $companyId)->where('name', $lead->company_name)->first();
                 if (!$tp) {
                     $tp = TradePartner::create([
@@ -148,7 +158,8 @@ class QuotationController extends Controller
 
     public function index(Request $request)
     {
-        $query = Quotation::with(['customer', 'salesPerson', 'pol', 'pod', 'items.currency', 'agent', 'carrier', 'office', 'createdBy', 'op', 'schedule'])
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(Quotation::query(), $companyId)->with(['customer', 'salesPerson', 'pol', 'pod', 'items.currency', 'agent', 'carrier', 'office', 'createdBy', 'op', 'schedule'])
             ->orderBy('created_at', 'desc');
 
         $moduleFilter = $request->input('module') 
@@ -641,6 +652,20 @@ class QuotationController extends Controller
     public function deleteDocument($id)
     {
         $doc = Document::findOrFail($id);
+        $parent = $doc->documentable;
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($doc->company_id && $doc->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($doc->documentable_id && !$parent) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($parent && isset($parent->company_id) && $parent->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+        }
+
         if ($doc->file_path) {
             Storage::disk('public')->delete($doc->file_path);
         }
@@ -651,6 +676,281 @@ class QuotationController extends Controller
     public function downloadDocument($id)
     {
         $doc = Document::findOrFail($id);
+        $parent = $doc->documentable;
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($doc->company_id && $doc->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($doc->documentable_id && !$parent) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($parent && isset($parent->company_id) && $parent->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+        }
+
         return Storage::disk('public')->download($doc->file_path, $doc->file_name);
+    }
+
+    /**
+     * 1-Click Convert Quotation to Booking (Ocean or Air).
+     */
+    public function convertToBooking(Request $request, $id)
+    {
+        $companyId = $this->getCompanyId(false);
+        $quote = $this->scopeTenant(Quotation::query(), $companyId)
+            ->with(['items.currency', 'customer', 'carrier', 'pol', 'pod'])
+            ->findOrFail($id);
+
+        $mode = strtolower(trim(($quote->transport_mode ?? '') . ' ' . ($quote->shipping_type ?? '')));
+        $isAir = str_contains($mode, 'air');
+
+        return DB::transaction(function () use ($quote, $companyId, $isAir) {
+            if ($isAir) {
+                $maxId = AirBooking::withoutGlobalScopes()->withTrashed()->max('id') ?? 0;
+                $bookingNo = 'ABE-' . date('ymd') . '-' . str_pad($maxId + 1, 4, '0', STR_PAD_LEFT);
+
+                while (AirBooking::withoutGlobalScopes()->where('company_id', $companyId)->where('booking_no', $bookingNo)->exists()) {
+                    $maxId++;
+                    $bookingNo = 'ABE-' . date('ymd') . '-' . str_pad($maxId + 1, 4, '0', STR_PAD_LEFT);
+                }
+
+                $grossKg = (float)($quote->weight_kg ?? 0);
+                $cbm = (float)($quote->volume_cbm ?? 0);
+                $chargeable = AirTactWeight::clampChargeable($grossKg, $cbm, 0);
+
+                $booking = AirBooking::create([
+                    'company_id'          => $companyId,
+                    'booking_no'          => $bookingNo,
+                    'booking_date'        => now(),
+                    'customer_id'         => $quote->customer_id,
+                    'carrier_id'          => $quote->carrier_id,
+                    'dep_port_id'         => $quote->pol_id,
+                    'dst_port_id'         => $quote->pod_id,
+                    'office_id'           => $quote->office_id,
+                    'sales_person_id'     => $quote->sales_person_id,
+                    'op_id'               => $quote->op_id,
+                    'oversea_agent_id'    => $quote->agent_id,
+                    'cargo_type'          => 'GENERAL CARGO',
+                    'ship_type'           => 'NORMAL',
+                    'pkg_qty'             => (int)($quote->pkg_qty ?? 0),
+                    'gross_weight'        => $grossKg,
+                    'volume'              => $cbm,
+                    'chargeable_weight'   => $chargeable,
+                    'handling_info'       => $quote->commodity ?? '',
+                    'status'              => 'OPEN',
+                ]);
+
+                foreach ($quote->items as $item) {
+                    $chargeData = $item->toArray();
+                    unset($chargeData['id'], $chargeData['created_at'], $chargeData['updated_at']);
+                    $chargeData['company_id'] = $companyId;
+                    $booking->charges()->create($chargeData);
+                }
+
+                $quote->update([
+                    'status'     => 'Converted',
+                    'booking_no' => $booking->booking_no,
+                ]);
+
+                return response()->json([
+                    'success'      => true,
+                    'message'      => "Quotation {$quote->quote_no} converted to Air Booking {$booking->booking_no}.",
+                    'booking_type' => 'air',
+                    'booking_id'   => $booking->id,
+                    'booking_no'   => $booking->booking_no,
+                    'redirect_url' => route('air-bookings.edit', $booking->id),
+                ]);
+            } else {
+                $latest = OceanBooking::withoutGlobalScopes()->where('company_id', $companyId)->latest('id')->value('booking_no');
+                $seq = 1;
+                if ($latest && preg_match('/OBE-(\d+)/', $latest, $m)) {
+                    $seq = ((int)$m[1]) + 1;
+                } else {
+                    $maxId = OceanBooking::withoutGlobalScopes()->withTrashed()->max('id') ?? 0;
+                    $seq = $maxId + 1;
+                }
+                $bookingNo = 'OBE-' . str_pad($seq, 6, '0', STR_PAD_LEFT);
+
+                while (OceanBooking::withoutGlobalScopes()->where('company_id', $companyId)->where('booking_no', $bookingNo)->exists()) {
+                    $seq++;
+                    $bookingNo = 'OBE-' . str_pad($seq, 6, '0', STR_PAD_LEFT);
+                }
+
+                $stParts = explode('~', $quote->service_term ?? '');
+                $fromTerm = ServiceTerm::where('name', $stParts[0] ?? $quote->service_term_origin)->first();
+                $toTerm = ServiceTerm::where('name', $stParts[1] ?? $quote->service_term_dest)->first();
+
+                $booking = OceanBooking::create([
+                    'company_id'          => $companyId,
+                    'booking_no'          => $bookingNo,
+                    'booking_date'        => now(),
+                    'quotation_no'        => $quote->quote_no,
+                    'customer_id'         => $quote->customer_id,
+                    'carrier_id'          => $quote->carrier_id,
+                    'pol_id'              => $quote->pol_id,
+                    'pod_id'              => $quote->pod_id,
+                    'por_id'              => $quote->pol_id,
+                    'del_id'              => $quote->pod_id,
+                    'fdest_id'            => $quote->pod_id,
+                    'office_id'           => $quote->office_id,
+                    'sales_person_id'     => $quote->sales_person_id,
+                    'op_id'               => $quote->op_id,
+                    'forwarding_agent_id' => $quote->agent_id,
+                    'ship_mode'           => $quote->ship_mode ?? 'FCL',
+                    'cargo_type'          => 'GENERAL CARGO',
+                    'svc_term_from_id'    => $fromTerm?->id,
+                    'svc_term_to_id'      => $toTerm?->id,
+                    'incoterms'           => $quote->incoterms_id,
+                    'description'         => $quote->description ?? $quote->commodity ?? 'GENERAL MERCHANDISE',
+                    'remarks'             => $quote->quotation_remark ?? $quote->remark,
+                    'pkg_qty'             => (int)($quote->pkg_qty ?? 0),
+                    'weight_kg'           => (float)($quote->weight_kg ?? 0),
+                    'measure_cbm'         => (float)($quote->volume_cbm ?? 0),
+                    'status'              => 'OPEN',
+                ]);
+
+                foreach ($quote->items as $item) {
+                    $chargeData = $item->toArray();
+                    unset($chargeData['id'], $chargeData['created_at'], $chargeData['updated_at']);
+                    $chargeData['company_id'] = $companyId;
+                    $booking->charges()->create($chargeData);
+                }
+
+                $quote->update([
+                    'status'     => 'Converted',
+                    'booking_no' => $booking->booking_no,
+                ]);
+
+                return response()->json([
+                    'success'      => true,
+                    'message'      => "Quotation {$quote->quote_no} converted to Ocean Booking {$booking->booking_no}.",
+                    'booking_type' => 'ocean',
+                    'booking_id'   => $booking->id,
+                    'booking_no'   => $booking->booking_no,
+                    'redirect_url' => route('ocean-bookings.edit', $booking->id),
+                ]);
+            }
+        });
+    }
+
+    /**
+     * 1-Click Convert Quotation Directly to Operational Shipment (Ocean Export or Air Export).
+     */
+    public function convertToShipment(Request $request, $id)
+    {
+        $companyId = $this->getCompanyId(false);
+        $quote = $this->scopeTenant(Quotation::query(), $companyId)
+            ->with(['items.currency', 'customer', 'carrier', 'pol', 'pod'])
+            ->findOrFail($id);
+
+        $mode = strtolower(trim(($quote->transport_mode ?? '') . ' ' . ($quote->shipping_type ?? '')));
+        $isAir = str_contains($mode, 'air');
+
+        return DB::transaction(function () use ($quote, $companyId, $isAir) {
+            if ($isAir) {
+                $fileNo = DocumentSequenceService::generateBookingNo('MAE', AirExport::class);
+
+                $grossKg = (float)($quote->weight_kg ?? 0);
+                $cbm = (float)($quote->volume_cbm ?? 0);
+                $chargeable = AirTactWeight::clampChargeable($grossKg, $cbm, 0);
+
+                $shipment = AirExport::create([
+                    'company_id'          => $companyId,
+                    'file_no'             => $fileNo,
+                    'booking_no'          => $quote->booking_no ?: $fileNo,
+                    'quotation_no'        => $quote->quote_no,
+                    'post_date'           => now(),
+                    'customer_id'         => $quote->customer_id,
+                    'carrier_id'          => $quote->carrier_id,
+                    'dep_port_id'         => $quote->pol_id,
+                    'dst_port_id'         => $quote->pod_id,
+                    'office_id'           => $quote->office_id,
+                    'sales_person_id'     => $quote->sales_person_id,
+                    'op_id'               => $quote->op_id,
+                    'oversea_agent_id'    => $quote->agent_id,
+                    'pkg_qty'             => (int)($quote->pkg_qty ?? 0),
+                    'gross_weight'        => $grossKg,
+                    'volume'              => $cbm,
+                    'chargeable_weight'   => $chargeable,
+                    'handling_info'       => $quote->commodity ?? '',
+                ]);
+
+                foreach ($quote->items as $item) {
+                    $chargeData = $item->toArray();
+                    unset($chargeData['id'], $chargeData['created_at'], $chargeData['updated_at']);
+                    $chargeData['company_id'] = $companyId;
+                    $shipment->charges()->create($chargeData);
+                }
+
+                $quote->update([
+                    'status'     => 'Converted',
+                    'booking_no' => $shipment->file_no,
+                ]);
+
+                return response()->json([
+                    'success'       => true,
+                    'message'       => "Quotation {$quote->quote_no} converted to Air Export shipment {$shipment->file_no}.",
+                    'shipment_type' => 'air',
+                    'shipment_id'   => $shipment->id,
+                    'file_no'       => $shipment->file_no,
+                    'redirect_url'  => route('air-export.edit', $shipment->id),
+                ]);
+            } else {
+                $fileNo = DocumentSequenceService::generateBookingNo('MOE', OceanExport::class);
+
+                $stParts = explode('~', $quote->service_term ?? '');
+                $fromTerm = ServiceTerm::where('name', $stParts[0] ?? $quote->service_term_origin)->first();
+                $toTerm = ServiceTerm::where('name', $stParts[1] ?? $quote->service_term_dest)->first();
+
+                $shipment = OceanExport::create([
+                    'company_id'          => $companyId,
+                    'file_no'             => $fileNo,
+                    'booking_no'          => $quote->booking_no ?: $fileNo,
+                    'quotation_no'        => $quote->quote_no,
+                    'post_date'           => now(),
+                    'dm_customer_id'      => $quote->customer_id,
+                    'dm_shipper_id'       => $quote->customer_id,
+                    'carrier_id'          => $quote->carrier_id,
+                    'pol_id'              => $quote->pol_id,
+                    'pod_id'              => $quote->pod_id,
+                    'del_id'              => $quote->pod_id,
+                    'fdest_id'            => $quote->pod_id,
+                    'office_id'           => $quote->office_id,
+                    'dm_sales_person_id'  => $quote->sales_person_id,
+                    'op_id'               => $quote->op_id,
+                    'forwarding_agent_id' => $quote->agent_id,
+                    'ship_mode'           => $quote->ship_mode ?? 'FCL',
+                    'cargo_type'          => 'GENERAL CARGO',
+                    'service_term_from_id'=> $fromTerm?->id,
+                    'service_term_to_id'  => $toTerm?->id,
+                    'incoterm_id'         => is_numeric($quote->incoterms_id) ? (int)$quote->incoterms_id : null,
+                    'description'         => $quote->description ?? $quote->commodity ?? 'GENERAL MERCHANDISE',
+                    'internal_remark'     => $quote->quotation_remark ?? $quote->remark,
+                ]);
+
+                foreach ($quote->items as $item) {
+                    $chargeData = $item->toArray();
+                    unset($chargeData['id'], $chargeData['created_at'], $chargeData['updated_at']);
+                    $chargeData['company_id'] = $companyId;
+                    $shipment->charges()->create($chargeData);
+                }
+
+                $quote->update([
+                    'status'     => 'Converted',
+                    'booking_no' => $shipment->file_no,
+                ]);
+
+                return response()->json([
+                    'success'       => true,
+                    'message'       => "Quotation {$quote->quote_no} converted to Ocean Export shipment {$shipment->file_no}.",
+                    'shipment_type' => 'ocean',
+                    'shipment_id'   => $shipment->id,
+                    'file_no'       => $shipment->file_no,
+                    'redirect_url'  => route('ocean-export.edit', $shipment->id),
+                ]);
+            }
+        });
     }
 }

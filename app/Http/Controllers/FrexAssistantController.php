@@ -48,7 +48,7 @@ class FrexAssistantController extends Controller
         RateLimiter::hit($key, 60);
 
         $transcript = $request->input('transcript');
-        $companyId = auth()->user()->company_id ?? 1;
+        $companyId = $this->getCompanyId();
 
         $systemPrompt = "You are Frex, a highly intelligent and helpful AI assistant for a Freight Management System. 
 Analyze the user's speech and return a strict JSON object representing their intent. 

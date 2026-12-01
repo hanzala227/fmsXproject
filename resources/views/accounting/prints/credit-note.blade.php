@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CREDIT NOTE - {{ $invoice->invoice_no }}</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css">
+<style>
+    @page {
+        size: A4 portrait;
+        margin: 10mm 12mm;
+    }
+    * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+    }
+    body {
+        font-family: Arial, Helvetica, sans-serif;
+        font-size: 8.5px;
+        color: #1e293b;
+        background: #525659;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+
+    /* Screen-only top toolbar */
+    .screen-toolbar {
+        width: 794px;
+        margin: 12px auto 8px auto;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        background: #0f172a;
+        padding: 8px 16px;
+        border-radius: 6px;
+        box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+    }
+    .screen-toolbar .title {
+        color: #f8fafc;
+        font-size: 12px;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .screen-toolbar .actions {
+        display: flex;
+        gap: 8px;
+    }
+    .btn-action {
+        background: #dc2626;
+        color: #fff;
+        border: none;
+        padding: 5px 14px;
+        font-size: 11px;
+        font-weight: 700;
+        border-radius: 4px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        text-decoration: none;
+        transition: background 0.15s;
+    }
+    .btn-action:hover { background: #b91c1c; }
+    .btn-action.secondary {
+        background: #334155;
+        color: #e2e8f0;
+    }
+    .btn-action.secondary:hover { background: #475569; }
+
+    /* A4 Document Container */
+    .document-page {
+        width: 794px;
+        min-height: 1120px;
+        margin: 0 auto 20px auto;
+        background: #ffffff;
+        padding: 28px 32px 24px 32px;
+        box-shadow: 0 8px 24px rgba(0,0,0,0.25);
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        position: relative;
+    }
+
+    /* ── 1. Top Header ── */
+    .header-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-bottom: 6px;
+    }
+    .header-table td {
+        vertical-align: top;
+    }
+    .brand-logo-txt {
+        font-size: 26px;
+        font-weight: 900;
+        line-height: 1;
+        letter-spacing: -0.5px;
+    }
+    .brand-tagline {
+        font-size: 8px;
+        font-weight: 800;
+        color: #113e6f;
+        letter-spacing: 0.8px;
+        margin-top: 3px;
+        line-height: 1.15;
+    }
+    .company-info-block {
+        text-align: center;
+        font-size: 8.5px;
+        color: #1e293b;
+        line-height: 1.35;
+    }
+    .company-info-block .comp-name {
+        font-size: 11.5px;
+        font-weight: 800;
+        color: #113e6f;
+        margin-bottom: 2px;
+    }
+    .scope-info-block {
+        text-align: right;
+        font-size: 8.5px;
+        font-weight: 800;
+        color: #113e6f;
+        line-height: 1.35;
+        letter-spacing: 0.3px;
+    }
+    .header-divider-line {
+        border-bottom: 1.5px solid #64748b;
+        margin: 4px 0 12px 0;
+    }
+
+    /* ── 2. Title & Metadata Bar ── */
+    .title-meta-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-bottom: 12px;
+    }
+    .title-meta-table td {
+        vertical-align: middle;
+    }
+    .doc-main-title {
+        font-size: 26px;
+        font-weight: 900;
+        color: #991b1b;
+        letter-spacing: 0.5px;
+        text-transform: uppercase;
+        line-height: 1;
+    }
+    .meta-box-table {
+        width: 260px;
+        border-collapse: collapse;
+        border: 1px solid #b8c8d5;
+        font-size: 8.5px;
+        margin-left: auto;
+    }
+    .meta-box-table td {
+        border: 1px solid #b8c8d5;
+        padding: 3px 6px;
+        line-height: 1.25;
+    }
+    .meta-box-table td.meta-label {
+        background: #fee2e2;
+        color: #991b1b;
+        font-weight: 700;
+        width: 105px;
+    }
+    .meta-box-table td.meta-val {
+        color: #1e293b;
+        font-weight: 500;
+        background: #ffffff;
+    }
+
+    /* ── 3. Three-Column Cards ── */
+    .details-table {
+        width: 100%;
+        border-collapse: collapse;
+        border: 1px solid #b8c8d5;
+        margin-bottom: 12px;
+        table-layout: fixed;
+    }
+    .details-table th {
+        background: #fee2e2;
+        color: #991b1b;
+        font-size: 9px;
+        font-weight: 800;
+        text-transform: uppercase;
+        padding: 5px 8px;
+        border: 1px solid #b8c8d5;
+        text-align: left;
+        letter-spacing: 0.3px;
+    }
+    .details-table td {
+        border: 1px solid #b8c8d5;
+        padding: 6px 8px;
+        vertical-align: top;
+        font-size: 8.5px;
+        line-height: 1.35;
+        color: #1e293b;
+        background: #ffffff;
+    }
+    .details-table .party-title {
+        font-size: 9.5px;
+        font-weight: 800;
+        color: #991b1b;
+        margin-bottom: 2px;
+    }
+    .details-table .field-row {
+        margin-bottom: 2px;
+    }
+    .details-table .field-label {
+        font-weight: 700;
+        color: #1e293b;
+    }
+    .square-bullet {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        background: #991b1b;
+        margin-right: 4px;
+        vertical-align: middle;
+    }
+
+    /* ── 4. Charges Table ── */
+    .charges-table {
+        width: 100%;
+        border-collapse: collapse;
+        border: 1px solid #b8c8d5;
+        margin-bottom: 12px;
+    }
+    .charges-table th {
+        background: #991b1b;
+        color: #ffffff;
+        font-size: 8.5px;
+        font-weight: 800;
+        padding: 6px 6px;
+        border: 1px solid #991b1b;
+        text-transform: uppercase;
+        letter-spacing: 0.3px;
+    }
+    .charges-table td {
+        border: 1px solid #b8c8d5;
+        padding: 5px 6px;
+        font-size: 8.5px;
+        color: #1e293b;
+    }
+    .charges-table tr.blank-row td {
+        height: 22px;
+    }
+
+    /* ── 5. Remarks & Totals ── */
+    .bottom-split-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-bottom: 12px;
+    }
+    .bottom-split-table td {
+        vertical-align: top;
+    }
+    .remarks-card {
+        border: 1px solid #b8c8d5;
+    }
+    .remarks-card .title {
+        background: #fee2e2;
+        color: #991b1b;
+        font-size: 9px;
+        font-weight: 800;
+        text-transform: uppercase;
+        padding: 4px 8px;
+        border-bottom: 1px solid #b8c8d5;
+        letter-spacing: 0.3px;
+    }
+    .remarks-card .content {
+        background: #ffffff;
+        padding: 8px;
+        font-size: 8.5px;
+        color: #1e293b;
+        line-height: 1.45;
+        min-height: 52px;
+        height: 52px;
+    }
+
+    .totals-box-table {
+        width: 100%;
+        border-collapse: collapse;
+        border: 1px solid #b8c8d5;
+        font-size: 8.5px;
+    }
+    .totals-box-table td {
+        border: 1px solid #b8c8d5;
+        padding: 4px 8px;
+    }
+    .totals-box-table tr.grand-row td {
+        background: #991b1b;
+        color: #ffffff;
+        font-size: 10.5px;
+        font-weight: 800;
+        border-color: #991b1b;
+    }
+
+    /* ── 6. Payment & Signatures Container ── */
+    .footer-box-table {
+        width: 100%;
+        border-collapse: collapse;
+        border: 1px solid #b8c8d5;
+        margin-bottom: 10px;
+        background: #ffffff;
+    }
+    .footer-box-table td {
+        vertical-align: top;
+        font-size: 8.5px;
+        line-height: 1.45;
+        color: #1e293b;
+        padding: 8px 10px;
+        border-right: 1px solid #b8c8d5;
+    }
+    .footer-box-table td:last-child {
+        border-right: none;
+    }
+    .foot-col-title {
+        font-size: 8.5px;
+        font-weight: 800;
+        color: #991b1b;
+        text-transform: uppercase;
+        margin-bottom: 5px;
+        letter-spacing: 0.3px;
+    }
+    .sig-line {
+        border-bottom: 1px solid #64748b;
+        width: 170px;
+        margin-top: 24px;
+        margin-bottom: 4px;
+    }
+
+    /* Slogan */
+    .bottom-slogan {
+        text-align: center;
+        font-size: 9px;
+        font-weight: 800;
+        letter-spacing: 1.2px;
+        color: #113e6f;
+        text-transform: uppercase;
+        padding-top: 4px;
+    }
+
+    @media print {
+        body {
+            background: #ffffff !important;
+            padding: 0 !important;
+            margin: 0 !important;
+        }
+        .screen-toolbar {
+            display: none !important;
+        }
+        .document-page {
+            width: 100% !important;
+            min-height: auto !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            box-shadow: none !important;
+            border: none !important;
+        }
+    }
+</style>
+</head>
+<body>
+
+{{-- TOP SCREEN TOOLBAR (Hidden on print) --}}
+<div class="screen-toolbar">
+    <div class="title">
+        <i class="fa fa-print" style="color:#f87171;"></i>
+        <span>Print Preview &mdash; CREDIT NOTE #{{ $invoice->invoice_no }}</span>
+    </div>
+    <div class="actions">
+        <a href="javascript:window.print()" class="btn-action">
+            <i class="fa fa-print"></i> Print Document
+        </a>
+        <a href="{{ route('accounting.invoices.show', $invoice) }}" class="btn-action secondary">
+            <i class="fa fa-arrow-left"></i> Back to Invoice
+        </a>
+    </div>
+</div>
+
+{{-- A4 PRINT PAGE --}}
+<div class="document-page">
+    <div>
+        {{-- 1. TOP HEADER --}}
+        <table class="header-table">
+            <tr>
+                <td style="width:28%;">
+                    @if(!empty($companyLogo))
+                        <img src="{{ $companyLogo }}" alt="{{ $companyName }}" style="max-height: 48px; max-width: 150px; object-fit: contain;">
+                    @else
+                        <div class="brand-logo-txt"><span style="color:#113e6f;">Freit</span><span style="color:#0284c7;">X</span></div>
+                        <div class="brand-tagline">FREIGHT FORWARDING<br>ERP</div>
+                    @endif
+                </td>
+                <td style="width:44%;">
+                    <div class="company-info-block">
+                        <div class="comp-name">{{ $companyName }}</div>
+                        <div>House 12, Road 5, Block A, Mirpur-11</div>
+                        <div>Dhaka 1216, Bangladesh</div>
+                        <div>Tel: +880 2 9000000 | info@silkcontainer.com</div>
+                        <div>www.silkcontainer.com</div>
+                    </div>
+                </td>
+                <td style="width:28%;">
+                    <div class="scope-info-block">
+                        <div>OCEAN AIR LAND / RORO</div>
+                        <div style="height:6px;"></div>
+                        <div>WAREHOUSING CUSTOMS</div>
+                        <div>CLEARANCE</div>
+                    </div>
+                </td>
+            </tr>
+        </table>
+
+        {{-- HORIZONTAL DIVIDER LINE BELOW HEADER --}}
+        <div class="header-divider-line"></div>
+
+        {{-- 2. TITLE & METADATA TABLE --}}
+        <table class="title-meta-table">
+            <tr>
+                <td style="vertical-align:middle;">
+                    <div class="doc-main-title">CREDIT NOTE</div>
+                </td>
+                <td style="text-align:right;">
+                    <table class="meta-box-table">
+                        <tr>
+                            <td class="meta-label">Credit Note No.</td>
+                            <td class="meta-val" style="font-weight:700;color:#991b1b;">{{ $invoice->invoice_no }}</td>
+                        </tr>
+                        <tr>
+                            <td class="meta-label">Credit Note Date</td>
+                            <td class="meta-val">{{ $invoice->invoice_date ? $invoice->invoice_date->format('d M Y') : date('d M Y') }}</td>
+                        </tr>
+                        <tr>
+                            <td class="meta-label">HBL No.</td>
+                            <td class="meta-val">{{ $hblNo }}</td>
+                        </tr>
+                        <tr>
+                            <td class="meta-label">Job No.</td>
+                            <td class="meta-val">{{ $jobNo }}</td>
+                        </tr>
+                        <tr>
+                            <td class="meta-label">Currency</td>
+                            <td class="meta-val">USD</td>
+                        </tr>
+                    </table>
+                </td>
+            </tr>
+        </table>
+
+        {{-- 3. THREE-COLUMN DETAILS SECTION --}}
+        <table class="details-table">
+            <thead>
+                <tr>
+                    <th style="width:33%;">CREDIT TO (PARTY)</th>
+                    <th style="width:37%;">SHIPMENT DETAILS</th>
+                    <th style="width:30%;">INVOICE REFERENCE</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    {{-- Column 1: Party --}}
+                    <td>
+                        <div class="party-title">{{ $partyName }}</div>
+                        <div style="margin-bottom:6px;line-height:1.35;">{!! nl2br(e($partyAddress)) !!}</div>
+                        <div class="field-row"><span class="field-label">Contact:</span> {{ $partyContact }}</div>
+                        <div class="field-row"><span class="field-label">Phone:</span> {{ $partyPhone }}</div>
+                        <div class="field-row"><span class="field-label">Email:</span> {{ $partyEmail }}</div>
+                        <div class="field-row"><span class="field-label">Customer Code:</span> {{ $partyCode }}</div>
+                    </td>
+
+                    {{-- Column 2: Shipment --}}
+                    <td>
+                        <div class="field-row"><span class="field-label">Mode:</span> {{ $mode }}</div>
+                        <div class="field-row"><span class="field-label">Vessel / Voyage:</span> {{ $vesselVoyage }}</div>
+                        <div class="field-row"><span class="field-label">POL:</span> {{ $pol }}</div>
+                        <div class="field-row"><span class="field-label">POD:</span> {{ $pod }}</div>
+                        <div class="field-row"><span class="field-label">Container No.:</span> {{ $containerNo }}</div>
+                        <div class="field-row"><span class="field-label">HBL / HAWBL No.:</span> {{ $hblNo }}</div>
+                        <div class="field-row"><span class="field-label">Cargo:</span> {{ $cargo }}</div>
+                    </td>
+
+                    {{-- Column 3: Reference & Types --}}
+                    <td>
+                        <div class="field-row"><span class="field-label">Invoice No.:</span> {{ $invoice->relatedInvoice?->invoice_no ?? $refNo }}</div>
+                        <div class="field-row"><span class="field-label">Invoice Date:</span> {{ $invoice->invoice_date ? $invoice->invoice_date->format('d M Y') : date('d M Y') }}</div>
+                        <div class="field-row"><span class="field-label">Job No.:</span> {{ $jobNo }}</div>
+                        <div style="margin-top:8px;">
+                            <div style="font-weight:800;color:#991b1b;margin-bottom:4px;font-size:8.5px;">Credit Note Type</div>
+                            <div>
+                                <span class="square-bullet"></span> Rate Correction
+                            </div>
+                            <div style="margin-top:3px;">
+                                <span class="square-bullet"></span> Cargo Claim &nbsp;&nbsp;&nbsp;
+                                <span class="square-bullet"></span> Discount
+                            </div>
+                        </div>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+
+        {{-- 4. CHARGES TABLE --}}
+        <table class="charges-table">
+            <thead>
+                <tr>
+                    <th style="width:35px;text-align:center;">SL</th>
+                    <th style="text-align:left;">ADJUSTMENT / CHARGE DESCRIPTION</th>
+                    <th style="width:65px;text-align:center;">CODE</th>
+                    <th style="width:95px;text-align:center;">UNIT</th>
+                    <th style="width:45px;text-align:center;">QTY</th>
+                    <th style="width:85px;text-align:right;">RATE (USD)</th>
+                    <th style="width:95px;text-align:right;">AMOUNT (USD)</th>
+                </tr>
+            </thead>
+            <tbody>
+                @php $sl = 1; @endphp
+                @forelse($lines as $line)
+                    <tr>
+                        <td style="text-align:center;font-weight:700;">{{ $sl++ }}</td>
+                        <td>{{ $line->description ?: 'Credit Adjustment / Rate Correction' }}</td>
+                        <td style="text-align:center;font-weight:600;">{{ $line->charge_code ?: 'ADJ' }}</td>
+                        <td style="text-align:center;">{{ $line->unit ?: 'Per Shipment' }}</td>
+                        <td style="text-align:center;font-weight:600;">{{ number_format((float)($line->qty ?: 1), 0) }}</td>
+                        <td style="text-align:right;">{{ number_format((float)($line->rate ?: $line->amount), 2) }}</td>
+                        <td style="text-align:right;font-weight:700;">{{ number_format((float)$line->amount, 2) }}</td>
+                    </tr>
+                @empty
+                    <tr>
+                        <td style="text-align:center;font-weight:700;">1</td>
+                        <td>Approved Credit Adjustment</td>
+                        <td style="text-align:center;font-weight:600;">ADJ</td>
+                        <td style="text-align:center;">Per Shipment</td>
+                        <td style="text-align:center;font-weight:600;">1</td>
+                        <td style="text-align:right;">{{ number_format((float)$invoice->total_amount, 2) }}</td>
+                        <td style="text-align:right;font-weight:700;">{{ number_format((float)$invoice->total_amount, 2) }}</td>
+                    </tr>
+                @endforelse
+
+                @for($b = max(count($lines), 1); $b < 8; $b++)
+                    <tr class="blank-row">
+                        <td style="text-align:center;color:#cbd5e1;">&nbsp;</td>
+                        <td>&nbsp;</td>
+                        <td>&nbsp;</td>
+                        <td>&nbsp;</td>
+                        <td>&nbsp;</td>
+                        <td>&nbsp;</td>
+                        <td>&nbsp;</td>
+                    </tr>
+                @endfor
+            </tbody>
+        </table>
+
+        {{-- 5. REMARKS & TOTALS SUMMARY --}}
+        <table class="bottom-split-table">
+            <tr>
+                <td style="width:58%;padding-right:12px;vertical-align:top;">
+                    <div class="remarks-card">
+                        <div class="title">REMARKS / ADJUSTMENT REASON</div>
+                        <div class="content">{{ $invoice->remarks ?: 'This credit note is issued towards adjustment/correction as approved. The credited amount will be adjusted against future billings.' }}</div>
+                    </div>
+                </td>
+                <td style="width:42%;vertical-align:top;">
+                    <table class="totals-box-table">
+                        <tr>
+                            <td style="color:#1e293b;font-weight:700;">Subtotal (USD)</td>
+                            <td style="text-align:right;font-weight:700;width:110px;">{{ number_format($subtotal, 2) }}</td>
+                        </tr>
+                        <tr>
+                            <td style="color:#1e293b;font-weight:700;">Tax Adjustment ({{ $taxPct }}%)</td>
+                            <td style="text-align:right;font-weight:700;">{{ number_format($taxTotal, 2) }}</td>
+                        </tr>
+                        <tr class="grand-row">
+                            <td>TOTAL CREDIT (USD)</td>
+                            <td style="text-align:right;font-size:11px;">{{ number_format($grandTotal, 2) }}</td>
+                        </tr>
+                    </table>
+                </td>
+            </tr>
+        </table>
+    </div>
+
+    {{-- 6. BOTTOM SIGNATURES & INSTRUCTIONS IN CONTAINER BOX --}}
+    <div>
+        <table class="footer-box-table">
+            <tr>
+                {{-- Settlement Instructions --}}
+                <td style="width:36%;">
+                    <div class="foot-col-title">SETTLEMENT NOTICE</div>
+                    <div style="line-height:1.45;">
+                        Credit note issued against original invoice. The balance has been credited in your trade account ledger. Please quote this Credit Note number in future reconciliations.
+                    </div>
+                </td>
+
+                {{-- Prepared By --}}
+                <td style="width:32%;">
+                    <div class="foot-col-title">PREPARED BY</div>
+                    <div class="sig-line"></div>
+                    <div>Name: __________________</div>
+                    <div>Date: __________________</div>
+                </td>
+
+                {{-- Authorized Signature --}}
+                <td style="width:32%;">
+                    <div class="foot-col-title">AUTHORIZED SIGNATURE</div>
+                    <div class="sig-line"></div>
+                    <div>Name: __________________</div>
+                    <div>Date: __________________</div>
+                </td>
+            </tr>
+        </table>
+
+        {{-- Slogan --}}
+        <div class="bottom-slogan">
+            CONNECTING BUSINESSES ACROSS THE WORLD
+        </div>
+    </div>
+</div>
+
+<script>
+    window.addEventListener('load', function() {
+        @if(request('auto') !== '0')
+        setTimeout(function() {
+            window.print();
+        }, 350);
+        @endif
+    });
+</script>
+</body>
+</html>

@@ -18,7 +18,8 @@ class WarehouseReceivingController extends Controller
 {
     public function index(Request $request)
     {
-        $query = WarehouseReceiving::with(['receipt.customer', 'receipt.shipper', 'operator', 'office', 'customer', 'billTo', 'shipFrom', 'trucker']);
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(WarehouseReceiving::query(), $companyId)->with(['receipt.customer', 'receipt.shipper', 'operator', 'office', 'customer', 'billTo', 'shipFrom', 'trucker']);
 
         $this->applyFiltersToQuery($query, $request);
 
@@ -160,8 +161,9 @@ class WarehouseReceivingController extends Controller
         if ($request->isMethod('GET')) {
             return redirect()->route('receiving.index');
         }
+        $companyId = $this->getCompanyId(true);
         $request->validate(['ids' => 'required|array', 'ids.*' => 'integer|exists:warehouse_receivings,id']);
-        $count = WarehouseReceiving::whereIn('id', $request->ids)->delete();
+        $count = $this->scopeTenant(WarehouseReceiving::query(), $companyId)->whereIn('id', $request->ids)->delete();
         if ($request->wantsJson()) {
             return response()->json([
                 'success' => true,
@@ -173,10 +175,11 @@ class WarehouseReceivingController extends Controller
 
     public function create()
     {
-        $receipts = WarehouseReceipt::latest()->get();
-        $users = User::all();
-        $offices = Office::where('is_active', true)->get();
-        $tradePartners = TradePartner::all();
+        $companyId = $this->getCompanyId(false);
+        $receipts = $this->scopeTenant(WarehouseReceipt::query(), $companyId)->latest()->get();
+        $users = User::when($companyId, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
+        $offices = Office::forCurrentTenant($companyId)->where('is_active', true)->get();
+        $tradePartners = $this->scopeTenant(TradePartner::query(), $companyId)->get();
         $packageUnits = \App\Models\PackageUnit::all();
         return view('warehouse.receiving.create', compact('receipts', 'users', 'offices', 'tradePartners', 'packageUnits'));
     }
@@ -185,7 +188,9 @@ class WarehouseReceivingController extends Controller
     {
         DB::beginTransaction();
         try {
+            $companyId = $this->getCompanyId(true);
             $data = $request->validated();
+            $data['company_id'] = $companyId;
 
             if ($request->filled('memos_json')) {
                 $data['memos_data'] = json_decode($request->input('memos_json'), true);
@@ -227,8 +232,9 @@ class WarehouseReceivingController extends Controller
                 ->with('success', 'Receiving record created successfully.');
         } catch (\Exception $e) {
             DB::rollBack();
+            $safeMsg = \App\Services\SafeError::message($e, 'Failed to create receiving record.');
             return redirect()->back()->withInput()
-                ->withErrors(['error' => 'Failed to create receiving record: ' . $e->getMessage()]);
+                ->withErrors(['error' => $safeMsg]);
         }
     }
 
@@ -265,10 +271,11 @@ class WarehouseReceivingController extends Controller
             'measure_cbm' => $i->measure_cbm,
             'inventory' => $i->inventory,
         ])->values()->toArray();
-        $receipts = WarehouseReceipt::latest()->get();
-        $users = User::all();
-        $offices = Office::where('is_active', true)->get();
-        $tradePartners = TradePartner::all();
+        $companyId = $this->getCompanyId(false);
+        $receipts = $this->scopeTenant(WarehouseReceipt::query(), $companyId)->latest()->get();
+        $users = User::when($companyId, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
+        $offices = Office::forCurrentTenant($companyId)->where('is_active', true)->get();
+        $tradePartners = $this->scopeTenant(TradePartner::query(), $companyId)->get();
         $packageUnits = \App\Models\PackageUnit::all();
         $receiving = $warehouse_receiving;
         return view('warehouse.receiving.create', compact('receiving', 'warehouse_receiving', 'receipts', 'users', 'offices', 'tradePartners', 'packageUnits', 'docData', 'memoData', 'itemData'));
@@ -317,12 +324,13 @@ class WarehouseReceivingController extends Controller
                 return redirect()->route('receiving.create')
                     ->with('success', 'Receiving record updated successfully.');
             }
-            return redirect()->route('receiving.index')
+            return redirect()->route('receiving.edit', $warehouse_receiving->id)
                 ->with('success', 'Receiving record updated successfully.');
         } catch (\Exception $e) {
             DB::rollBack();
+            $safeMsg = \App\Services\SafeError::message($e, 'Failed to update receiving record.');
             return redirect()->back()->withInput()
-                ->withErrors(['error' => 'Failed to update receiving record: ' . $e->getMessage()]);
+                ->withErrors(['error' => $safeMsg]);
         }
     }
 
@@ -368,6 +376,20 @@ class WarehouseReceivingController extends Controller
 
     public function deleteDocument(Document $document)
     {
+        $parent = $document->documentable;
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($document->company_id && $document->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($document->documentable_id && !$parent) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($parent && isset($parent->company_id) && $parent->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+        }
+
         Storage::disk('public')->delete($document->file_path);
         $document->delete();
         return response()->json(['success' => true, 'message' => 'Document deleted.']);
@@ -375,6 +397,20 @@ class WarehouseReceivingController extends Controller
 
     public function downloadDocument(Document $document)
     {
+        $parent = $document->documentable;
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($document->company_id && $document->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($document->documentable_id && !$parent) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($parent && isset($parent->company_id) && $parent->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+        }
+
         if (!Storage::disk('public')->exists($document->file_path)) {
             return redirect()->back()->withErrors(['error' => 'File not found.']);
         }

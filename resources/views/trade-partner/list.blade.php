@@ -18,6 +18,176 @@
         .tp-list-page .tp-page-btn.active { background: #3b82f6; color: #fff; border-color: #2563eb; font-weight: 600; }
         .tp-list-page .tp-page-btn.disabled { opacity: 0.4; cursor: not-allowed; background: #f8fafc; color: #94a3b8; }
         .tp-list-page .tp-page-btn i { font-size: 8px; }
+
+        /* Mobile Card Grid Styles */
+        .mobile-cards-container {
+            display: none;
+            padding: 8px;
+            gap: 8px;
+            flex-direction: column;
+            overflow-y: auto;
+            max-height: calc(100vh - 225px);
+            background: #f8fafc;
+        }
+        .mobile-data-card {
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            padding: 10px 12px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+            transition: all 0.15s ease;
+            cursor: pointer;
+            position: relative;
+        }
+        .mobile-data-card:active {
+            background-color: #f1f5f9;
+        }
+        .mobile-data-card.card-selected {
+            border-color: #3b82f6 !important;
+            background: #eff6ff !important;
+            box-shadow: 0 0 0 1px #3b82f6;
+        }
+        .mobile-card-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 6px;
+            padding-bottom: 6px;
+            border-bottom: 1px solid #f1f5f9;
+        }
+        .mobile-card-title-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-width: 0;
+            flex: 1;
+        }
+        .mobile-card-title {
+            font-size: 13px;
+            font-weight: 700;
+            color: #1e293b;
+            text-decoration: none;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .mobile-card-title:hover {
+            color: #2563eb;
+            text-decoration: underline;
+        }
+        .mobile-card-badges {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            flex-shrink: 0;
+        }
+        .mobile-card-body {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 4px 10px;
+            font-size: 11px;
+            margin-bottom: 6px;
+        }
+        .mobile-card-row {
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+        }
+        .mobile-card-label {
+            font-size: 9px;
+            font-weight: 700;
+            color: #64748b;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+            margin-bottom: 1px;
+            display: flex;
+            align-items: center;
+            gap: 3px;
+        }
+        .mobile-card-val {
+            font-size: 11px;
+            color: #334155;
+            font-weight: 500;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .mobile-card-footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding-top: 6px;
+            border-top: 1px dashed #e2e8f0;
+            font-size: 10px;
+            color: #94a3b8;
+        }
+        .mobile-card-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        /* View Mode Controls */
+        @media (max-width: 768px) {
+            .view-mode-cards .desktop-grid-wrapper {
+                display: none !important;
+            }
+            .view-mode-cards .mobile-cards-container {
+                display: flex !important;
+            }
+            .view-mode-table .desktop-grid-wrapper {
+                display: block !important;
+            }
+            .view-mode-table .mobile-cards-container {
+                display: none !important;
+            }
+            .tp-list-page .portlet-title {
+                flex-direction: column !important;
+                align-items: stretch !important;
+                gap: 6px !important;
+            }
+            .tp-list-page .portlet-title .actions {
+                justify-content: flex-end !important;
+                flex-wrap: wrap !important;
+            }
+            .tp-list-page .portlet-tool {
+                flex-direction: column !important;
+                align-items: stretch !important;
+                gap: 6px !important;
+            }
+            .tp-list-page .portlet-tool > div {
+                justify-content: space-between !important;
+                width: 100% !important;
+            }
+            .tp-list-page #quick-search {
+                width: 100% !important;
+                flex: 1 1 auto !important;
+            }
+            .tp-list-page .sticky-col[data-col="name"] {
+                width: 120px !important;
+            }
+            .tp-list-page .grid-wrapper {
+                height: calc(100vh - 240px) !important;
+                min-height: 250px !important;
+            }
+            .tp-list-page .portlet-tool.bottom > div {
+                flex-direction: column !important;
+                gap: 6px !important;
+                align-items: center !important;
+            }
+        }
+        @media (min-width: 769px) {
+            .desktop-grid-wrapper {
+                display: block !important;
+            }
+            .mobile-cards-container {
+                display: none !important;
+            }
+            .mobile-view-toggle {
+                display: none !important;
+            }
+        }
     </style>
     @endpush
 
@@ -74,6 +244,10 @@
                     <span id="sel-badge" style="display:none;font-size:10px;color:#3b82f6;font-weight:600;background:#eff6ff;padding:1px 6px;border-radius:10px;border:1px solid #bfdbfe;"></span>
                 </div>
                 <div class="actions" style="display:flex;gap:4px;position:relative;align-items:center;">
+                    <!-- View Mode Toggle for Mobile -->
+                    <button type="button" class="btn-action-round white mobile-view-toggle" id="btn-view-toggle" onclick="toggleViewMode()" title="Switch between Card and Table layout">
+                        <i class="fa fa-table" id="view-mode-icon"></i> <span id="view-mode-text">Table</span>
+                    </button>
                     <button class="btn-action-round" id="btn-filter" onclick="toggleFilter()" title="Toggle filter row">
                         <i class="fa fa-filter"></i> Filter
                     </button>
@@ -124,10 +298,51 @@
                 </div>
             </div>
 
-            {{-- TABLE --}}
-            <div class="portlet-body">
+            {{-- MOBILE QUICK FILTER DRAWER --}}
+            <div id="mobile-filter-drawer" style="display:none;background:#f8fafc;border-bottom:1px solid #cbd5e1;padding:8px 10px;">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px;">
+                    <div>
+                        <label style="font-size:9px;font-weight:700;color:#64748b;text-transform:uppercase;">Name</label>
+                        <input type="text" class="input-inline mobile-filter-inp" data-param="filter_name" placeholder="Search name..." style="width:100%;height:24px;">
+                    </div>
+                    <div>
+                        <label style="font-size:9px;font-weight:700;color:#64748b;text-transform:uppercase;">Type</label>
+                        <select class="select-tool mobile-filter-inp" data-param="filter_type" style="width:100%;height:24px;">
+                            <option value="">All Types</option>
+                            @foreach(['CS'=>'Client','CN'=>'Consignee','KS'=>'Shipper(K)','SH'=>'Shipper(U)','PR'=>'Agent','CR'=>'Carrier','AC'=>'Air Carrier','FR'=>'Forwarder','CB'=>'Customs Broker','TK'=>'Trucker','WH'=>'Warehouse','VR'=>'Vendor'] as $code => $label)
+                                <option value="{{ $code }}" {{ request('filter_type') == $code ? 'selected' : '' }}>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <label style="font-size:9px;font-weight:700;color:#64748b;text-transform:uppercase;">Status</label>
+                        <select class="select-tool mobile-filter-inp" data-param="filter_status" style="width:100%;height:24px;">
+                            <option value="">All Statuses</option>
+                            @foreach(['ACTIVE','INACTIVE','BUSINESS','PROSPECT'] as $s)
+                                <option value="{{ $s }}" {{ request('filter_status') == $s ? 'selected' : '' }}>{{ $s }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <label style="font-size:9px;font-weight:700;color:#64748b;text-transform:uppercase;">Country</label>
+                        <select class="select-tool mobile-filter-inp" data-param="filter_country" style="width:100%;height:24px;">
+                            <option value="">All Countries</option>
+                            @foreach($countries as $c)
+                                <option value="{{ $c->id }}" {{ request('filter_country') == $c->id ? 'selected' : '' }}>{{ $c->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+                <div style="display:flex;gap:6px;justify-content:flex-end;">
+                    <button type="button" class="btn-tool" onclick="clearMobileFilters()" style="height:22px;padding:0 8px;">Clear</button>
+                    <button type="button" class="btn-tool green" onclick="applyMobileFilters()" style="height:22px;padding:0 12px;">Apply Filter</button>
+                </div>
+            </div>
+
+            {{-- TABLE & MOBILE CARDS --}}
+            <div class="portlet-body view-mode-cards" id="grid-portlet-body">
                 <div class="grid-container">
-                    <div class="grid-wrapper">
+                    <div class="grid-wrapper desktop-grid-wrapper">
                         <table class="grid-table" id="main-grid">
                             <thead>
                                 <tr id="header-row">
@@ -275,6 +490,67 @@
                             </tbody>
                         </table>
                     </div>
+
+                    <!-- Mobile Cards Wrapper -->
+                    <div class="mobile-cards-container" id="mobile-cards-body">
+                        @forelse($partners as $p)
+                            <div class="mobile-data-card" id="tp-card-{{ $p->id }}" data-id="{{ $p->id }}" onclick="cardClick(event, this)">
+                                <div class="mobile-card-header">
+                                    <div class="mobile-card-title-group">
+                                        <input type="checkbox" name="ids[]" value="{{ $p->id }}" class="row-check card-check" onclick="event.stopPropagation()" onchange="syncChecks(this); updateToolbar()">
+                                        <a href="{{ route('trade-partner.edit', $p->id) }}" class="mobile-card-title" onclick="event.stopPropagation()">
+                                            {{ $p->name }}
+                                        </a>
+                                    </div>
+                                    <div class="mobile-card-badges">
+                                        <span class="badge-status bg-blue">{{ $p->type }}</span>
+                                        @if($p->status)
+                                            <span class="{{ in_array(strtolower($p->status), ['active','business']) ? 'status-active' : (strtolower($p->status) == 'inactive' ? 'status-inactive' : 'status-default') }}">{{ $p->status }}</span>
+                                        @endif
+                                    </div>
+                                </div>
+                                <div class="mobile-card-body">
+                                    <div class="mobile-card-row">
+                                        <span class="mobile-card-label"><i class="fa fa-barcode"></i> Code / Alias</span>
+                                        <span class="mobile-card-val">{{ $p->code ?: ($p->alias ?: '--') }}</span>
+                                    </div>
+                                    <div class="mobile-card-row">
+                                        <span class="mobile-card-label"><i class="fa fa-phone"></i> Contact</span>
+                                        <span class="mobile-card-val">
+                                            @if($p->phone)
+                                                <a href="tel:{{ $p->phone }}" class="col-link" onclick="event.stopPropagation()">{{ $p->phone }}</a>
+                                            @elseif($p->contacts->first())
+                                                {{ $p->contacts->first()->email_name }}
+                                            @else
+                                                --
+                                            @endif
+                                        </span>
+                                    </div>
+                                    <div class="mobile-card-row">
+                                        <span class="mobile-card-label"><i class="fa fa-map-marker"></i> Location</span>
+                                        <span class="mobile-card-val">{{ $p->city ? $p->city . ', ' : '' }}{{ $p->country->name ?? '--' }}</span>
+                                    </div>
+                                    <div class="mobile-card-row">
+                                        <span class="mobile-card-label"><i class="fa fa-credit-card"></i> Terms</span>
+                                        <span class="mobile-card-val">{{ $p->payment_type ?? 'COD' }} ({{ $p->credit_term_days ?: 0 }}d)</span>
+                                    </div>
+                                </div>
+                                <div class="mobile-card-footer">
+                                    <span class="mobile-card-id"><i class="fa fa-hashtag"></i> {{ $p->code ?: $p->id }}</span>
+                                    <div class="mobile-card-actions">
+                                        <a href="{{ route('trade-partner.edit', $p->id) }}" class="btn-action-round white" style="height:22px;padding:0 8px;font-size:10px;" onclick="event.stopPropagation()">
+                                            <i class="fa fa-pencil"></i> Edit
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
+                        @empty
+                            <div style="text-align:center;padding:30px 10px;color:#94a3b8;background:#fff;border-radius:6px;">
+                                <i class="fa fa-inbox" style="font-size:28px;display:block;margin-bottom:8px;"></i>
+                                No customers found.
+                            </div>
+                        @endforelse
+                    </div>
                 </div>
             </div>
 
@@ -294,43 +570,111 @@
     @push('scripts')
     <script>
     /* ================================================================
-       TOOLBAR — checkbox management
+       VIEW MODE TOGGLE (CARDS / TABLE)
     ================================================================ */
+    function initViewMode() {
+        const saved = localStorage.getItem('tp_grid_view') || (window.innerWidth <= 768 ? 'cards' : 'table');
+        setViewMode(saved);
+    }
+
+    function setViewMode(mode) {
+        const container = document.getElementById('grid-portlet-body');
+        const icon = document.getElementById('view-mode-icon');
+        const text = document.getElementById('view-mode-text');
+        if (!container) return;
+
+        if (mode === 'cards') {
+            container.classList.remove('view-mode-table');
+            container.classList.add('view-mode-cards');
+            if (icon) icon.className = 'fa fa-table';
+            if (text) text.textContent = 'Table';
+            localStorage.setItem('tp_grid_view', 'cards');
+        } else {
+            container.classList.remove('view-mode-cards');
+            container.classList.add('view-mode-table');
+            if (icon) icon.className = 'fa fa-th-large';
+            if (text) text.textContent = 'Cards';
+            localStorage.setItem('tp_grid_view', 'table');
+        }
+    }
+
+    function toggleViewMode() {
+        const container = document.getElementById('grid-portlet-body');
+        const isCards = container.classList.contains('view-mode-cards');
+        setViewMode(isCards ? 'table' : 'cards');
+    }
+
+    /* ================================================================
+       TOOLBAR — checkbox management & sync
+    ================================================================ */
+    function syncChecks(el) {
+        const id = el.value;
+        const isChecked = el.checked;
+        document.querySelectorAll(`.row-check[value="${id}"]`).forEach(cb => {
+            cb.checked = isChecked;
+        });
+        const row = document.getElementById(`tp-row-${id}`);
+        const card = document.getElementById(`tp-card-${id}`);
+        if (row) row.classList.toggle('row-selected', isChecked);
+        if (card) card.classList.toggle('card-selected', isChecked);
+    }
+
     function updateToolbar() {
-        const checked = [...document.querySelectorAll('.row-check:checked')];
-        const all     = [...document.querySelectorAll('.row-check')];
+        const checked = [...new Set([...document.querySelectorAll('.row-check:checked')].map(cb => cb.value))];
+        const all     = [...new Set([...document.querySelectorAll('.row-check')].map(cb => cb.value))];
         const n       = checked.length;
         const sa      = document.getElementById('select-all');
-        sa.checked       = n === all.length && all.length > 0;
-        sa.indeterminate = n > 0 && n < all.length;
+        if (sa) {
+            sa.checked       = n === all.length && all.length > 0;
+            sa.indeterminate = n > 0 && n < all.length;
+        }
 
-        document.getElementById('btn-delete').disabled  = n === 0;
+        const btnDel = document.getElementById('btn-delete');
+        if (btnDel) btnDel.disabled  = n === 0;
         const restoreBtn = document.getElementById('btn-restore');
         if (restoreBtn) restoreBtn.disabled = n === 0;
 
         const badge = document.getElementById('sel-badge');
-        badge.style.display = n > 0 ? 'inline' : 'none';
-        badge.textContent   = n + ' selected';
+        if (badge) {
+            badge.style.display = n > 0 ? 'inline' : 'none';
+            badge.textContent   = n + ' selected';
+        }
 
-        document.querySelectorAll('#grid-body tr[data-id]').forEach(row => {
-            const cb = row.querySelector('.row-check');
-            row.classList.toggle('row-selected', cb && cb.checked);
+        checked.forEach(id => {
+            const row = document.getElementById(`tp-row-${id}`);
+            const card = document.getElementById(`tp-card-${id}`);
+            if (row) row.classList.add('row-selected');
+            if (card) card.classList.add('card-selected');
         });
     }
 
     function toggleSelectAll(el) {
-        document.querySelectorAll('.row-check').forEach(cb => cb.checked = el.checked);
+        document.querySelectorAll('.row-check').forEach(cb => {
+            cb.checked = el.checked;
+            const id = cb.value;
+            const row = document.getElementById(`tp-row-${id}`);
+            const card = document.getElementById(`tp-card-${id}`);
+            if (row) row.classList.toggle('row-selected', el.checked);
+            if (card) card.classList.toggle('card-selected', el.checked);
+        });
         updateToolbar();
     }
 
     /* ================================================================
-       ROW CLICK — click row to toggle checkbox
+       ROW / CARD CLICK — click row or card to toggle checkbox
     ================================================================ */
     function rowClick(e, row) {
         const skip = ['A', 'INPUT', 'BUTTON', 'I', 'SELECT'];
         if (skip.includes(e.target.tagName)) return;
         const cb = row.querySelector('.row-check');
-        if (cb) { cb.checked = !cb.checked; updateToolbar(); }
+        if (cb) { cb.checked = !cb.checked; syncChecks(cb); updateToolbar(); }
+    }
+
+    function cardClick(e, card) {
+        const skip = ['A', 'INPUT', 'BUTTON', 'I', 'SELECT'];
+        if (skip.includes(e.target.tagName)) return;
+        const cb = card.querySelector('.row-check');
+        if (cb) { cb.checked = !cb.checked; syncChecks(cb); updateToolbar(); }
     }
 
     /* ================================================================
@@ -408,25 +752,53 @@
        FILTER ROW TOGGLE
     ================================================================ */
     function toggleFilter() {
-        var filterRow = document.getElementById('filter-row');
-        var isVisible = filterRow.style.display === 'table-row';
-        filterRow.style.display = isVisible ? 'none' : 'table-row';
-        document.getElementById('btn-filter').classList.toggle('active', !isVisible);
-
-        if (!isVisible) {
-            const params = new URLSearchParams(window.location.search);
-            document.querySelectorAll('#filter-row .filter-input').forEach(inp => {
-                const param = inp.dataset.param;
-                if (param) {
-                    const val = params.get(param);
-                    if (val) inp.value = val;
-                }
-            });
-            document.querySelector('#filter-row .filter-input')?.focus();
+        if (window.innerWidth <= 768) {
+            const drawer = document.getElementById('mobile-filter-drawer');
+            const isVisible = drawer.style.display === 'block';
+            drawer.style.display = isVisible ? 'none' : 'block';
+            document.getElementById('btn-filter').classList.toggle('active', !isVisible);
         } else {
-            document.querySelectorAll('#filter-row .filter-input').forEach(i => { i.value = ''; });
-            applyFilters();
+            var filterRow = document.getElementById('filter-row');
+            var isVisible = filterRow.style.display === 'table-row';
+            filterRow.style.display = isVisible ? 'none' : 'table-row';
+            document.getElementById('btn-filter').classList.toggle('active', !isVisible);
+
+            if (!isVisible) {
+                const params = new URLSearchParams(window.location.search);
+                document.querySelectorAll('#filter-row .filter-input').forEach(inp => {
+                    const param = inp.dataset.param;
+                    if (param) {
+                        const val = params.get(param);
+                        if (val) inp.value = val;
+                    }
+                });
+                document.querySelector('#filter-row .filter-input')?.focus();
+            } else {
+                document.querySelectorAll('#filter-row .filter-input').forEach(i => { i.value = ''; });
+                applyFilters();
+            }
         }
+    }
+
+    function applyMobileFilters() {
+        const url = new URL(window.location.href);
+        document.querySelectorAll('.mobile-filter-inp').forEach(inp => {
+            const param = inp.dataset.param;
+            const val = inp.value.trim();
+            if (val) {
+                url.searchParams.set(param, val);
+            } else {
+                url.searchParams.delete(param);
+            }
+        });
+        url.searchParams.delete('page');
+        updateGrid(url.toString());
+        history.pushState(null, '', url.toString());
+    }
+
+    function clearMobileFilters() {
+        document.querySelectorAll('.mobile-filter-inp').forEach(inp => inp.value = '');
+        applyMobileFilters();
     }
 
     /* ================================================================
@@ -441,9 +813,13 @@
             const doc = parser.parseFromString(html, 'text/html');
 
             const newBody = doc.getElementById('grid-body');
+            const newCards = doc.getElementById('mobile-cards-body');
             const newPagination = doc.getElementById('pagination-container');
 
             if (newBody) document.getElementById('grid-body').innerHTML = newBody.innerHTML;
+            if (newCards && document.getElementById('mobile-cards-body')) {
+                document.getElementById('mobile-cards-body').innerHTML = newCards.innerHTML;
+            }
             if (newPagination) document.getElementById('pagination-container').innerHTML = newPagination.innerHTML;
 
             const stats = doc.querySelector('.portlet-tool.bottom div:last-child');
@@ -474,7 +850,7 @@
     });
 
     function getSelectedIds() {
-        return [...document.querySelectorAll('.row-check:checked')].map(cb => cb.value);
+        return [...new Set([...document.querySelectorAll('.row-check:checked')].map(cb => cb.value))];
     }
 
     /* ================================================================
@@ -596,12 +972,22 @@
        INITIAL STATE
     ================================================================ */
     (function() {
+        initViewMode();
         var params = new URLSearchParams(window.location.search);
         if (params.toString()) {
             document.getElementById('btn-filter').classList.add('active');
-            document.getElementById('filter-row').style.display = 'table-row';
+            if (window.innerWidth > 768) {
+                document.getElementById('filter-row').style.display = 'table-row';
+            } else {
+                document.getElementById('mobile-filter-drawer').style.display = 'block';
+            }
         }
     })();
+    window.addEventListener('resize', function() {
+        if (window.innerWidth <= 768 && !localStorage.getItem('tp_grid_view')) {
+            setViewMode('cards');
+        }
+    });
     </script>
     @endpush
 </x-layout>

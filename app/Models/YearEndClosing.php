@@ -3,12 +3,16 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use App\Traits\BelongsToTenant;
 
 class YearEndClosing extends Model
 {
+    use BelongsToTenant;
+
     protected $table = 'year_end_closings';
 
     protected $fillable = [
+        'company_id',
         'fiscal_year',
         'closing_date',
         'action',

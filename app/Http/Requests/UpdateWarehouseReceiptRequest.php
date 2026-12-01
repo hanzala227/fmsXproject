@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class UpdateWarehouseReceiptRequest extends FormRequest
 {
@@ -13,9 +14,17 @@ class UpdateWarehouseReceiptRequest extends FormRequest
 
     public function rules(): array
     {
-        $id = $this->route('warehouse_receipt') ? $this->route('warehouse_receipt')->id : null;
+        $receipt = $this->route('warehouse_receipt');
+        $id = is_object($receipt) ? $receipt->id : $receipt;
+        $companyId = is_object($receipt) ? ($receipt->company_id ?? $this->user()?->company_id ?? 1) : ($this->user()?->company_id ?? 1);
+
         return [
-            'receipt_no' => 'required|string|max:255|unique:warehouse_receipts,receipt_no,' . $id,
+            'receipt_no' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('warehouse_receipts', 'receipt_no')->where('company_id', $companyId)->ignore($id),
+            ],
             'receipt_date' => 'required|date',
             'warehouse_id' => 'nullable|exists:trade_partners,id',
             'customer_id' => 'nullable|exists:trade_partners,id',

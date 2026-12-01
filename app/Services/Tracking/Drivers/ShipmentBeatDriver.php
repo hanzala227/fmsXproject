@@ -16,7 +16,11 @@ class ShipmentBeatDriver extends AbstractCarrierDriver implements CarrierTrackin
 
     public function __construct(?CarrierApiConfig $config = null)
     {
-        $this->config = $config ?: CarrierApiConfig::getCarrier('shipmentbeat');
+        try {
+            $this->config = $config ?: CarrierApiConfig::getCarrier('shipmentbeat');
+        } catch (\Throwable $e) {
+            $this->config = null;
+        }
     }
 
     public function getCarrierCode(): string
@@ -157,8 +161,7 @@ class ShipmentBeatDriver extends AbstractCarrierDriver implements CarrierTrackin
             }
         } catch (\Throwable $e) {}
 
-        // 4. Universal Fallback for any standard container: MSC operates universal leased & global fleet
-        return 'MSCU';
+        return null;
     }
 
     /**
@@ -213,9 +216,12 @@ class ShipmentBeatDriver extends AbstractCarrierDriver implements CarrierTrackin
      */
     public function testConnection(): array
     {
-        $config = $this->config ?: CarrierApiConfig::getCarrier('shipmentbeat');
-        $apiKey = !empty($config?->api_key) ? $config->api_key : env('SHIPMENTBEAT_API_KEY');
-        $baseUrl = rtrim(!empty($config?->base_url) ? $config->base_url : env('SHIPMENTBEAT_BASE_URL', 'https://api.shipmentbeat.com'), '/');
+        $config = $this->config;
+        if (!$config) {
+            try { $config = CarrierApiConfig::getCarrier('shipmentbeat'); } catch (\Throwable $e) {}
+        }
+        $apiKey = !empty($config?->api_key) ? $config->api_key : config('services.shipmentbeat.api_key');
+        $baseUrl = rtrim(!empty($config?->base_url) ? $config->base_url : config('services.shipmentbeat.base_url', 'https://api.shipmentbeat.com'), '/');
 
         if (empty($apiKey)) {
             return [
@@ -285,9 +291,12 @@ class ShipmentBeatDriver extends AbstractCarrierDriver implements CarrierTrackin
     public function track(string $trackingNumber, string $type = 'container', array $options = []): TrackingResultDTO
     {
         $cleanNumber = strtoupper(trim($trackingNumber));
-        $config = $this->config ?: CarrierApiConfig::getCarrier('shipmentbeat');
-        $apiKey = !empty($config?->api_key) ? $config->api_key : env('SHIPMENTBEAT_API_KEY');
-        $baseUrl = rtrim(!empty($config?->base_url) ? $config->base_url : env('SHIPMENTBEAT_BASE_URL', 'https://api.shipmentbeat.com'), '/');
+        $config = $this->config;
+        if (!$config) {
+            try { $config = CarrierApiConfig::getCarrier('shipmentbeat'); } catch (\Throwable $e) {}
+        }
+        $apiKey = !empty($config?->api_key) ? $config->api_key : config('services.shipmentbeat.api_key');
+        $baseUrl = rtrim(!empty($config?->base_url) ? $config->base_url : config('services.shipmentbeat.base_url', 'https://api.shipmentbeat.com'), '/');
 
         if (empty($apiKey)) {
             throw new Exception("ShipmentBeat API key is not configured in settings or environment.");
@@ -301,10 +310,6 @@ class ShipmentBeatDriver extends AbstractCarrierDriver implements CarrierTrackin
         }
 
         $carrierCode = self::resolveCarrierCode($cleanNumber, $options['carrier_code'] ?? ($options['carrier_name'] ?? null));
-
-        if (empty($carrierCode)) {
-            throw new Exception("Carrier could not be identified for '{$cleanNumber}'. Please ensure it is a recognized container or specify the carrier.");
-        }
 
         $startTime = microtime(true);
 
@@ -341,15 +346,13 @@ class ShipmentBeatDriver extends AbstractCarrierDriver implements CarrierTrackin
                 }
             }
 
-            // If not found in active list, register/create tracking on ShipmentBeat
+            // If not found in active list, register/create tracking on ShipmentBeat using the resolved carrier only
             if (!$existingShipment) {
-                // If user didn't explicitly choose a carrier, build priority candidate carriers
-                $candidateCarriers = [$carrierCode];
-                if (empty($options['carrier_code']) || strtolower($options['carrier_code']) === 'shipmentbeat') {
-                    $topCarriers = ['MSCU', 'MAEU', 'CMDU', 'COSU', 'HLCU', 'ONEY', 'EGLV', 'HDMU', 'YMLU'];
-                    $candidateCarriers = array_values(array_unique(array_merge([$carrierCode], $topCarriers)));
+                if (empty($carrierCode)) {
+                    throw new Exception("Could not auto-detect shipping line for '{$cleanNumber}'. Please select the carrier from the dropdown and click Sync.");
                 }
 
+                $candidateCarriers = [$carrierCode];
                 $createData = null;
                 $lastStatusCode = 200;
 
@@ -516,43 +519,9 @@ class ShipmentBeatDriver extends AbstractCarrierDriver implements CarrierTrackin
             $rawStatus = strtolower((string) ($existingShipment['trackingStatus'] ?? ($existingShipment['status'] ?? '')));
             $lifecycle = strtolower((string) ($existingShipment['lifecycleStatus'] ?? ''));
 
-            if (empty($rawStatus) || $rawStatus === 'pending' || $rawStatus === 'not_started' || $lifecycle === 'pending') {
-                $status = 'booked';
-                $progress = 0; // Stage 1 of 6: Booked at Origin Terminal, awaiting gate-in and departure
-            } else {
-                $status = match ($rawStatus) {
-                    'delivered', 'completed' => 'delivered',
-                    'arrived', 'discharged' => 'discharged',
-                    'loaded' => 'loaded',
-                    'departed', 'in_transit' => 'in_transit',
-                    'gate_in' => 'gate_in',
-                    'delayed', 'exception' => 'delayed',
-                    default => 'booked',
-                };
-
-                $progress = match ($status) {
-                    'delivered' => 100,
-                    'discharged' => 85,
-                    'in_transit' => 50,
-                    'loaded' => 35,
-                    'gate_in' => 15,
-                    'delayed' => 45,
-                    default => 0,
-                };
-            }
-
-            // Real-time maritime dead-reckoning calculation for in-transit ocean voyage:
-            if ($status === 'in_transit' && $atd && $eta) {
-                $depTs = strtotime($atd);
-                $arrTs = strtotime($eta);
-                $nowTs = time();
-                if ($arrTs > $depTs) {
-                    $elapsed = max(0, $nowTs - $depTs);
-                    $duration = $arrTs - $depTs;
-                    $fraction = min(0.95, max(0.05, $elapsed / $duration));
-                    $progress = (int) round($fraction * 100);
-                }
-            }
+            $mapped = self::mapStatusAndProgress($rawStatus, $lifecycle, $atd, $eta);
+            $status = $mapped['status'];
+            $progress = $mapped['progress'];
 
             $events = [];
             // Parse real container location movement events from ShipmentBeat
@@ -578,8 +547,8 @@ class ShipmentBeatDriver extends AbstractCarrierDriver implements CarrierTrackin
                                 description: $terminalStr ? "Terminal: {$terminalStr}" : "Location: {$locName}",
                                 locationName: $locName,
                                 locationLocode: $locCode,
-                                vesselName: $ev['vesselName'] ?: $vesselName,
-                                voyageNo: $ev['voyageNumber'] ?: $voyageNo
+                                vesselName: !empty($ev['vesselName']) ? $ev['vesselName'] : $vesselName,
+                                voyageNo: !empty($ev['voyageNumber']) ? $ev['voyageNumber'] : $voyageNo
                             );
                         }
                     }
@@ -605,36 +574,21 @@ class ShipmentBeatDriver extends AbstractCarrierDriver implements CarrierTrackin
                 }
             }
 
-            // If still no events, generate initial registration milestone
-            if (empty($events)) {
-                $isPending = empty($rawStatus) || $rawStatus === 'not_started' || $lifecycle === 'pending';
-                $carrierDisplay = !empty($existingShipment['carrierName']) ? $existingShipment['carrierName'] : $carrierCode;
-                $createdDate = !empty($existingShipment['createdAt']) ? date('Y-m-d H:i:s', strtotime($existingShipment['createdAt'])) : now()->toDateTimeString();
-
-                $events[] = new TrackingEventDTO(
-                    eventId: 'sb_evt_init_' . md5($cleanNumber . $carrierCode),
-                    eventType: $isPending ? 'TRACKING_REGISTERED' : 'TRACKING_ACTIVE',
-                    eventClassifier: 'EST',
-                    eventCode: 'BOOKED',
-                    eventDateTime: $createdDate,
-                    title: $isPending ? "Tracking Registered ({$carrierDisplay} Network)" : "Shipment Monitoring Active ({$carrierDisplay})",
-                    description: $isPending 
-                        ? "Container {$cleanNumber} registered with {$carrierDisplay}. Carrier telemetry synchronization in progress."
-                        : "Container {$cleanNumber} linked to {$carrierDisplay} via ShipmentBeat live gateway.",
-                    locationName: $originName ?: 'Carrier Terminal',
-                    locationLocode: $originLocode,
-                    vesselName: $vesselName,
-                    voyageNo: $voyageNo
-                );
+            // Sort events chronologically (latest first)
+            if (!empty($events)) {
+                usort($events, fn($a, $b) => strtotime($b->eventDateTime) <=> strtotime($a->eventDateTime));
             }
 
-            // Sort events chronologically (latest first)
-            usort($events, fn($a, $b) => strtotime($b->eventDateTime) <=> strtotime($a->eventDateTime));
-
             $carrierDisplay = !empty($existingShipment['carrierName']) ? $existingShipment['carrierName'] : $carrierCode;
-            $statusDescription = empty($rawStatus) || $rawStatus === 'not_started' || $lifecycle === 'pending'
-                ? "Carrier: {$carrierDisplay} ({$carrierCode}) | Status: Registered on Carrier Network (Awaiting Carrier Scans)"
-                : "Carrier: {$carrierDisplay} ({$carrierCode}) | Status: " . ucfirst(str_replace('_', ' ', $rawStatus));
+            if ($status === 'not_found') {
+                $statusDescription = "Carrier: {$carrierDisplay} ({$carrierCode}) | Status: Not found on carrier network (No active voyage)";
+            } elseif ($status === 'cancelled') {
+                $statusDescription = "Carrier: {$carrierDisplay} ({$carrierCode}) | Status: Voyage cancelled by carrier";
+            } elseif (empty($rawStatus) || $rawStatus === 'not_started' || $lifecycle === 'pending' || $lifecycle === 'not_started') {
+                $statusDescription = "Carrier: {$carrierDisplay} ({$carrierCode}) | Status: Registered on Carrier Network (Awaiting Carrier Scans)";
+            } else {
+                $statusDescription = "Carrier: {$carrierDisplay} ({$carrierCode}) | Status: " . ucfirst(str_replace('_', ' ', $rawStatus));
+            }
 
             return new TrackingResultDTO(
                 carrierCode: $carrierCode ?: 'shipmentbeat',
@@ -672,5 +626,64 @@ class ShipmentBeatDriver extends AbstractCarrierDriver implements CarrierTrackin
 
             throw new Exception("ShipmentBeat: " . $e->getMessage(), 0, $e);
         }
+    }
+
+    /**
+     * Normalize ShipmentBeat trackingStatus/lifecycleStatus into FreightX status and progress %.
+     */
+    public static function mapStatusAndProgress(
+        string $rawStatus,
+        string $lifecycle = '',
+        ?string $atd = null,
+        ?string $eta = null
+    ): array {
+        $rawStatus = strtolower(trim($rawStatus));
+        $lifecycle = strtolower(trim($lifecycle));
+
+        if ($lifecycle === 'failed' || $rawStatus === 'failed' || $rawStatus === 'not_found') {
+            return ['status' => 'not_found', 'progress' => 0];
+        }
+
+        if ($lifecycle === 'cancelled' || $rawStatus === 'cancelled') {
+            return ['status' => 'cancelled', 'progress' => 0];
+        }
+
+        if (empty($rawStatus) || $rawStatus === 'pending' || $rawStatus === 'not_started' || $lifecycle === 'pending' || $lifecycle === 'not_started') {
+            return ['status' => 'booked', 'progress' => 0];
+        }
+
+        $status = match ($rawStatus) {
+            'delivered', 'completed' => 'delivered',
+            'arrived', 'discharged' => 'discharged',
+            'loaded' => 'loaded',
+            'departed', 'in_transit' => 'in_transit',
+            'gate_in' => 'gate_in',
+            'delayed', 'exception' => 'delayed',
+            default => 'booked',
+        };
+
+        $progress = match ($status) {
+            'delivered' => 100,
+            'discharged' => 85,
+            'in_transit' => 50,
+            'loaded' => 35,
+            'gate_in' => 15,
+            'delayed' => 45,
+            default => 0,
+        };
+
+        if ($status === 'in_transit' && $atd && $eta) {
+            $depTs = strtotime($atd);
+            $arrTs = strtotime($eta);
+            $nowTs = time();
+            if ($arrTs > $depTs) {
+                $elapsed = max(0, $nowTs - $depTs);
+                $duration = $arrTs - $depTs;
+                $fraction = min(0.95, max(0.05, $elapsed / $duration));
+                $progress = (int) round($fraction * 100);
+            }
+        }
+
+        return ['status' => $status, 'progress' => $progress];
     }
 }

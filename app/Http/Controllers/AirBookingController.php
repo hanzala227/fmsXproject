@@ -9,12 +9,14 @@ use App\Models\Office;
 use App\Models\ActivityLog;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class AirBookingController extends Controller
 {
     public function index(Request $request)
     {
-        $query = AirBooking::with([
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(AirBooking::query(), $companyId)->with([
             'customer', 'carrier', 'depPort', 'dstPort',
             'salesPerson', 'office', 'op', 'shipper', 'overseaAgent',
         ]);
@@ -27,10 +29,10 @@ class AirBookingController extends Controller
 
         $bookings = $query->latest()->paginate(20);
 
-        $users = \App\Models\User::orderBy('name')->get();
-        $tradePartners = TradePartner::orderBy('name')->get();
-        $offices = Office::where('is_active', true)->orderBy('name')->get();
-        $carriers = TradePartner::whereIn('type', ['CR', 'CARRIER'])->orderBy('name')->get();
+        $users = \App\Models\User::when($companyId, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
+        $tradePartners = $this->scopeTenant(TradePartner::query(), $companyId)->orderBy('name')->get();
+        $offices = Office::forCurrentTenant($companyId)->where('is_active', true)->orderBy('name')->get();
+        $carriers = $this->scopeTenant(TradePartner::query(), $companyId)->whereIn('type', ['CR', 'CARRIER'])->orderBy('name')->get();
 
         if ($carriers->isEmpty()) $carriers = $tradePartners;
 
@@ -159,8 +161,9 @@ class AirBookingController extends Controller
 
     public function store(Request $request)
     {
+        $companyId = $this->getCompanyId();
         $validated = $request->validate([
-            'booking_no'       => 'required|string|unique:air_bookings,booking_no',
+            'booking_no'       => ['required', 'string', Rule::unique('air_bookings', 'booking_no')->where('company_id', $companyId)],
             'booking_date'     => 'required|date',
             'customer_id'      => 'nullable|exists:trade_partners,id',
             'carrier_id'       => 'nullable|exists:trade_partners,id',
@@ -196,9 +199,25 @@ class AirBookingController extends Controller
         if (!isset($validated['volume']) || $validated['volume'] === null) $validated['volume'] = 0;
         if (!isset($validated['chargeable_weight']) || $validated['chargeable_weight'] === null) $validated['chargeable_weight'] = 0;
 
-        AirBooking::create($validated);
+        // Sanctions compliance check
+        $partnerIds = array_filter([
+            $validated['customer_id'] ?? null,
+            $validated['shipper_id'] ?? null,
+            $validated['carrier_id'] ?? null,
+            $validated['oversea_agent_id'] ?? null,
+        ]);
+        if (!empty($partnerIds)) {
+            $partners = \App\Models\TradePartner::whereIn('id', $partnerIds)->get();
+            foreach ($partners as $tp) {
+                if ($tp->is_sanctioned || $tp->sanctions_status === 'FLAGGED') {
+                    abort(422, "Regulatory Compliance Violation: Trade partner '{$tp->name}' is flagged on OFAC SDN / BIS Denied Parties list. Booking confirmation is prohibited by federal law.");
+                }
+            }
+        }
 
-        return redirect()->route('air-bookings.index')
+        $booking = AirBooking::create($validated);
+
+        return redirect()->route('air-bookings.edit', $booking->id)
             ->with('success', 'Air Export Booking created successfully.');
     }
 
@@ -221,9 +240,10 @@ class AirBookingController extends Controller
     public function update(Request $request, $id)
     {
         $booking = AirBooking::findOrFail($id);
-        
+        $companyId = $booking->company_id ?: $this->getCompanyId();
+
         $validated = $request->validate([
-            'booking_no'       => 'required|string|unique:air_bookings,booking_no,' . $booking->id,
+            'booking_no'       => ['required', 'string', Rule::unique('air_bookings', 'booking_no')->where('company_id', $companyId)->ignore($booking->id)],
             'booking_date'     => 'required|date',
             'customer_id'      => 'nullable|exists:trade_partners,id',
             'carrier_id'       => 'nullable|exists:trade_partners,id',
@@ -261,7 +281,7 @@ class AirBookingController extends Controller
 
         $booking->update($validated);
 
-        return redirect()->route('air-bookings.index')
+        return redirect()->route('air-bookings.edit', $booking->id)
             ->with('success', 'Air Export Booking updated successfully.');
     }
 

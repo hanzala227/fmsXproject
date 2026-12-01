@@ -100,6 +100,15 @@
                     <div class="rpt-grid-2">
                         <div>
                             <div class="rpt-row">
+                                <div class="rpt-label">Data Engine</div>
+                                <div class="rpt-input-wrap">
+                                    <div class="rpt-radio-group">
+                                        <label><input type="radio" name="source" value="realized" x-model="filters.source" @change="fetchData()"> <strong style="color:#10b981;"><i class="fa fa-check-circle"></i> Realized (Invoices)</strong></label>
+                                        <label><input type="radio" name="source" value="pipeline" x-model="filters.source" @change="fetchData()"> <span style="color:#64748b;"><i class="fa fa-file-text-o"></i> Pipeline (Quotes)</span></label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="rpt-row">
                                 <div class="rpt-label">Period</div>
                                 <div class="rpt-input-wrap" style="flex-direction:column; align-items:stretch; gap:4px; padding:4px 6px;">
                                     <div class="rpt-radio-group">
@@ -168,10 +177,10 @@
                 </div>
                 <div class="kpi-card">
                     <div>
-                        <div class="kpi-label">Total Shipments</div>
+                        <div class="kpi-label" x-text="filters.source === 'pipeline' ? 'Active Quotations' : 'Total Invoices'"></div>
                         <div class="kpi-value" x-text="formatInt(data.summary.shipment_count)"></div>
                     </div>
-                    <i class="fa fa-ship kpi-icon" style="color: #3b82f6;"></i>
+                    <i class="fa fa-file-text-o kpi-icon" style="color: #3b82f6;"></i>
                 </div>
                 <div class="kpi-card">
                     <div>
@@ -227,7 +236,7 @@
                                     <i class="fa" :class="getSortIcon('employee')"></i>
                                 </th>
                                 <th @click="sort('quotes')" class="text-center">
-                                    Quotes
+                                    <span x-text="filters.source === 'pipeline' ? 'Quotes' : 'Invoices'"></span>
                                     <i class="fa" :class="getSortIcon('quotes')"></i>
                                 </th>
                                 <th @click="sort('revenue')" class="text-right">
@@ -321,6 +330,7 @@ function employeePerformanceReport() {
             _reqId: 0,
             _timer: null,
             filters: {
+                source: 'realized',
                 date_from: '2025-01-01',
                 date_to: '{{ now()->endOfMonth()->format("Y-m-d") }}',
                 period_type: 'post_date',
@@ -340,7 +350,7 @@ function employeePerformanceReport() {
             init() {
                 // Har filter change par data reload (x-model update hone ke BAAD chalta hai,
                 // isliye pichli selection wali galti nahi hogi)
-                ['period_type', 'date_from', 'date_to', 'shipping_types', 'office_id', 'sales_person_id', 'search']
+                ['source', 'period_type', 'date_from', 'date_to', 'shipping_types', 'office_id', 'sales_person_id', 'search']
                     .forEach(key => {
                         this.$watch('filters.' + key, () => this.fetchDataDebounced(key === 'search' ? 300 : 120));
                     });
@@ -363,6 +373,7 @@ function employeePerformanceReport() {
                 this.loading = true;
                 try {
                     const params = new URLSearchParams();
+                    params.append('source', this.filters.source || 'realized');
                     params.append('date_from', this.filters.date_from);
                     params.append('date_to', this.filters.date_to);
                     params.append('period_type', this.filters.period_type);
@@ -692,7 +703,8 @@ renderProfitChart() {
             printReport() { window.print(); },
 
             exportExcel() {
-                let csv = 'Rank,Employee,Quotes,Revenue,Cost,Net Profit,Margin,Volume (CBM),Avg Deal Size,Win Rate\n';
+                const dealCol = this.filters.source === 'pipeline' ? 'Quotes' : 'Invoices';
+                let csv = `Rank,Employee,${dealCol},Revenue,Cost,Net Profit,Margin,Volume (CBM),Avg Deal Size,Win Rate\n`;
                 this.data.rows.forEach((r, i) => {
                     csv += `${i + 1},"${r.employee_name}",${r.total_quotes},${r.revenue},${r.cost},${r.profit},${r.margin}%,${r.volume_cbm},${r.avg_deal_size},${r.win_rate}%\n`;
                 });

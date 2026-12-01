@@ -178,6 +178,15 @@
                     <div class="rpt-grid-2">
                         <div>
                             <div class="rpt-row">
+                                <div class="rpt-label">Data Engine</div>
+                                <div class="rpt-input-wrap">
+                                    <div class="rpt-radio-group">
+                                        <label><input type="radio" name="source" value="realized" x-model="filters.source" @change="fetchData()"> <strong style="color:#10b981;"><i class="fa fa-check-circle"></i> Realized (Invoices)</strong></label>
+                                        <label><input type="radio" name="source" value="pipeline" x-model="filters.source" @change="fetchData()"> <span style="color:#64748b;"><i class="fa fa-file-text-o"></i> Pipeline (Quotes)</span></label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="rpt-row">
                                 <div class="rpt-label">Period</div>
                                 <div class="rpt-input-wrap" style="flex-direction:column; align-items:stretch; gap:4px; padding:4px 6px;">
                                     <div class="rpt-radio-group">
@@ -287,10 +296,10 @@
                 </div>
                 <div class="kpi-card">
                     <div>
-                        <div class="kpi-label">Shipments</div>
+                        <div class="kpi-label" x-text="filters.source === 'pipeline' ? 'Active Quotations' : 'Total Invoices'"></div>
                         <div class="kpi-value" x-text="formatInt(data.summary.shipment_count)"></div>
                     </div>
-                    <i class="fa fa-ship kpi-icon" style="color: #f59e0b;"></i>
+                    <i class="fa fa-file-text-o kpi-icon" style="color: #f59e0b;"></i>
                 </div>
             </div>
 
@@ -335,7 +344,7 @@
                                     <i class="fa" :class="getSortIcon('volume')"></i>
                                 </th>
                                 <th @click="sort('count')" class="text-center">
-                                    # Quotes
+                                    <span x-text="filters.source === 'pipeline' ? '# Quotes' : '# Invoices'"></span>
                                     <i class="fa" :class="getSortIcon('count')"></i>
                                 </th>
                             </tr>
@@ -395,6 +404,7 @@
         return {
             loading: false,
             filters: {
+                source: 'realized',
                 date_from: '2025-01-01',
                 date_to: '{{ now()->endOfMonth()->format("Y-m-d") }}',
                 period_type: 'post_date',
@@ -423,6 +433,7 @@
                 this.loading = true;
                 try {
                     const params = new URLSearchParams();
+                    params.append('source', this.filters.source || 'realized');
                     params.append('date_from', this.filters.date_from);
                     params.append('date_to', this.filters.date_to);
                     params.append('period_type', this.filters.period_type);
@@ -521,7 +532,8 @@
             printReport() { window.print(); },
 
             exportExcel() {
-                let csv = 'Shipping Type,Partner / Customer,Revenue (A/R),Cost (A/P),Net Profit,Volume (CBM),Count\n';
+                const countCol = this.filters.source === 'pipeline' ? '# Quotes' : '# Invoices';
+                let csv = `Shipping Type,Partner / Customer,Revenue (A/R),Cost (A/P),Net Profit,Volume (CBM),${countCol}\n`;
                 this.data.rows.forEach(r => {
                     csv += `"${r.shipping_type}","${r.partner}",${r.revenue},${r.cost},${r.profit},${r.volume_cbm},${r.count}\n`;
                 });

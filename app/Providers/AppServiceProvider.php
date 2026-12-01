@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -24,6 +25,14 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        $setPresenceVerifier = function ($validator, $app) {
+            $validator->setPresenceVerifier(new \App\Services\TenantAwarePresenceVerifier($app['db']));
+        };
+        $this->app->resolving('validator', $setPresenceVerifier);
+        if ($this->app->resolved('validator')) {
+            $setPresenceVerifier($this->app['validator'], $this->app);
+        }
+
         Relation::morphMap([
             \App\Models\OceanImport::class => \App\Models\OceanImport::class,
             'AppModelsOceanImport' => \App\Models\OceanImport::class,
@@ -52,26 +61,30 @@ class AppServiceProvider extends ServiceProvider
         ]);
 
         Event::listen(Login::class, function (Login $event) {
-            if ($event->user) {
-                ActivityLog::create([
-                    'user_id' => $event->user->id,
-                    'action' => 'login',
-                    'description' => 'User logged in',
-                    'ip_address' => request()->ip(),
-                    'user_agent' => request()->userAgent(),
-                ]);
+            if ($event->user && Schema::hasTable('activity_logs')) {
+                try {
+                    ActivityLog::create([
+                        'user_id' => $event->user->id,
+                        'action' => 'login',
+                        'description' => 'User logged in',
+                        'ip_address' => request()->ip(),
+                        'user_agent' => request()->userAgent(),
+                    ]);
+                } catch (\Throwable $e) {}
             }
         });
 
         Event::listen(Logout::class, function (Logout $event) {
-            if ($event->user) {
-                ActivityLog::create([
-                    'user_id' => $event->user->id,
-                    'action' => 'logout',
-                    'description' => 'User logged out',
-                    'ip_address' => request()->ip(),
-                    'user_agent' => request()->userAgent(),
-                ]);
+            if ($event->user && Schema::hasTable('activity_logs')) {
+                try {
+                    ActivityLog::create([
+                        'user_id' => $event->user->id,
+                        'action' => 'logout',
+                        'description' => 'User logged out',
+                        'ip_address' => request()->ip(),
+                        'user_agent' => request()->userAgent(),
+                    ]);
+                } catch (\Throwable $e) {}
             }
         });
     }

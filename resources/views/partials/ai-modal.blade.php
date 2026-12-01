@@ -338,6 +338,18 @@
                         </div>
                     </div>
 
+                    <!-- Extraction Warnings Banner (e.g. Scanned Document Page Truncation Notice) -->
+                    <div x-show="($data.aiWarnings || []).length > 0" 
+                         style="background: #fffbe6; border-left: 4px solid #faad14; color: #d46b08; padding: 10px 14px; margin-bottom: 12px; border-radius: 4px; display: flex; align-items: flex-start; gap: 8px;">
+                        <i class="fa fa-exclamation-circle" style="color: #faad14; margin-top: 2px;"></i>
+                        <div>
+                            <strong style="font-size: 12px; color: #ad6800;">Document Notice:</strong>
+                            <template x-for="(w, wIdx) in ($data.aiWarnings || [])" :key="wIdx">
+                                <div style="font-size: 11px; margin-top: 2px; color: #d46b08;" x-text="w"></div>
+                            </template>
+                        </div>
+                    </div>
+
                     <!-- Unmatched Documents Banner -->
                     <div x-show="($data.unmatchedDocs || []).length > 0" 
                          class="frexo-unmatched-banner" style="display: none;">

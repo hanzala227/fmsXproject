@@ -16,9 +16,37 @@ class AiExtractionService
      */
     protected array $lastUsage = [];
 
+    /**
+     * Track warnings such as page truncation.
+     */
+    protected array $lastWarnings = [];
+
     public function getLastUsage(): array
     {
         return $this->lastUsage;
+    }
+
+    public function getLastWarnings(): array
+    {
+        return $this->lastWarnings;
+    }
+
+    /**
+     * Resolve pdftoppm binary dynamically across Linux environments.
+     */
+    public static function getPdftoppmPath(): ?string
+    {
+        $candidates = ['/usr/bin/pdftoppm', '/usr/local/bin/pdftoppm', '/bin/pdftoppm'];
+        foreach ($candidates as $bin) {
+            if (is_executable($bin)) {
+                return $bin;
+            }
+        }
+        $which = trim((string) @shell_exec('which pdftoppm 2>/dev/null'));
+        if (!empty($which) && is_executable($which)) {
+            return $which;
+        }
+        return null;
     }
 
     /**
@@ -65,11 +93,11 @@ class AiExtractionService
 
                 if (!empty(trim($text))) {
                     $documentTexts[] = "=== DOCUMENT #" . ($idx + 1) . " (Filename: {$filename}) ===\n" . $text;
-                } else if ($extension === 'pdf' && is_executable('/usr/bin/pdftoppm')) {
+                } else if ($extension === 'pdf' && ($pdftoppmBin = self::getPdftoppmPath())) {
                     // If PDF had no digital text (scanned PDF), render first 2 pages with pdftoppm
                     try {
                         $tempPrefix = sys_get_temp_dir() . '/pdf_scan_' . uniqid();
-                        $cmd = '/usr/bin/pdftoppm -png -r 150 -f 1 -l 2 ' . escapeshellarg($file->getPathname()) . ' ' . escapeshellarg($tempPrefix);
+                        $cmd = escapeshellcmd($pdftoppmBin) . ' -png -r 150 -f 1 -l 2 ' . escapeshellarg($file->getPathname()) . ' ' . escapeshellarg($tempPrefix);
                         @exec($cmd);
                         foreach (glob($tempPrefix . '-*.png') as $pageIdx => $renderedImg) {
                             $documentImages[] = [
@@ -79,6 +107,7 @@ class AiExtractionService
                             ];
                             @unlink($renderedImg);
                         }
+                        $this->lastWarnings[] = "Notice for {$filename}: Scanned PDF detected. Only pages 1–2 were processed. Please verify pages 3+ manually.";
                     } catch (\Throwable $e) {
                         Log::warning("pdftoppm conversion failed for {$filename}: " . $e->getMessage());
                     }
@@ -222,12 +251,12 @@ CRITICAL INSTRUCTIONS:
             ]
         ];
 
-        $configuredModel = $settings->model_name ?: ($apiType === 'gemini' ? 'gemini-3.5-flash-lite' : 'gpt-4o');
+        $configuredModel = $settings->model_name ?: ($apiType === 'gemini' ? 'gemini-flash-lite-latest' : 'gpt-4o');
         
         // Define fallback models order based on provider to prevent single-point-of-failure 503s
         $modelCandidates = array_unique(array_filter([
             $configuredModel,
-            $apiType === 'gemini' ? 'gemini-3.5-flash' : 'gpt-4o-mini',
+            $apiType === 'gemini' ? 'gemini-flash-lite-latest' : 'gpt-4o-mini',
             $apiType === 'gemini' ? 'gemini-3.5-flash-lite' : 'gpt-4o',
         ]));
 
@@ -246,7 +275,9 @@ CRITICAL INSTRUCTIONS:
                     $response = Http::withHeaders([
                         'Authorization' => 'Bearer ' . $settings->api_key,
                         'Content-Type' => 'application/json',
-                    ])->timeout(60)->post($baseUrl, $payload);
+                    ])->withOptions([
+                        'force_ip_resolve' => 'v4',
+                    ])->timeout(20)->post($baseUrl, $payload);
 
                     if ($response->successful()) {
                         $result = $response->json();

@@ -119,4 +119,12 @@ class StagedExtractionPipeline
 
         return $dto;
     }
+
+    /**
+     * Get aggregate provider token usage metrics for all processed documents.
+     */
+    public function getLastUsage(): array
+    {
+        return $this->stage2->getTotalUsage();
+    }
 }

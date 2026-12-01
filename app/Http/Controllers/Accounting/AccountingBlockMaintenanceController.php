@@ -161,8 +161,8 @@ class AccountingBlockMaintenanceController extends Controller
 
     private function searchArApDc(Request $request)
     {
-        $companyId = auth()->user()->company_id ?? null;
-        $query = Invoice::when($companyId, fn($q) => $q->where('company_id', $companyId))
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(Invoice::query(), $companyId)
             ->with(['billTo', 'office'])
             ->select('id', 'invoice_no', 'type', 'document_type', 'invoice_date as post_date', 'office_id', 'bill_to_id', 'is_blocked');
 
@@ -217,8 +217,8 @@ class AccountingBlockMaintenanceController extends Controller
 
     private function searchDepositPayment(Request $request)
     {
-        $companyId = auth()->user()->company_id ?? null;
-        $query = AccountingPayment::when($companyId, fn($q) => $q->where('company_id', $companyId))
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(AccountingPayment::query(), $companyId)
             ->with(['tradePartner', 'office'])
             ->select('id', 'payment_no', 'type', 'payment_date as post_date', 'office_id', 'trade_partner_id', 'check_no', 'is_blocked');
 
@@ -272,10 +272,14 @@ class AccountingBlockMaintenanceController extends Controller
 
     private function searchGeneralJournal(Request $request)
     {
-        $companyId = auth()->user()->company_id ?? null;
-        $query = AccountingJournal::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
-            ->with(['office', 'creator'])
+        $companyId = $this->getCompanyId(false);
+        $query = AccountingJournal::with(['office', 'creator'])
             ->select('id', 'entry_no', 'entry_date as post_date', 'office_id', 'description', 'status', 'created_by', 'is_blocked');
+        if ($companyId) {
+            $query->whereHas('creator', fn($c) => $c->where('company_id', $companyId));
+        } elseif (!auth()->user()?->isSuperAdmin()) {
+            $query->whereRaw('1 = 0');
+        }
 
         if ($request->office_id) {
             $query->where('office_id', $request->office_id);

@@ -175,7 +175,18 @@
                     ])->values()->toArray()) !!},
                     @endforeach
                 },
-                activeTab: 'basic',
+                activeTab: (function() {
+                    const validTabs = ['basic', 'charges', 'doc', 'workorder', 'status'];
+                    const urlTab = new URLSearchParams(window.location.search).get('tab');
+                    if (urlTab && validTabs.includes(urlTab)) return urlTab;
+                    const sessionTab = '{{ session("active_tab", old("active_tab", "")) }}';
+                    if (sessionTab && validTabs.includes(sessionTab)) return sessionTab;
+                    const hash = window.location.hash.replace('#', '');
+                    if (hash && validTabs.includes(hash)) return hash;
+                    const stored = sessionStorage.getItem('air_export_active_tab_{{ $airExport->id ?? "new" }}');
+                    if (stored && validTabs.includes(stored)) return stored;
+                    return 'basic';
+                })(),
                 saved: {{ isset($airExport) && $airExport->id ? 'true' : 'false' }},
                 showMblSection: true,
                 showMblMemo: false,
@@ -192,7 +203,7 @@
                 
                 form: {
                     id: '{{ isset($airExport) ? $airExport->id : "" }}',
-                    file_no: @json(old('file_no', isset($airExport) ? $airExport->file_no : \App\Services\DocumentSequenceService::generateBookingNo("MAE", \App\Models\AirExport::class))),
+                    file_no: @json(old('file_no') ?: (!empty($airExport?->file_no) ? $airExport->file_no : \App\Services\DocumentSequenceService::generateBookingNo("MAE", \App\Models\AirExport::class))),
                     mawb_no: @json(old('mawb_no', isset($airExport) ? ($airExport->mawb_no ?? "") : "")),
                     office: '{{ old('office_id', isset($airExport) && !empty($airExport->office_id) ? $airExport->office_id : (auth()->check() ? (auth()->user()->assigned_office_id ?? '') : '')) }}',
                     carrier: @json((string) old('carrier_id', isset($airExport) ? ($airExport->carrier_id ?? "") : "")),
@@ -507,6 +518,20 @@
                     this.invoiceModalData.loc_amt = localAmt;
                     this.invoiceModalData.currency = firstCurrency;
                     this.invoiceModalData.party_info = partyDisplay;
+
+                    let firstCharge = selectedCharges[0] || {};
+                    let pr = (firstCharge.pr === 'Pay' || firstCharge.type === 'AP') ? 'AP' : 'AR';
+                    let curr = (firstCharge.currency || firstCurrency || 'USD').toUpperCase();
+                    let autoType = 'INV';
+                    if (pr === 'AP') {
+                        autoType = 'CN';
+                    } else if (curr === 'USD') {
+                        autoType = 'DN';
+                    } else {
+                        autoType = 'INV';
+                    }
+                    this.invoiceModalData.type = autoType;
+                    this.invoiceModalData.is_locked = false;
                     this.invoiceModalData.fin_date = new Date().toISOString().split('T')[0];
                     this.invoiceModalData.due_date = new Date(Date.now() + 30*24*60*60*1000).toISOString().split('T')[0];
                     this.invoiceModalData.progress = 0;
@@ -612,7 +637,7 @@
                         if (data.success) {
                             window.location.reload();
                         } else {
-                            showToast('error', 'Failed to prorate charges: ' + data.message);
+                            showToast('error', data.message || 'Failed to prorate charges.');
                         }
                     });
                 },
@@ -895,6 +920,7 @@
                     this.aiPreviewMode = true;
                     this.extractedData = []; // Clear old data
                     this.aiError = '';
+                    this.aiWarnings = [];
 
                     fetch('/api/ai/extract/air-export', {
                         method: 'POST',
@@ -923,6 +949,7 @@
                             this.frexoAiCredits = data.credit_info.balance_after;
                             this.lastCreditsDeducted = data.credit_info.credits_deducted;
                         }
+                        this.aiWarnings = data.warnings || [];
                         
                         this.extractedData = [];
                         
@@ -1524,8 +1551,16 @@
                         this.activeTab = tabParam;
                     }
                     
-                    // Watch for tab changes - fetch work orders EVERY TIME workorder tab opens
+                    // Watch for tab changes - persist and fetch work orders EVERY TIME workorder tab opens
                     this.$watch('activeTab', (newTab) => {
+                        if (newTab) {
+                            sessionStorage.setItem('air_export_active_tab_{{ $airExport->id ?? "new" }}', newTab);
+                            if (window.history && window.history.replaceState) {
+                                const url = new URL(window.location.href);
+                                url.searchParams.set('tab', newTab);
+                                window.history.replaceState({}, '', url.toString());
+                            }
+                        }
                         if (newTab === 'workorder' && shipmentId) {
                             this.fetchWorkOrders();
                         }
@@ -2286,6 +2321,7 @@
         <form id="airExportForm" action="{{ isset($airExport) && $airExport->id ? route('air-export.update', $airExport->id) : route('air-export.store') }}" method="POST" novalidate>
             @csrf
             @if(isset($airExport) && $airExport->id) @method('PUT') @endif
+            <input type="hidden" name="active_tab" :value="activeTab">
             @include('partials.shipment-success-popup')
         <!-- Breadcrumbs -->
         <div style="font-size: 11px; color: #8e9eae; margin-bottom: 15px;">
@@ -2301,6 +2337,11 @@
                 <button type="button" @click="showAiModal = true; refreshAiCredits()" class="frexo-trigger-btn" title="Auto-fill shipment details using Frexo AI">
                     <i class="fa fa-bolt"></i> Frexo AI
                 </button>
+                <a x-show="saved" :href="'/edi/air-export/' + (form?.id) + '/fwb/download'"
+                   style="background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; padding: 5px 12px; border-radius: 4px; font-size: 11px; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 5px; transition: all 0.15s ease;"
+                   title="Download IATA e-MAWB (FWB/16) Cargo-IMP file">
+                    <i class="fa fa-plane" style="color: #0284c7;"></i> <span>IATA e-AWB</span>
+                </a>
                 <button type="submit"
                         style="background: rgba(16, 185, 129, 0.12); color: #065f46; border: 1px solid rgba(16, 185, 129, 0.35); padding: 5px 14px; border-radius: 4px; font-size: 11px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 0.15s ease;">
                     <i class="fa fa-save"></i> <span>SAVE SHIPMENT</span>
@@ -2367,6 +2408,10 @@
                             <li><button type="button" @click="saved ? openProfitSummary() : null; showToolsMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; cursor:pointer;"><i class="fa fa-bar-chart" style="width:14px; text-align:center; margin-right:4px;"></i> Profit Summary</button></li>
                             <li><button type="button" @click="saved ? openProfitDetail() : null; showToolsMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; cursor:pointer;"><i class="fa fa-pie-chart" style="width:14px; text-align:center; margin-right:4px;"></i> Profit Detail</button></li>
                             <li><button type="button" @click="saved ? openTrackTrace() : null; showToolsMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; cursor:pointer;"><i class="fa fa-map-marker" style="width:14px; text-align:center; margin-right:4px;"></i> Track-Trace</button></li>
+                            <li style="border-top: 1px solid #e5e7eb; margin: 4px 0;"></li>
+                            <li style="padding: 2px 12px; font-size: 10px; font-weight: bold; color: #6b7280; text-transform: uppercase;">EDI Transmissions</li>
+                            <li><a :href="saved ? ('/edi/air-export/' + (form?.id) + '/fwb/download') : '#'" class="dropdown-item" style="display:block; text-decoration:none; width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; cursor:pointer; color:#374151;"><i class="fa fa-plane" style="width:14px; text-align:center; margin-right:4px; color:#2563eb;"></i> IATA e-AWB (FWB/16)</a></li>
+                            <li><a :href="saved ? ('/edi/air-export/' + (form?.id) + '/fhl/download') : '#'" class="dropdown-item" style="display:block; text-decoration:none; width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; cursor:pointer; color:#374151;"><i class="fa fa-list" style="width:14px; text-align:center; margin-right:4px; color:#059669;"></i> IATA Consolidation (FHL/4)</a></li>
                         </ul>
                     </div>
                 </div>
@@ -3008,7 +3053,7 @@
                                         <th style="padding: 4px 3px; width: 22px; text-align: center;">
                                 <input type="checkbox" @change="toggleAllCharges()" style="width: 13px; height: 13px; cursor: pointer; accent-color: #3b82f6;" title="Select All">
                             </th>
-                                        <th style="padding: 4px 3px;">Party</th>
+                                        <th style="padding: 4px 3px;">Party Type</th>
                                         <th style="padding: 4px 3px;">Party Name</th>
                                         <th style="padding: 4px 3px;">SAL</th>
                                         <th style="padding: 4px 3px;">P/R</th>
@@ -3023,7 +3068,6 @@
                                         <th style="padding: 4px 3px;">VAT</th>
                                         <th style="padding: 4px 3px;">L.Amnt</th>
                                         <th style="padding: 4px 3px;">Inv/Dr/Cr/No</th>
-                                        <th style="padding: 4px 3px;">Fin. Dt</th>
                                         <th style="padding: 4px 3px;">Remark</th>
                                         <th style="padding: 4px 3px; width: 22px; text-align: center;">
                                 <button type="button" @click="addNewCharge" class="btn-tool-icon-blue" style="border:none; padding: 2px 4px; border-radius: 2px; cursor: pointer; display: inline-block;" title="Add Row">
@@ -3132,7 +3176,7 @@
                                                 <span x-text="((parseFloat(charge.rate) || 0) * (parseFloat(charge.qty) || 0)).toFixed(2)" style="display: inline-block; min-width: 42px; text-align: right; font-size: 10px;">0.00</span>
                                             </td>
                                             <td style="padding: 3px 2px;">
-                                                <input type="number" class="form-control-gf" style="width: 38px; text-align: right; font-size: 10px; padding: 2px 2px; height: 24px;" x-model="charge.roe" :name="'charges[' + idx + '][roe]'" @input="updateLocalAmount(idx)">
+                                                <input type="number" step="any" class="form-control-gf" style="width: 62px; min-width: 62px; text-align: right; font-size: 10px; padding: 2px 3px; height: 24px;" x-model="charge.roe" :name="'charges[' + idx + '][roe]'" @input="updateLocalAmount(idx)">
                                             </td>
                                             <td style="padding: 3px 2px;">
                                                 <input type="number" class="form-control-gf" style="width: 32px; text-align: right; font-size: 10px; padding: 2px 2px; height: 24px;" x-model="charge.vat" :name="'charges[' + idx + '][vat]'" @input="updateLocalAmount(idx)">
@@ -3141,11 +3185,19 @@
                                                 <span x-text="calculateLocalAmount(charge).toFixed(2)" style="display: inline-block; min-width: 42px; text-align: right; font-size: 10px;">0.00</span>
                                             </td>
                                             <td style="padding: 3px 2px;">
-                                                <span x-text="charge.inv_no || '-'" style="display: inline-block; min-width: 58px; color: #3b82f6; font-weight: bold; font-size: 10px;"></span>
+                                                <template x-if="charge.inv_no && charge.inv_no.trim() !== '' && charge.inv_no !== '-'">
+                                                    <a :href="charge.invoice_id ? ('/accounting/invoice/' + charge.invoice_id + '/print') : ('/accounting/invoice?search=' + encodeURIComponent(charge.inv_no))"
+                                                       target="_blank"
+                                                       style="display: inline-block; min-width: 58px; color: #2563eb; font-weight: bold; font-size: 10px; text-decoration: underline; cursor: pointer;"
+                                                       :title="'Open ' + charge.inv_no + ' in new tab'"
+                                                       x-text="charge.inv_no">
+                                                    </a>
+                                                </template>
+                                                <template x-if="!charge.inv_no || charge.inv_no.trim() === '' || charge.inv_no === '-'">
+                                                    <span style="display: inline-block; min-width: 58px; color: #94a3b8; font-size: 10px;">-</span>
+                                                </template>
                                                 <input type="hidden" :name="'charges[' + idx + '][inv_no]'" :value="charge.inv_no">
-                                            </td>
-                                            <td style="padding: 3px 2px;">
-                                                <input type="date" class="form-control-gf" style="width: 76px; font-size: 10px; padding: 2px 1px; height: 24px;" x-model="charge.financial_date" :name="'charges[' + idx + '][financial_date]'">
+                                                <input type="hidden" :name="'charges[' + idx + '][financial_date]'" :value="charge.financial_date || ''">
                                             </td>
                                     <input type="hidden" :name="'charges[' + idx + '][mbl_no]'" :value="charge.mbl_no">
                                             <td style="padding: 3px 2px;">
@@ -4104,29 +4156,31 @@
 
     // FIELD DIAGNOSTIC - Console Output
     @if(session('diagnostic'))
-        const diagnostic = @json(session('diagnostic'));
-        console.log('%c╔══════════════════════════════════════════════════════════════╗', 'color: #0066cc; font-weight: bold;');
-        console.log('%c║     AIR EXPORT FIELD DIAGNOSTIC REPORT                      ║', 'color: #0066cc; font-weight: bold;');
-        console.log('%c╚══════════════════════════════════════════════════════════════╝', 'color: #0066cc; font-weight: bold;');
-        console.log('');
-        console.log(`%c📊 Total Fields Tracked: ${diagnostic.total_fields}`, 'font-size: 13px; font-weight: bold;');
-        console.log(`%c✅ Filled: ${diagnostic.filled_count} (${diagnostic.percentage_filled}%)`, 'color: #22c55e; font-size: 13px; font-weight: bold;');
-        console.log(`%c❌ Empty: ${diagnostic.empty_count}`, 'color: #ef4444; font-size: 13px; font-weight: bold;');
-        console.log('');
-        console.log('%c╔═══ FILLED FIELDS ═══════════════════════════════════════════╗', 'color: #22c55e; font-weight: bold;');
-        diagnostic.filled_fields.forEach((field, idx) => {
-            console.log(`%c  ${idx + 1}. ✓ ${field}`, 'color: #22c55e;');
-        });
-        console.log('%c╚═════════════════════════════════════════════════════════════╝', 'color: #22c55e;');
-        console.log('');
-        console.log('%c╔═══ EMPTY FIELDS ═══════════════════════════════════════════╗', 'color: #ef4444; font-weight: bold;');
-        diagnostic.empty_fields.forEach((field, idx) => {
-            console.log(`%c  ${idx + 1}. ✗ ${field}`, 'color: #ef4444;');
-        });
-        console.log('%c╚═════════════════════════════════════════════════════════════╝', 'color: #ef4444;');
-        console.log('');
-        console.log('%c💡 Tip: Check storage/logs/laravel.log for detailed field values', 'color: #64748b; font-style: italic;');
-        console.log('');
+        (function() {
+            const diagnostic = @json(session('diagnostic'));
+            console.log('%c╔══════════════════════════════════════════════════════════════╗', 'color: #0066cc; font-weight: bold;');
+            console.log('%c║     AIR EXPORT FIELD DIAGNOSTIC REPORT                      ║', 'color: #0066cc; font-weight: bold;');
+            console.log('%c╚══════════════════════════════════════════════════════════════╝', 'color: #0066cc; font-weight: bold;');
+            console.log('');
+            console.log(`%c📊 Total Fields Tracked: ${diagnostic.total_fields}`, 'font-size: 13px; font-weight: bold;');
+            console.log(`%c✅ Filled: ${diagnostic.filled_count} (${diagnostic.percentage_filled}%)`, 'color: #22c55e; font-size: 13px; font-weight: bold;');
+            console.log(`%c❌ Empty: ${diagnostic.empty_count}`, 'color: #ef4444; font-size: 13px; font-weight: bold;');
+            console.log('');
+            console.log('%c╔═══ FILLED FIELDS ═══════════════════════════════════════════╗', 'color: #22c55e; font-weight: bold;');
+            diagnostic.filled_fields.forEach((field, idx) => {
+                console.log(`%c  ${idx + 1}. ✓ ${field}`, 'color: #22c55e;');
+            });
+            console.log('%c╚═════════════════════════════════════════════════════════════╝', 'color: #22c55e;');
+            console.log('');
+            console.log('%c╔═══ EMPTY FIELDS ═══════════════════════════════════════════╗', 'color: #ef4444; font-weight: bold;');
+            diagnostic.empty_fields.forEach((field, idx) => {
+                console.log(`%c  ${idx + 1}. ✗ ${field}`, 'color: #ef4444;');
+            });
+            console.log('%c╚═════════════════════════════════════════════════════════════╝', 'color: #ef4444;');
+            console.log('');
+            console.log('%c💡 Tip: Check storage/logs/laravel.log for detailed field values', 'color: #64748b; font-style: italic;');
+            console.log('');
+        })();
     @endif
 </script>
 </x-layout>

@@ -9,6 +9,7 @@ use App\Models\AirBooking;
 use App\Models\Port;
 use App\Models\Vessel;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -38,8 +39,10 @@ class WorkOrderController extends Controller
                 return [
                     'id' => $wo->id,
                     'work_order_no' => $wo->work_order_no,
+                    'no' => $wo->work_order_no,
                     'subject' => $wo->subject ?? 'PICKUP & DELIVERY ORDER',
                     'vendor_name' => $wo->vendor->name ?? 'N/A',
+                    'trucker' => $wo->vendor->name ?? 'N/A',
                     'issue_date' => $wo->issue_date ? $wo->issue_date->format('m/d/Y') : null,
                     'freight_pickup_location_name' => $wo->freightPickupLocation->name ?? null,
                     'freight_pickup_date' => $wo->freight_pickup_date,
@@ -153,8 +156,9 @@ class WorkOrderController extends Controller
 
     public function store(Request $request)
     {
+        $companyId = $this->getCompanyId();
         $validated = $request->validate([
-            'work_order_no'              => 'required|string|unique:work_orders,work_order_no',
+            'work_order_no'              => ['required', 'string', Rule::unique('work_orders', 'work_order_no')->where('company_id', $companyId)],
             'workable_type'              => 'required|string',
             'workable_id'                => 'required|integer',
             'vendor_id'                  => 'nullable|exists:trade_partners,id',
@@ -249,13 +253,13 @@ class WorkOrderController extends Controller
                 ->with('success', 'Work Order created successfully.');
         } catch (\Exception $e) {
             DB::rollBack();
-            Log::error('Work Order Store Error: ' . $e->getMessage());
+            $safeMsg = \App\Services\SafeError::message($e, 'Failed to save Work Order.');
 
             if ($request->wantsJson() || $request->ajax()) {
-                return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+                return response()->json(['success' => false, 'message' => $safeMsg], 422);
             }
 
-            return back()->withInput()->with('error', 'Failed to save Work Order: ' . $e->getMessage());
+            return back()->withInput()->with('error', $safeMsg);
         }
     }
 
@@ -290,9 +294,10 @@ class WorkOrderController extends Controller
     public function update(Request $request, $id)
     {
         $workOrder = WorkOrder::findOrFail($id);
+        $companyId = $workOrder->company_id ?: $this->getCompanyId();
 
         $validated = $request->validate([
-            'work_order_no'              => 'required|string|unique:work_orders,work_order_no,' . $workOrder->id,
+            'work_order_no'              => ['required', 'string', Rule::unique('work_orders', 'work_order_no')->where('company_id', $companyId)->ignore($workOrder->id)],
             'workable_type'              => 'required|string',
             'workable_id'                => 'required|integer',
             'vendor_id'                  => 'nullable|exists:trade_partners,id',
@@ -385,13 +390,13 @@ class WorkOrderController extends Controller
                 ->with('success', 'Work Order updated successfully.');
         } catch (\Exception $e) {
             DB::rollBack();
-            Log::error('Work Order Update Error: ' . $e->getMessage());
+            $safeMsg = \App\Services\SafeError::message($e, 'Failed to update Work Order.');
 
             if ($request->wantsJson() || $request->ajax()) {
-                return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+                return response()->json(['success' => false, 'message' => $safeMsg], 422);
             }
 
-            return back()->withInput()->with('error', 'Failed to update Work Order: ' . $e->getMessage());
+            return back()->withInput()->with('error', $safeMsg);
         }
     }
 

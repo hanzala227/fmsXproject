@@ -96,4 +96,41 @@ class ProfileTest extends TestCase
 
         $this->assertNotNull($user->fresh());
     }
+
+    public function test_non_admin_cannot_update_company_email_settings(): void
+    {
+        $company = \App\Models\Company::create(['name' => 'Demo Co', 'status' => 'active']);
+        $user = User::factory()->create([
+            'role' => 'Operator',
+            'company_id' => $company->id,
+        ]);
+
+        $response = $this
+            ->actingAs($user)
+            ->patch('/profile/email-settings', [
+                'smtp_username' => 'hacker@attacker.com',
+                'smtp_password' => 'secret123',
+            ]);
+
+        $response->assertStatus(403);
+    }
+
+    public function test_admin_can_update_company_email_settings(): void
+    {
+        $company = \App\Models\Company::create(['name' => 'Admin Co', 'status' => 'active']);
+        $user = User::factory()->create([
+            'role' => 'Admin',
+            'company_id' => $company->id,
+        ]);
+
+        $response = $this
+            ->actingAs($user)
+            ->patch('/profile/email-settings', [
+                'smtp_username' => 'billing@adminco.com',
+                'smtp_password' => 'app_password_123',
+            ]);
+
+        $response->assertRedirect('/profile');
+        $this->assertEquals('billing@adminco.com', $company->fresh()->smtp_username);
+    }
 }

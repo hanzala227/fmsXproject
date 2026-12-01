@@ -15,7 +15,7 @@ class DataMigrationController extends Controller
     {
         // Get migrations only for the current logged-in user's company (tenant scope)
         // Since we don't know the exact tenant structure, we assume user()->company_id
-        $companyId = Auth::user()->company_id ?? 1; // Fallback to 1 for testing if needed
+        $companyId = $this->getCompanyId();
         
         $projects = MigrationProject::where('company_id', $companyId)->latest()->get();
         return view('data-migration.index', compact('projects'));
@@ -46,7 +46,7 @@ class DataMigrationController extends Controller
             'db_username' => 'required_if:source_type,mysql,sqlsrv',
         ]);
 
-        $companyId = Auth::user()->company_id ?? 1;
+        $companyId = $this->getCompanyId();
 
         $project = MigrationProject::create([
             'company_id' => $companyId,
@@ -74,7 +74,7 @@ class DataMigrationController extends Controller
      */
     public function scan(MigrationProject $project)
     {
-        $companyId = Auth::user()->company_id ?? 1;
+        $companyId = $this->getCompanyId();
         if($project->company_id != $companyId) abort(403);
 
         return view('data-migration.scan', compact('project'));
@@ -85,7 +85,7 @@ class DataMigrationController extends Controller
      */
     public function executeScan(MigrationProject $project)
     {
-        $companyId = Auth::user()->company_id ?? 1;
+        $companyId = $this->getCompanyId();
         if($project->company_id != $companyId) return response()->json(['error' => 'Unauthorized'], 403);
 
         $connection = $project->connection;

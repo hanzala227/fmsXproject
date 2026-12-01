@@ -32,16 +32,27 @@ class CheckAccountStatus
             Auth::guard('web')->logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
+            if ($request->expectsJson() || $request->is('api/*')) {
+                return response()->json(['message' => 'Your account has been deactivated. Please contact your administrator.'], 403);
+            }
             return redirect()->route('login')->withErrors([
                 'email' => 'Your account has been deactivated. Please contact your administrator.',
             ]);
         }
 
+        // Strict Multi-Tenant Enforcement: Non-superadmin users must be associated with a valid tenant company
+        if (empty($user->company_id)) {
+            abort(403, 'Your account is not associated with any company.');
+        }
+
         // Check company status
-        if ($user->company_id && $user->company && $user->company->status !== 'active') {
+        if ($user->company && $user->company->status !== 'active') {
             Auth::guard('web')->logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
+            if ($request->expectsJson() || $request->is('api/*')) {
+                return response()->json(['message' => 'Your company account has been deactivated. Please contact the system administrator.'], 403);
+            }
             return redirect()->route('login')->withErrors([
                 'email' => 'Your company account has been deactivated. Please contact the system administrator.',
             ]);

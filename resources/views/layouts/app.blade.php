@@ -13,6 +13,17 @@
 
         <!-- Scripts -->
         @vite(['resources/css/app.css', 'resources/js/app.js'])
+        <script src="{{ asset('js/safe-toast.js') }}"></script>
+        <style>
+            html {
+                zoom: 90%;
+                -moz-transform: scale(0.9);
+                -moz-transform-origin: top left;
+            }
+            @media print {
+                html { zoom: 100% !important; -moz-transform: none !important; }
+            }
+        </style>
     </head>
     <body class="font-sans antialiased">
         <script>window.__turbo_tracking_listeners = true;</script>

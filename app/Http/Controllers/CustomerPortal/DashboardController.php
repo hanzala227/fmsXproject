@@ -9,8 +9,17 @@ class DashboardController extends Controller
 {
     public function index()
     {
-        $companyId = auth()->user()->company_id;
-        $tpId = auth()->user()->trade_partner_id;
+        $user = auth()->user();
+        $companyId = $user?->company_id;
+        $tpId = $user?->trade_partner_id;
+
+        if (!$tpId || !$companyId) {
+            $oceanImports = 0;
+            $airExports = 0;
+            $recentShipments = collect();
+            $totalShipments = 0;
+            return view('customer-portal.dashboard', compact('oceanImports', 'airExports', 'recentShipments', 'totalShipments'));
+        }
 
         $oceanQuery = OceanImport::where('company_id', $companyId)
             ->where(function($q) use ($tpId) {

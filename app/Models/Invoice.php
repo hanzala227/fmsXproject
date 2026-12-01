@@ -28,6 +28,7 @@ class Invoice extends Model
         'subtotal',
         'tax_total',
         'total_amount',
+        'total_amount_usd',
         'paid_amount',
         'balance_amount',
         'status',
@@ -49,6 +50,7 @@ class Invoice extends Model
         'cancelled_by',
         'cancelled_at',
         'cancellation_reason',
+        'main_no',
         'main_sequence_no',
         'group_letter',
         'document_type',
@@ -72,9 +74,66 @@ class Invoice extends Model
         'cancelled_at' => 'datetime',
     ];
 
+    protected static function booted(): void
+    {
+        static::creating(function ($invoice) {
+            if (is_null($invoice->balance_amount) && !is_null($invoice->total_amount)) {
+                $invoice->balance_amount = round((float) $invoice->total_amount - (float) ($invoice->paid_amount ?? 0), 2);
+            }
+        });
+
+        static::saving(function ($invoice) {
+            if ($invoice->isDirty(['total_amount', 'currency_id', 'exchange_rate']) || is_null($invoice->total_amount_usd)) {
+                $currCode = $invoice->currency?->code ?: \Illuminate\Support\Facades\DB::table('currencies')->where('id', $invoice->currency_id)->value('code');
+                $invoice->total_amount_usd = \App\Services\AccountingLedgerService::toUSD($invoice->total_amount, $currCode, $invoice->exchange_rate);
+            }
+        });
+    }
+
     protected function casts(): array
     {
         return array_merge($this->casts, []);
+    }
+
+    public function getInvoiceNoAttribute($value)
+    {
+        if (empty($value) || $value === 'DRAFT' || ($this->status === 'DRAFT' && empty($this->attributes['main_no']))) {
+            return 'DRAFT';
+        }
+        return $value;
+    }
+
+    /**
+     * Atomically allocate and assign sequence numbers when an invoice is finalized/generated/posted.
+     */
+    public function generateFinalNumber(): array
+    {
+        if (!empty($this->attributes['main_no']) && !empty($this->attributes['invoice_no']) && $this->attributes['invoice_no'] !== 'DRAFT') {
+            return [
+                'main_no' => $this->attributes['main_no'],
+                'main_sequence_no' => $this->main_sequence_no,
+                'group_letter' => $this->group_letter,
+                'invoice_no' => $this->attributes['invoice_no'],
+            ];
+        }
+
+        $sequenceService = app(\App\Services\DocumentSequenceService::class);
+        $seqData = $sequenceService->generateSequence(
+            (int) ($this->company_id ?? auth()->user()?->company_id ?? 1),
+            $this->invoiceable_type,
+            $this->invoiceable_id ? (int) $this->invoiceable_id : null,
+            $this->document_type ?? 'INV',
+            $this->bill_to_id ? (int) $this->bill_to_id : null
+        );
+
+        $this->updateQuietly([
+            'main_no' => $seqData['main_no'],
+            'main_sequence_no' => $seqData['main_sequence_no'],
+            'group_letter' => $seqData['group_letter'],
+            'invoice_no' => $seqData['invoice_no'],
+        ]);
+
+        return $seqData;
     }
 
     public function billTo()

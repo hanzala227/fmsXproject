@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\AiSetting;
 use App\Models\CarrierApiConfig;
 use App\Models\CarrierApiLog;
+use App\Models\Company;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 class ApiManagementController extends Controller
@@ -39,6 +41,10 @@ class ApiManagementController extends Controller
 
         $logsQuery = CarrierApiLog::with(['user', 'company'])->latest();
 
+        if ($companyId = $request->get('company_id')) {
+            $logsQuery->where('company_id', $companyId);
+        }
+
         if ($carrier = $request->get('carrier')) {
             $logsQuery->where('carrier_code', $carrier);
         }
@@ -53,6 +59,13 @@ class ApiManagementController extends Controller
 
         $logs = $logsQuery->paginate(15)->withQueryString();
 
+        $companies = Company::select('id', 'name', 'code')->orderBy('name')->get();
+
+        $tenantUsage = CarrierApiLog::select('company_id', DB::raw('count(*) as total_requests'))
+            ->whereNotNull('company_id')
+            ->groupBy('company_id')
+            ->pluck('total_requests', 'company_id');
+
         $kpis = [
             'total_calls' => CarrierApiLog::count(),
             'success_calls' => CarrierApiLog::whereBetween('response_status', [200, 299])->count(),
@@ -61,8 +74,20 @@ class ApiManagementController extends Controller
         ];
 
         $webhookUrl = url('/api/webhooks/shipmentbeat');
+        $stripeWebhookUrl = url('/api/webhooks/stripe');
+        $stripeConfigured = app(\App\Services\StripePaymentService::class)->isConfigured();
 
-        return view('super-admin.integrations.api-keys', compact('shipmentBeat', 'aiSetting', 'logs', 'kpis', 'webhookUrl'));
+        return view('super-admin.integrations.api-keys', compact(
+            'shipmentBeat',
+            'aiSetting',
+            'logs',
+            'kpis',
+            'webhookUrl',
+            'stripeWebhookUrl',
+            'stripeConfigured',
+            'companies',
+            'tenantUsage'
+        ));
     }
 
     /**

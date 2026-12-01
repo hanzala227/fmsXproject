@@ -15,6 +15,47 @@ class User extends Authenticatable
     use HasFactory, Notifiable, HasRoles;
 
     /**
+     * Boot model and attach tenant isolation scope when authenticated.
+     */
+    protected static function booted()
+    {
+        static::addGlobalScope('tenant', function ($builder) {
+            static $resolving = false;
+            if ($resolving) {
+                return;
+            }
+
+            $resolving = true;
+            try {
+                if (auth()->check()) {
+                    $user = auth()->user();
+
+                    // 1. SuperAdmin: can see all or filter by selected tenant
+                    if ($user && $user->isSuperAdmin()) {
+                        $tenantFilter = request('tenant_id') ?: (request('company_id') ?: session('active_tenant_id'));
+                        if ($tenantFilter) {
+                            $builder->where('users.company_id', (int) $tenantFilter);
+                        }
+                        return;
+                    }
+
+                    // 2. Normal Tenant user: STRICTLY isolated to own company
+                    if ($user && $user->company_id) {
+                        $builder->where('users.company_id', (int) $user->company_id);
+                        return;
+                    }
+
+                    // 2B. Non-superadmin user with NULL company_id: FAIL-CLOSED!
+                    $builder->whereRaw('1 = 0');
+                    return;
+                }
+            } finally {
+                $resolving = false;
+            }
+        });
+    }
+
+    /**
      * The attributes that are mass assignable.
      *
      * @var list<string>
@@ -156,6 +197,35 @@ class User extends Authenticatable
     public function employees()
     {
         return $this->hasMany(User::class, 'created_by_id');
+    }
+
+    /**
+     * Scope query to the current user's company (or specified company_id).
+     */
+    public function scopeForCurrentTenant($query, ?int $companyId = null)
+    {
+        if ($companyId) {
+            return $query->where('company_id', $companyId);
+        }
+
+        $user = auth()->user();
+        if ($user) {
+            if ($user->isSuperAdmin()) {
+                $filter = request('tenant_id') ?: (request('company_id') ?: session('active_tenant_id'));
+                return $filter ? $query->where('company_id', (int) $filter) : $query;
+            }
+            if ($user->company_id) {
+                return $query->where('company_id', (int) $user->company_id);
+            }
+        }
+
+        // Fail-closed: unauthenticated or tenant user with missing company_id must never leak users
+        return $query->whereRaw('1 = 0');
+    }
+
+    public function canOverrideFinancialLock(): bool
+    {
+        return $this->isSuperAdmin() || $this->isAdmin() || in_array($this->role, ['SuperAdmin', 'Admin', 'Controller', 'CFO']) || $this->can('job.lock.override');
     }
 
     public function hasModuleAccess(string $moduleKey): bool

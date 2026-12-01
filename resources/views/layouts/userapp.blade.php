@@ -10,13 +10,22 @@
     <link href="{{ asset('css/userdashboard.css') }}" rel="stylesheet">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="{{ asset('js/safe-toast.js') }}"></script>
     @stack('styles')
     <style>
+        html {
+            zoom: 90%;
+            -moz-transform: scale(0.9);
+            -moz-transform-origin: top left;
+        }
+        @media print {
+            html { zoom: 100% !important; -moz-transform: none !important; }
+        }
         /* Base Layout (Desktop Mode - Sidebar Visible) */
 .main {
     width: calc(100% - 200px);
     margin-left: 200px;
-    min-height: 100vh;
+    min-height: calc(100vh / 0.9);
     transition: margin-left 0.25s ease, width 0.25s ease;
     padding: 10px;
 }

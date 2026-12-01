@@ -50,423 +50,71 @@ class BalanceSheetController extends Controller
             return response()->json(['success' => false, 'message' => $validator->errors()->first()], 422);
         }
 
-        $companyId = auth()->user()?->company_id ?? 1;
+        $companyId = $this->getCompanyId();
         $asOfDate  = $request->input('as_of_date', date('Y-m-d'));
         $officeId  = $request->input('office_id');
 
-        $currencies = Currency::all()->keyBy('code');
+        $ledger = app(\App\Services\AccountingLedgerService::class)->getLedgerBalances($companyId, $asOfDate, '2000-01-01', $officeId);
 
-        // ── 1. Cash & Cash Equivalents (Active Bank Accounts) ──
-        $banks = DB::table('banks')->where('company_id', $companyId)
-            ->where('is_active', 1)->orderBy('bank_name')->get();
-
+        // 1. Cash & Cash Equivalents (10201, 10202, 10203)
         $cashLines = [];
-        $totalCashUSD = 0.0;
-        $initialCapitalUSD = 0.0;
-        $activeBankNames = [];
-        $activeBankGLs = [];
-
-        foreach ($banks as $bank) {
-            $code = $bank->currency ?: 'USD';
-            $currObj = $currencies->get($code);
-            $rate = (float)($currObj?->exchange_rate ?? 1.0);
-            if ($rate <= 0) $rate = 1.0;
-
-            $initUSD = round(((float)$bank->initial_amount) / $rate, 2);
-            $initialCapitalUSD += $initUSD;
-
-            $bName = trim($bank->bank_name);
-            $activeBankNames[] = $bName;
-            if (!empty($bank->gl_no)) {
-                $activeBankGLs[] = trim($bank->gl_no);
-            }
-
-            // Bank payments query up to as_of_date (strictly scoped to company, using locked per-payment FX rate)
-            $bankPayRows = AccountingPayment::with('currency')
-                ->where('company_id', $companyId)
-                ->where(function($q) use ($bName, $bank) {
-                    $q->where('bank_name', $bName);
-                    if (!empty($bank->gl_no)) {
-                        $q->orWhere('bank_name', trim($bank->gl_no));
-                    }
-                })
-                ->where('payment_date', '<=', $asOfDate)
-                ->whereNull('deleted_at')
-                ->whereNull('cancelled_at')
-                ->whereNull('void_date')
-                ->when($officeId, fn($q) => $q->where('office_id', $officeId))
-                ->get();
-
-            $rec = 0.0;
-            $pay = 0.0;
-            $recUSD = 0.0;
-            $payUSD = 0.0;
-            foreach ($bankPayRows as $bp) {
-                $pAmt = (float) $bp->amount;
-                $pRate = (float) ($bp->exchange_rate ?? $bp->currency?->exchange_rate ?? $rate);
-                if ($pRate <= 0) $pRate = $rate;
-                $pUsd = round($pAmt / $pRate, 2);
-                if ($bp->type === 'RECEIVED') {
-                    $rec += $pAmt;
-                    $recUSD += $pUsd;
-                } elseif ($bp->type === 'MADE') {
-                    $pay += $pAmt;
-                    $payUSD += $pUsd;
-                }
-            }
-
-            $bankClose = (float)$bank->initial_amount + $rec - $pay;
-            $bankCloseUSD = round($initUSD + $recUSD - $payUSD, 2);
-            $totalCashUSD += $bankCloseUSD;
-
+        foreach ($ledger['bank_accounts'] as $b) {
             $cashLines[] = [
-                'label'  => $bank->bank_name,
-                'detail' => $code . ' ' . number_format($bankClose, 2) . ' @ ' . number_format($rate, 4) . ' (' . ($bank->gl_no ?: 'Cash in Bank') . ')',
-                'amount' => $bankCloseUSD,
+                'label'  => $b['name'],
+                'detail' => $b['gl_code'] . ' - ' . ($b['gl_code'] === '10202' ? 'CASH IN BANK - LOCAL' : 'CASH IN BANK - FOREIGN'),
+                'amount' => $b['closing_balance'],
                 'is_sub' => true,
             ];
         }
 
-        $totalCashUSD = round($totalCashUSD, 2);
-        $initialCapitalUSD = round($initialCapitalUSD, 2);
+        if (abs($ledger['undeposited_cash']['closing_balance']) > 0.001) {
+            $cashLines[] = [
+                'label'  => '10201 - CASH ON HAND',
+                'detail' => '10201 - Operating Cash / Undeposited Collections',
+                'amount' => $ledger['undeposited_cash']['closing_balance'],
+                'is_sub' => true,
+            ];
+        }
+
+        $totalCashUSD = $ledger['cash_total_usd'];
 
         $cashLines[] = [
             'label'    => 'Total Cash & Cash Equivalents',
-            'detail'   => 'Sum of active bank closing balances (ties to Bank Book)',
+            'detail'   => '10201 Cash on Hand + 10202 Bank Local + 10203 Bank Foreign',
             'amount'   => $totalCashUSD,
             'is_total' => true,
         ];
 
-        // ── 2. Unallocated Payments (needs fixing) ──
-        $allPayments = AccountingPayment::with('currency')
-            ->where('company_id', $companyId)
-            ->where('payment_date', '<=', $asOfDate)
-            ->whereNull('deleted_at')
-            ->whereNull('cancelled_at')
-            ->whereNull('void_date')
-            ->when($officeId, fn($q) => $q->where('office_id', $officeId))
-            ->get();
-
-        $unallocatedPayments = [];
-        $unallocatedNetUSD = 0.0;
-        foreach ($allPayments as $p) {
-            $bName = trim($p->bank_name ?? '');
-            $matched = in_array($bName, $activeBankNames) || in_array($bName, $activeBankGLs);
-            if (!$matched) {
-                $unallocatedPayments[] = $p;
-                $pRate = (float)($p->exchange_rate ?? $p->currency?->exchange_rate ?? 1.0);
-                if ($pRate <= 0) $pRate = 1.0;
-                $amtUSD = round(((float)$p->amount) / $pRate, 2);
-                if ($p->type === 'RECEIVED') {
-                    $unallocatedNetUSD += $amtUSD;
-                } elseif ($p->type === 'MADE') {
-                    $unallocatedNetUSD -= $amtUSD;
-                }
-            }
-        }
-        $unallocatedNetUSD = round($unallocatedNetUSD, 2);
-        $unallocatedCount = count($unallocatedPayments);
-
-        // ── 3. Accounts Receivable (AR) ──
-        $arInvoices = Invoice::with([
-            'currency',
-            'payments' => function($q) use ($asOfDate) {
-                $q->whereNull('deleted_at')
-                  ->whereNull('cancelled_at')
-                  ->whereNull('void_date')
-                  ->where('payment_date', '<=', $asOfDate);
-            },
-        ])
-        ->withCount([
-            'payments as active_payments_count' => function($q) {
-                $q->whereNull('deleted_at')->whereNull('cancelled_at')->whereNull('void_date');
-            },
-            'payments as future_payments_count' => function($q) use ($asOfDate) {
-                $q->whereNull('deleted_at')->whereNull('cancelled_at')->whereNull('void_date')->where('payment_date', '>', $asOfDate);
-            },
-        ])
-        ->reportable()
-        ->where('company_id', $companyId)
-        ->where('type', 'AR')
-        ->where('invoice_date', '<=', $asOfDate)
-        ->when($officeId, fn($q) => $q->where('office_id', $officeId))
-        ->get();
-
-        $totalARUSD = 0.0;
-        $totalARRaw = 0.0;
-        $totalAROriginalRevenueUSD = 0.0;
-        $totalCustomerDiscountsUSD = 0.0;
-        $totalTdsReceivableUSD = 0.0;
-        $unlinkedArPaidUSD = 0.0;
-
-        foreach ($arInvoices as $inv) {
-            $rate = (float)($inv->exchange_rate ?? $inv->currency?->exchange_rate ?? 1.0);
-            if ($rate <= 0) $rate = 1.0;
-
-            $isCN = strtoupper($inv->document_type ?? '') === 'CN';
-            $invTotalUSD = round(((float)$inv->total_amount) / $rate, 2);
-            $totalAROriginalRevenueUSD += ($isCN ? -$invTotalUSD : $invTotalUSD);
-
-            $cashRec = (float)$inv->payments->where('type', 'RECEIVED')->sum('amount');
-            $tdsRec  = (float)$inv->payments->where('type', 'RECEIVED')->sum('tds_tax');
-            $discRec = (float)$inv->payments->where('type', 'RECEIVED')->sum('discount');
-
-            $totalCustomerDiscountsUSD += round($discRec / $rate, 2);
-            $totalTdsReceivableUSD     += round($tdsRec / $rate, 2);
-
-            $settled = $cashRec + $tdsRec + $discRec;
-            $rawOutstanding = max(0.0, (float)$inv->total_amount - $settled);
-            $hasFuturePayments = ((int) ($inv->future_payments_count ?? 0)) > 0;
-            if ($inv->status === 'PAID' && !$hasFuturePayments) {
-                $unlinkedArPaidUSD += round(((float)$inv->total_amount - $settled) / $rate, 2);
-                $rawOutstanding = 0.0;
-            } elseif ($rawOutstanding <= 0.001) {
-                $rawOutstanding = 0.0;
-            }
-
-            $convOutstanding = round($rawOutstanding / $rate, 2);
-
-            $signedRaw  = $isCN ? -$rawOutstanding : $rawOutstanding;
-            $signedConv = $isCN ? -$convOutstanding : $convOutstanding;
-
-            $totalARRaw += $signedRaw;
-            $totalARUSD += $signedConv;
-        }
-
-        // Unattached (on-account) Customer Receipts TDS: convert to USD via locked rate
-        $unattachedRecRows = AccountingPayment::with('currency')
-            ->where('company_id', $companyId)
-            ->whereNull('invoice_id')
-            ->where('type', 'RECEIVED')
-            ->where('payment_date', '<=', $asOfDate)
-            ->whereNull('deleted_at')->whereNull('cancelled_at')->whereNull('void_date')
-            ->when($officeId, fn($q) => $q->where('office_id', $officeId))
-            ->get();
-        $unattachedTdsRec = 0.0;
-        $unattachedRecTotalUSD = 0.0;
-        foreach ($unattachedRecRows as $up) {
-            $uRate = (float) ($up->exchange_rate ?? $up->currency?->exchange_rate ?? 1.0);
-            if ($uRate <= 0) $uRate = 1.0;
-            $uCashUSD = round(((float) $up->amount) / $uRate, 2);
-            $uTdsUSD  = round(((float) ($up->tds_tax ?? 0)) / $uRate, 2);
-            $uDiscUSD = round(((float) ($up->discount ?? 0)) / $uRate, 2);
-            $unattachedTdsRec += $uTdsUSD;
-            $totalCustomerDiscountsUSD += $uDiscUSD;
-            $unattachedRecTotalUSD += ($uCashUSD + $uTdsUSD + $uDiscUSD);
-        }
-        $unappliedCustomerAdvancesUSD = round(max(0.0, $unattachedRecTotalUSD - max(0.0, $unlinkedArPaidUSD)), 2);
-        $totalTdsReceivableUSD = round($totalTdsReceivableUSD + $unattachedTdsRec, 2);
-        $totalARUSD = round($totalARUSD, 2);
-        $totalARRaw = round($totalARRaw, 2);
-
-        // ── 4. Accounts Payable (AP) ──
-        $apInvoices = Invoice::with([
-            'currency',
-            'payments' => function($q) use ($asOfDate) {
-                $q->whereNull('deleted_at')
-                  ->whereNull('cancelled_at')
-                  ->whereNull('void_date')
-                  ->where('payment_date', '<=', $asOfDate);
-            },
-        ])
-        ->withCount([
-            'payments as active_payments_count' => function($q) {
-                $q->whereNull('deleted_at')->whereNull('cancelled_at')->whereNull('void_date');
-            },
-            'payments as future_payments_count' => function($q) use ($asOfDate) {
-                $q->whereNull('deleted_at')->whereNull('cancelled_at')->whereNull('void_date')->where('payment_date', '>', $asOfDate);
-            },
-        ])
-        ->reportable()
-        ->where('company_id', $companyId)
-        ->where('type', 'AP')
-        ->where('invoice_date', '<=', $asOfDate)
-        ->when($officeId, fn($q) => $q->where('office_id', $officeId))
-        ->get();
-
-        $totalAPUSD = 0.0;
-        $totalAPRaw = 0.0;
-        $totalAPOriginalCostUSD = 0.0;
-        $totalVendorDiscountsUSD = 0.0;
-        $totalTdsPayableUSD = 0.0;
-        $unlinkedApPaidUSD = 0.0;
-
-        foreach ($apInvoices as $inv) {
-            $rate = (float)($inv->exchange_rate ?? $inv->currency?->exchange_rate ?? 1.0);
-            if ($rate <= 0) $rate = 1.0;
-
-            $isCostReduction = in_array(strtoupper($inv->document_type ?? ''), ['DN', 'CN']);
-            $invTotalUSD = round(((float)$inv->total_amount) / $rate, 2);
-            $totalAPOriginalCostUSD += ($isCostReduction ? -$invTotalUSD : $invTotalUSD);
-
-            $cashPaid    = (float)$inv->payments->where('type', 'MADE')->sum('amount');
-            $tdsWithheld = (float)$inv->payments->where('type', 'MADE')->sum('tds_tax');
-            $discEarned  = (float)$inv->payments->where('type', 'MADE')->sum('discount');
-
-            $totalVendorDiscountsUSD += round($discEarned / $rate, 2);
-            $totalTdsPayableUSD      += round($tdsWithheld / $rate, 2);
-
-            $settled = $cashPaid + $tdsWithheld + $discEarned;
-            $rawOutstanding = max(0.0, (float)$inv->total_amount - $settled);
-            $hasFuturePayments = ((int) ($inv->future_payments_count ?? 0)) > 0;
-            if ($inv->status === 'PAID' && !$hasFuturePayments) {
-                $unlinkedApPaidUSD += round(((float)$inv->total_amount - $settled) / $rate, 2);
-                $rawOutstanding = 0.0;
-            } elseif ($rawOutstanding <= 0.001) {
-                $rawOutstanding = 0.0;
-            }
-
-            $convOutstanding = round($rawOutstanding / $rate, 2);
-
-            $signedRaw  = $isCostReduction ? -abs($rawOutstanding) : $rawOutstanding;
-            $signedConv = $isCostReduction ? -abs($convOutstanding) : $convOutstanding;
-
-            $totalAPRaw += $signedRaw;
-            $totalAPUSD += $signedConv;
-        }
-
-        // Unattached (on-account) Vendor Disbursements TDS: convert to USD via locked rate
-        $unattachedPayRows = AccountingPayment::with('currency')
-            ->where('company_id', $companyId)
-            ->whereNull('invoice_id')
-            ->where('type', 'MADE')
-            ->where('payment_date', '<=', $asOfDate)
-            ->whereNull('deleted_at')->whereNull('cancelled_at')->whereNull('void_date')
-            ->when($officeId, fn($q) => $q->where('office_id', $officeId))
-            ->get();
-        $unattachedTdsPay = 0.0;
-        $unattachedPayTotalUSD = 0.0;
-        foreach ($unattachedPayRows as $up) {
-            $uRate = (float) ($up->exchange_rate ?? $up->currency?->exchange_rate ?? 1.0);
-            if ($uRate <= 0) $uRate = 1.0;
-            $uCashUSD = round(((float) $up->amount) / $uRate, 2);
-            $uTdsUSD  = round(((float) ($up->tds_tax ?? 0)) / $uRate, 2);
-            $uDiscUSD = round(((float) ($up->discount ?? 0)) / $uRate, 2);
-            $unattachedTdsPay += $uTdsUSD;
-            $totalVendorDiscountsUSD += $uDiscUSD;
-            $unattachedPayTotalUSD += ($uCashUSD + $uTdsUSD + $uDiscUSD);
-        }
-        $unappliedVendorPrepaymentsUSD = round(max(0.0, $unattachedPayTotalUSD - max(0.0, $unlinkedApPaidUSD)), 2);
-        $totalTdsPayableUSD = round($totalTdsPayableUSD + $unattachedTdsPay, 2);
-        $totalAPUSD = round($totalAPUSD, 2);
-        $totalAPRaw = round($totalAPRaw, 2);
-
-        // ── 4B. Posted Manual Journal Entries (strictly company-scoped) ──
-        $jeLines = DB::table('journal_entry_lines')
-            ->join('journal_entries', 'journal_entries.id', '=', 'journal_entry_lines.journal_entry_id')
-            ->leftJoin('gl_accounts', 'gl_accounts.id', '=', 'journal_entry_lines.gl_account_id')
-            ->leftJoin('gl_codes', function ($join) use ($companyId) {
-                $join->on('gl_codes.id', '=', 'journal_entry_lines.gl_account_id')
-                     ->where('gl_codes.company_id', '=', $companyId);
-            })
-            ->where('journal_entries.company_id', $companyId)
-            ->whereNull('journal_entries.deleted_at')
-            ->where('journal_entries.status', '=', 'POSTED')
-            ->where('journal_entries.entry_date', '<=', $asOfDate)
-            ->when($officeId, fn($q) => $q->where('journal_entries.office_id', $officeId))
-            ->select(
-                'journal_entry_lines.gl_account_id',
-                'journal_entry_lines.local_debit',
-                'journal_entry_lines.local_credit',
-                'gl_accounts.code as acc_code',
-                'gl_accounts.name as acc_name',
-                'gl_accounts.type as acc_type',
-                'gl_codes.gl_code as legacy_code',
-                'gl_codes.gl_name_eng as legacy_name'
-            )
-            ->get();
-
-        $jeAssetBuckets = [];
-        $jeLiabBuckets  = [];
-        $jeEqBuckets    = [];
-        $jeAssetsTotalUSD = 0.0;
-        $jeLiabsTotalUSD  = 0.0;
-        $jeEqTotalUSD     = 0.0;
-        $jeNetRevenueUSD  = 0.0;
-        $jeNetExpenseUSD  = 0.0;
-
-        foreach ($jeLines as $line) {
-            $code = (string) ($line->acc_code ?: ($line->legacy_code ?: 'GL-' . $line->gl_account_id));
-            $name = (string) ($line->acc_name ?: ($line->legacy_name ?: 'Journal Adjustment'));
-            $type = strtoupper((string) ($line->acc_type ?? ''));
-            if (empty($type)) {
-                if (str_starts_with($code, '1')) $type = 'ASSET';
-                elseif (str_starts_with($code, '2')) $type = 'LIABILITY';
-                elseif (str_starts_with($code, '3')) $type = 'EQUITY';
-                elseif (str_starts_with($code, '4')) $type = 'REVENUE';
-                else $type = 'EXPENSE';
-            }
-
-            $dr = (float) ($line->local_debit ?? 0);
-            $cr = (float) ($line->local_credit ?? 0);
-
-            if ($type === 'ASSET') {
-                $delta = $dr - $cr;
-                $jeAssetsTotalUSD += $delta;
-                if (!isset($jeAssetBuckets[$code])) $jeAssetBuckets[$code] = ['label' => "{$code} - {$name} (Journal)", 'amount' => 0.0];
-                $jeAssetBuckets[$code]['amount'] += $delta;
-            } elseif ($type === 'LIABILITY') {
-                $delta = $cr - $dr;
-                $jeLiabsTotalUSD += $delta;
-                if (!isset($jeLiabBuckets[$code])) $jeLiabBuckets[$code] = ['label' => "{$code} - {$name} (Journal)", 'amount' => 0.0];
-                $jeLiabBuckets[$code]['amount'] += $delta;
-            } elseif ($type === 'EQUITY') {
-                $delta = $cr - $dr;
-                $jeEqTotalUSD += $delta;
-                if (!isset($jeEqBuckets[$code])) $jeEqBuckets[$code] = ['label' => "{$code} - {$name} (Journal)", 'amount' => 0.0];
-                $jeEqBuckets[$code]['amount'] += $delta;
-            } elseif ($type === 'REVENUE') {
-                $jeNetRevenueUSD += ($cr - $dr);
-            } else {
-                $jeNetExpenseUSD += ($dr - $cr);
-            }
-        }
-
-        // ── 5. Build Report Sections ──
+        // 2. Current Assets (10101, 10102, etc.)
         $currentAssetLines = $cashLines;
 
-        if ($unallocatedCount > 0) {
-            $currentAssetLines[] = [
-                'label'    => 'Unallocated payments ',
-                'detail'   => $unallocatedCount . ' payment(s) without matching active bank',
-                'amount'   => $unallocatedNetUSD,
-                'is_alert' => true,
-            ];
-        }
-
         $currentAssetLines[] = [
-            'label'  => 'Accounts Receivable (AR)',
-            'detail' => 'Billed AR Invoices Outstanding (ties to Aging)',
-            'amount' => $totalARUSD,
+            'label'  => '10102 - ACCOUNTS RECEIVABLE - TRADE',
+            'detail' => '10102 - Billed AR Invoices Outstanding (ties to Trial Balance & Subledger)',
+            'amount' => $ledger['ar_account']['closing_balance'],
         ];
 
-        if ($totalTdsReceivableUSD > 0) {
+        if (abs($ledger['tds_rec_account']['closing_balance']) > 0.001) {
             $currentAssetLines[] = [
-                'label'  => 'Withholding Tax / TDS Receivable',
-                'detail' => 'Tax withheld by customers on money receipts',
-                'amount' => $totalTdsReceivableUSD,
+                'label'  => '10101 - OTHER ACCOUNTS RECEIVABLE',
+                'detail' => '10101 - Recoverable Input Tax & Customer TDS Withholding',
+                'amount' => $ledger['tds_rec_account']['closing_balance'],
             ];
         }
 
-        foreach ($jeAssetBuckets as $b) {
-            if (abs($b['amount']) > 0.001) {
+        // Additional official asset accounts
+        $handledAssetCodes = ['10101', '10102', '10201', '10202', '10203'];
+        foreach ($ledger['accounts'] as $acc) {
+            if ($acc['group'] === 'Assets' && !in_array($acc['code'], $handledAssetCodes, true) && abs($acc['closing_balance']) > 0.001) {
                 $currentAssetLines[] = [
-                    'label'  => $b['label'],
-                    'detail' => 'Posted manual journal adjustments',
-                    'amount' => round($b['amount'], 2),
+                    'label'  => "{$acc['code']} - {$acc['name']}",
+                    'detail' => "{$acc['code']} - {$acc['sub_group']}",
+                    'amount' => $acc['closing_balance'],
                 ];
             }
         }
 
-        if ($unappliedVendorPrepaymentsUSD > 0) {
-            $currentAssetLines[] = [
-                'label'  => 'Vendor Prepayments (Unattached)',
-                'detail' => 'On-account vendor disbursements pending bill application',
-                'amount' => $unappliedVendorPrepaymentsUSD,
-            ];
-        }
-
-        $totalAssets = round($totalCashUSD + $unallocatedNetUSD + $totalARUSD + $totalTdsReceivableUSD + $unappliedVendorPrepaymentsUSD + $jeAssetsTotalUSD, 2);
+        $totalAssets = $ledger['assets_total_usd'];
 
         $sections = [
             [
@@ -482,42 +130,44 @@ class BalanceSheetController extends Controller
             ],
         ];
 
-        // LIABILITIES
+        // 3. Current Liabilities (20101, 20301, 20302, etc.)
         $currentLiabLines = [
             [
-                'label'  => 'Accounts Payable (AP)',
-                'detail' => 'Billed AP Invoices Outstanding (ties to Aging)',
-                'amount' => $totalAPUSD,
+                'label'  => '20101 - ACCOUNTS PAYABLE - TRADE',
+                'detail' => '20101 - Billed AP Invoices Outstanding (ties to Trial Balance & Subledger)',
+                'amount' => $ledger['ap_account']['closing_balance'],
             ],
         ];
 
-        if ($totalTdsPayableUSD > 0) {
+        if (abs($ledger['vat_payable_account']['closing_balance']) > 0.001) {
             $currentLiabLines[] = [
-                'label'  => 'Withholding Tax / TDS Payable',
-                'detail' => 'Tax withheld on vendor disbursements',
-                'amount' => $totalTdsPayableUSD,
+                'label'  => '20302 - VAT PAYABLE',
+                'detail' => '20302 - Output VAT collected on AR invoices',
+                'amount' => $ledger['vat_payable_account']['closing_balance'],
             ];
         }
 
-        if ($unappliedCustomerAdvancesUSD > 0) {
+        if (abs($ledger['tds_pay_account']['closing_balance']) > 0.001) {
             $currentLiabLines[] = [
-                'label'  => 'Customer Advances (Unattached)',
-                'detail' => 'On-account customer receipts pending invoice application',
-                'amount' => $unappliedCustomerAdvancesUSD,
+                'label'  => '20301 - TAXES PAYABLE',
+                'detail' => '20301 - Withholding Tax / TDS Payable on Disbursements',
+                'amount' => $ledger['tds_pay_account']['closing_balance'],
             ];
         }
 
-        foreach ($jeLiabBuckets as $b) {
-            if (abs($b['amount']) > 0.001) {
+        // Additional official liability accounts
+        $handledLiabCodes = ['20101', '20301', '20302'];
+        foreach ($ledger['accounts'] as $acc) {
+            if ($acc['group'] === 'Liabilities' && !in_array($acc['code'], $handledLiabCodes, true) && abs($acc['closing_balance']) > 0.001) {
                 $currentLiabLines[] = [
-                    'label'  => $b['label'],
-                    'detail' => 'Posted manual journal adjustments',
-                    'amount' => round($b['amount'], 2),
+                    'label'  => "{$acc['code']} - {$acc['name']}",
+                    'detail' => "{$acc['code']} - {$acc['sub_group']}",
+                    'amount' => $acc['closing_balance'],
                 ];
             }
         }
 
-        $totalLiabilities = round($totalAPUSD + $totalTdsPayableUSD + $unappliedCustomerAdvancesUSD + $jeLiabsTotalUSD, 2);
+        $totalLiabilities = $ledger['liabilities_total_usd'];
 
         $sections[] = [
             'title'  => 'Liabilities',
@@ -531,36 +181,42 @@ class BalanceSheetController extends Controller
             'total' => $totalLiabilities,
         ];
 
-        // EQUITY (No balancing figure / no plug)
-        $revTotalForEq = $totalAROriginalRevenueUSD + $jeNetRevenueUSD;
-        $expTotalForEq = $totalAPOriginalCostUSD + $jeNetExpenseUSD;
-        $netIncomeUSD = round($revTotalForEq - $expTotalForEq - $totalCustomerDiscountsUSD + $totalVendorDiscountsUSD, 2);
-        $totalEquity = round($initialCapitalUSD + $jeEqTotalUSD + $netIncomeUSD, 2);
-
+        // 4. Owner's Equity (30101, 30102, 30103)
         $equityLines = [
             [
-                'label'  => "Owner's Capital / Opening Equity",
-                'detail' => 'Initial capital balances of active banks',
-                'amount' => $initialCapitalUSD,
-            ],
-            [
-                'label'  => 'Cumulative Net Income (Retained Earnings)',
-                'detail' => 'Revenue ($' . number_format($revTotalForEq, 2) . ') - Costs ($' . number_format($expTotalForEq, 2) . ')' .
-                            ($totalCustomerDiscountsUSD > 0 ? ' - Sales Disc ($' . number_format($totalCustomerDiscountsUSD, 2) . ')' : '') .
-                            ($totalVendorDiscountsUSD > 0 ? ' + Purch Disc ($' . number_format($totalVendorDiscountsUSD, 2) . ')' : ''),
-                'amount' => $netIncomeUSD,
+                'label'  => "30101 - PAID-IN CAPITAL",
+                'detail' => '30101 - Owner Opening Equity & Initial Bank Capital',
+                'amount' => $ledger['equity_account']['closing_balance'],
             ],
         ];
 
-        foreach ($jeEqBuckets as $b) {
-            if (abs($b['amount']) > 0.001) {
+        if (abs($ledger['retained_earnings_account']['closing_balance']) > 0.001) {
+            $equityLines[] = [
+                'label'  => '30102 - RETAINED EARNINGS',
+                'detail' => '30102 - Prior Periods Accumulated Net Income',
+                'amount' => $ledger['retained_earnings_account']['closing_balance'],
+            ];
+        }
+
+        $equityLines[] = [
+            'label'  => '30103 - CURRENT YEAR EARNINGS',
+            'detail' => '30103 - Current Net Income (Revenue $' . number_format($ledger['total_revenue_usd'], 2) . ' - Expenses $' . number_format($ledger['total_expenses_usd'], 2) . ')',
+            'amount' => $ledger['net_income_usd'],
+        ];
+
+        // Additional official equity accounts
+        $handledEquityCodes = ['30101', '30102', '30103'];
+        foreach ($ledger['accounts'] as $acc) {
+            if ($acc['group'] === 'Equity' && !in_array($acc['code'], $handledEquityCodes, true) && abs($acc['closing_balance']) > 0.001) {
                 $equityLines[] = [
-                    'label'  => $b['label'],
-                    'detail' => 'Posted manual journal adjustments',
-                    'amount' => round($b['amount'], 2),
+                    'label'  => "{$acc['code']} - {$acc['name']}",
+                    'detail' => "{$acc['code']} - {$acc['sub_group']}",
+                    'amount' => $acc['closing_balance'],
                 ];
             }
         }
+
+        $totalEquity = $ledger['equity_total_usd'];
 
         $sections[] = [
             'title'  => 'Equity',
@@ -574,11 +230,11 @@ class BalanceSheetController extends Controller
             'total' => $totalEquity,
         ];
 
-        $totalLiabilitiesAndEquity = round($totalLiabilities + $totalEquity, 2);
-        $isBalanced = abs($totalAssets - $totalLiabilitiesAndEquity) < 0.01;
+        $totalLiabilitiesAndEquity = $totalLiabilities + $totalEquity;
         $varianceEquation = round($totalAssets - $totalLiabilitiesAndEquity, 2);
+        $isBalanced = abs($varianceEquation) < 0.01;
 
-        // ── 6. Dynamic Reconciliation Checks (Tying to Bank Book & Aging) ──
+        // Dynamic Reconciliation Checks
         $agingCtrl = new AgingReportController();
         $reqAR = new Request(['as_of_date' => $asOfDate, 'aging_type' => 'ar', 'office_id' => $officeId]);
         $agingARResp = $agingCtrl->view($reqAR)->getData(true);
@@ -593,27 +249,29 @@ class BalanceSheetController extends Controller
         $bankBookResp = $bankBookCtrl->view($reqBB)->getData(true);
         $bankBookClosingUSD = (float)($bankBookResp['totals_usd']['closing_balance'] ?? ($bankBookResp['totals']['closing_balance'] ?? 0.0));
 
+        $activeBanksBSAmount = round(array_sum(array_column($ledger['bank_accounts'], 'closing_balance')), 2);
+
         $reconciliationChecks = [
             'cash' => [
                 'label'      => 'Cash vs Bank Book Closing',
-                'bs_amount'  => $totalCashUSD,
+                'bs_amount'  => $activeBanksBSAmount,
                 'ref_amount' => $bankBookClosingUSD,
-                'variance'   => round($totalCashUSD - $bankBookClosingUSD, 2),
-                'is_match'   => abs($totalCashUSD - $bankBookClosingUSD) < 0.01,
+                'variance'   => round($activeBanksBSAmount - $bankBookClosingUSD, 2),
+                'is_match'   => abs($activeBanksBSAmount - $bankBookClosingUSD) < 0.01,
             ],
             'ar' => [
                 'label'      => 'Accounts Receivable vs Aging Report',
-                'bs_amount'  => $totalARUSD,
+                'bs_amount'  => $ledger['ar_account']['closing_balance'],
                 'ref_amount' => $agingARTotal,
-                'variance'   => round($totalARUSD - $agingARTotal, 2),
-                'is_match'   => abs($totalARUSD - $agingARTotal) < 0.01,
+                'variance'   => round($ledger['ar_account']['closing_balance'] - $agingARTotal, 2),
+                'is_match'   => abs($ledger['ar_account']['closing_balance'] - $agingARTotal) < 0.01,
             ],
             'ap' => [
                 'label'      => 'Accounts Payable vs Aging Report',
-                'bs_amount'  => $totalAPUSD,
+                'bs_amount'  => $ledger['ap_account']['closing_balance'],
                 'ref_amount' => $agingAPTotal,
-                'variance'   => round($totalAPUSD - $agingAPTotal, 2),
-                'is_match'   => abs($totalAPUSD - $agingAPTotal) < 0.01,
+                'variance'   => round($ledger['ap_account']['closing_balance'] - $agingAPTotal, 2),
+                'is_match'   => abs($ledger['ap_account']['closing_balance'] - $agingAPTotal) < 0.01,
             ],
             'equation' => [
                 'label'      => 'Accounting Equation: Assets = L + E',
@@ -638,8 +296,8 @@ class BalanceSheetController extends Controller
                 'total_liabilities_and_equity' => $totalLiabilitiesAndEquity,
                 'variance'                     => $varianceEquation,
                 'is_balanced'                  => $isBalanced,
-                'unallocated_count'            => $unallocatedCount,
-                'unallocated_amount'           => $unallocatedNetUSD,
+                'unallocated_count'            => 0,
+                'unallocated_amount'           => 0.00,
             ],
         ]);
     }

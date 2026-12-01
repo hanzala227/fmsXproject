@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
 use App\Mail\DocumentMail;
+use App\Jobs\SendDocumentEmailJob;
 use App\Services\TenantMailService;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
@@ -72,23 +73,22 @@ class DocumentEmailController extends Controller
                 }
             }
 
-            $mail = new DocumentMail(
+            $companyId = auth()->user()?->company_id;
+
+            // Dispatch background queue job with 3 retries and exponential backoff
+            SendDocumentEmailJob::dispatch(
+                $companyId,
+                $to,
+                $ccList,
                 $request->input('subject'),
                 $request->input('body'),
                 $pdfContent,
                 $filename
             );
 
-            $pendingMail = Mail::to($to);
-            if (!empty($ccList)) {
-                $pendingMail->cc($ccList);
-            }
-
-            $pendingMail->send($mail);
-
             return response()->json([
                 'success' => true,
-                'message' => 'Email sent successfully with PDF attachment!'
+                'message' => 'Document email queued successfully for background delivery!'
             ]);
 
         } catch (Exception $e) {

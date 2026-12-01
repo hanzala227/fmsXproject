@@ -24,6 +24,54 @@ class ClientController extends Controller
         $companyId = $loggedInUser->company_id;
         $customerId = $loggedInUser->trade_partner_id;
 
+        if (!$customerId) {
+            $airImports = collect();
+            $airExports = collect();
+            $oceanImports = collect();
+            $oceanExports = collect();
+            $allShipments = collect();
+            $recentShipments = collect();
+            $upcomingShipments = collect();
+            $totalShipments = 0;
+            $inTransit = 0;
+            $arrived = 0;
+            $delivered = 0;
+            $pending = 0;
+            $shipmentStatus = [
+                'inTransit' => 0,
+                'arrived'   => 0,
+                'delivered' => 0,
+                'pending'   => 0,
+            ];
+            $invoices = collect();
+            $totalInvoices = 0;
+            $totalOutstanding = 0;
+            $paidInvoices = 0;
+            $dueInvoices = 0;
+
+            return view('client.clientdashboard', compact(
+                'loggedInUser',
+                'airImports',
+                'airExports',
+                'oceanImports',
+                'oceanExports',
+                'allShipments',
+                'recentShipments',
+                'upcomingShipments',
+                'totalShipments',
+                'inTransit',
+                'arrived',
+                'delivered',
+                'pending',
+                'shipmentStatus',
+                'invoices',
+                'totalInvoices',
+                'totalOutstanding',
+                'paidInvoices',
+                'dueInvoices'
+            ));
+        }
+
         $filterClosure = function ($q) use ($customerId) {
             $q->where('dm_customer_id', $customerId)
               ->orWhere('dm_shipper_id', $customerId)
@@ -321,11 +369,25 @@ class ClientController extends Controller
         $companyId = $loggedInUser->company_id;
         $customerId = $loggedInUser->trade_partner_id;
 
-        // Filter closure: match customer, shipper, or consignee for the logged-in trade partner
+        if (!$customerId) {
+            $airImports = collect();
+            $airExports = collect();
+            $oceanImports = collect();
+            $oceanExports = collect();
+            $trackingStatusMap = ['byNumber' => [], 'byTrackable' => []];
+            return view('client.shipments', compact('airImports', 'airExports', 'oceanImports', 'oceanExports', 'trackingStatusMap'));
+        }
+
+        // Filter closure: match Master OR House-level customer, shipper, or consignee
         $filterClosure = function ($q) use ($customerId) {
             $q->where('dm_customer_id', $customerId)
               ->orWhere('dm_shipper_id', $customerId)
-              ->orWhere('dm_consignee_id', $customerId);
+              ->orWhere('dm_consignee_id', $customerId)
+              ->orWhereHas('hbls', function ($hq) use ($customerId) {
+                  $hq->where('customer_id', $customerId)
+                     ->orWhere('shipper_id', $customerId)
+                     ->orWhere('consignee_id', $customerId);
+              });
         };
 
         // Air Import
@@ -356,12 +418,46 @@ class ClientController extends Controller
             ->latest()
             ->get();
 
+        // Synchronized tracking status map from ShipmentTracking
+        $trackings = \App\Models\ShipmentTracking::withoutGlobalScopes()
+            ->where('company_id', $companyId)
+            ->get(['tracking_number', 'trackable_type', 'trackable_id', 'current_status']);
+
+        $byNumber = [];
+        $byTrackable = [];
+        foreach ($trackings as $tr) {
+            $mapped = $this->mapTrackingStatusToClientLabel($tr->current_status);
+            if ($tr->tracking_number) {
+                $byNumber[strtoupper(trim($tr->tracking_number))] = $mapped;
+            }
+            if ($tr->trackable_type && $tr->trackable_id) {
+                $byTrackable[$tr->trackable_type . '#' . $tr->trackable_id] = $mapped;
+            }
+        }
+        $trackingStatusMap = ['byNumber' => $byNumber, 'byTrackable' => $byTrackable];
+
         return view('client.shipments', compact(
             'airImports',
             'airExports',
             'oceanImports',
-            'oceanExports'
+            'oceanExports',
+            'trackingStatusMap'
         ));
+    }
+
+    private function mapTrackingStatusToClientLabel(?string $raw): string
+    {
+        $st = strtoupper(trim((string) $raw));
+        if (in_array($st, ['DELIVERED', 'EMPTY_RETURNED', 'GATE_OUT_FULL', 'COMPLETED'], true) || str_contains($st, 'DELIVER')) {
+            return 'Delivered';
+        }
+        if (in_array($st, ['ARRIVED', 'DISCHARGED', 'CUSTOMS_CLEARED', 'AVAILABLE_FOR_PICKUP', 'POD_ARRIVED'], true) || str_contains($st, 'ARRIV') || str_contains($st, 'DISCHARG')) {
+            return 'Arrived at Port';
+        }
+        if (in_array($st, ['IN_TRANSIT', 'DEPARTED', 'LOADED', 'ON_VESSEL', 'TRANSSHIPMENT'], true) || str_contains($st, 'TRANSIT') || str_contains($st, 'DEPART')) {
+            return 'In Transit';
+        }
+        return 'Booking Placed';
     }
 
     public function tracking(Request $request)
@@ -380,25 +476,27 @@ class ClientController extends Controller
             $oceanExports = collect();
             $recentShipments = collect();
         } else {
-            // Fetch real ocean import shipments for this specific customer
+            // Fetch real ocean import shipments for this specific customer (Master or HBL)
             $oceanImports = OceanImport::with(['portOfLoading', 'portOfDischarge', 'vessel', 'containers'])
                 ->where('company_id', $companyId)
                 ->where(function ($sub) use ($customerId) {
                     $sub->where('dm_customer_id', $customerId)
                         ->orWhere('dm_shipper_id', $customerId)
-                        ->orWhere('dm_consignee_id', $customerId);
+                        ->orWhere('dm_consignee_id', $customerId)
+                        ->orWhereHas('hbls', fn($hq) => $hq->where('customer_id', $customerId)->orWhere('shipper_id', $customerId)->orWhere('consignee_id', $customerId));
                 })
                 ->latest()
                 ->take(15)
                 ->get();
 
-            // Fetch real ocean export shipments for this specific customer
+            // Fetch real ocean export shipments for this specific customer (Master or HBL)
             $oceanExports = OceanExport::with(['portOfLoading', 'portOfDischarge', 'vessel', 'containers'])
                 ->where('company_id', $companyId)
                 ->where(function ($sub) use ($customerId) {
                     $sub->where('dm_customer_id', $customerId)
                         ->orWhere('dm_shipper_id', $customerId)
-                        ->orWhere('dm_consignee_id', $customerId);
+                        ->orWhere('dm_consignee_id', $customerId)
+                        ->orWhereHas('hbls', fn($hq) => $hq->where('customer_id', $customerId)->orWhere('shipper_id', $customerId)->orWhere('consignee_id', $customerId));
                 })
                 ->latest()
                 ->take(15)
@@ -434,8 +532,8 @@ class ClientController extends Controller
         $allowedNumbers = $allowedNumbers->unique()->values();
 
         if ($searchNumber) {
-            // Strict authorization check: Only allow searching containers that belong to this customer
-            if ($customerId && !$allowedNumbers->contains($searchNumber)) {
+            // Strict fail-closed authorization check: customerId must exist and number must belong to this customer
+            if (!$customerId || !$allowedNumbers->contains($searchNumber)) {
                 $errorMessage = "Container / B/L '{$searchNumber}' does not belong to your account shipments.";
                 $activeTracking = null;
             } else {
@@ -453,7 +551,9 @@ class ClientController extends Controller
                     );
                 } catch (\Throwable $e) {
                     // Fall back to database record if carrier network timed out or threw exception
-                    $activeTracking = \App\Models\ShipmentTracking::with(['events'])
+                    $activeTracking = \App\Models\ShipmentTracking::withoutGlobalScopes()
+                        ->with(['events'])
+                        ->where('company_id', $companyId)
                         ->where('tracking_number', $searchNumber)
                         ->first();
 
@@ -463,14 +563,26 @@ class ClientController extends Controller
                 }
             }
         } elseif ($recentShipments->isNotEmpty()) {
-            // Auto-load first container of this customer's most recent shipment for instant visibility
+            // Auto-load first container of this customer's most recent shipment with live carrier telemetry
             $firstContainer = $recentShipments->pluck('containers')->flatten()->first()?->container_no;
             if ($firstContainer) {
-                $activeTracking = \App\Models\ShipmentTracking::with(['events'])
-                    ->where('tracking_number', $firstContainer)
-                    ->first();
-                if ($activeTracking) {
-                    $searchNumber = $firstContainer;
+                $searchNumber = $firstContainer;
+                $matchedShipment = $recentShipments->first(function ($s) use ($firstContainer) {
+                    return $s->containers && $s->containers->contains(fn($c) => strtoupper((string) $c->container_no) === $firstContainer);
+                });
+
+                try {
+                    $activeTracking = \App\Services\Tracking\TrackingManager::syncTracking(
+                        trackingNumber: $firstContainer,
+                        type: 'container',
+                        shipment: $matchedShipment
+                    );
+                } catch (\Throwable $e) {
+                    $activeTracking = \App\Models\ShipmentTracking::withoutGlobalScopes()
+                        ->with(['events'])
+                        ->where('company_id', $companyId)
+                        ->where('tracking_number', $firstContainer)
+                        ->first();
                 }
             }
         }
@@ -480,7 +592,120 @@ class ClientController extends Controller
 
     public function bookings()
     {
-        return view('client.booking');
+        $user = auth()->user();
+        $companyId = $user->company_id;
+        $customerId = $user->trade_partner_id;
+
+        $ports = \App\Models\Port::orderBy('name')->get(['id', 'name', 'code', 'type']);
+
+        if (!$companyId || !$customerId) {
+            $oceanBookings = collect();
+            $airBookings = collect();
+            $quotes = collect();
+            return view('client.booking', compact('ports', 'oceanBookings', 'airBookings', 'quotes'));
+        }
+
+        $oceanBookings = \App\Models\OceanBooking::with(['pol', 'pod'])
+            ->where('company_id', $companyId)
+            ->where('customer_id', $customerId)
+            ->latest()
+            ->take(15)
+            ->get();
+
+        $airBookings = \App\Models\AirBooking::with(['depPort', 'dstPort'])
+            ->where('company_id', $companyId)
+            ->where('customer_id', $customerId)
+            ->latest()
+            ->take(15)
+            ->get();
+
+        $quotes = \App\Models\Quotation::where('company_id', $companyId)
+            ->where('customer_id', $customerId)
+            ->where('status', '!=', 'Draft')
+            ->latest()
+            ->get(['id', 'quote_no', 'transport_mode', 'pol_id', 'pod_id', 'status']);
+
+        return view('client.booking', compact('ports', 'oceanBookings', 'airBookings', 'quotes'));
+    }
+
+    public function storeBooking(Request $request)
+    {
+        $user = auth()->user();
+        abort_if(!$user || !$user->company_id || !$user->trade_partner_id, 403, 'Your account is not linked to a customer profile.');
+
+        $validated = $request->validate([
+            'mode'         => 'required|in:OCEAN,AIR',
+            'pol_id'       => 'required|integer|exists:ports,id',
+            'pod_id'       => 'required|integer|exists:ports,id',
+            'etd'          => 'nullable|date',
+            'eta'          => array_filter(['nullable', 'date', $request->filled('etd') ? 'after_or_equal:etd' : null]),
+            'ship_mode'    => 'nullable|string|max:30',
+            'cargo_type'   => 'nullable|string|max:50',
+            'pkg_qty'      => 'nullable|numeric|min:0',
+            'weight_kg'    => 'nullable|numeric|min:0',
+            'volume_cbm'   => 'nullable|numeric|min:0',
+            'quotation_no' => 'nullable|string|max:100',
+            'description'  => 'nullable|string|max:1000',
+        ]);
+
+        // Verify quotation_no belongs to this tenant + customer if provided
+        $quotationNo = null;
+        if (!empty($validated['quotation_no'])) {
+            $ownQuote = \App\Models\Quotation::where('company_id', $user->company_id)
+                ->where('customer_id', $user->trade_partner_id)
+                ->where('quote_no', $validated['quotation_no'])
+                ->first();
+            if ($ownQuote) {
+                $quotationNo = $ownQuote->quote_no;
+            }
+        }
+
+        if ($validated['mode'] === 'OCEAN') {
+            $bookingNo = 'OBK-' . date('ymdHis') . '-' . random_int(10, 99);
+            \App\Models\OceanBooking::create([
+                'company_id'        => $user->company_id,
+                'customer_id'       => $user->trade_partner_id,
+                'actual_shipper_id' => $user->trade_partner_id,
+                'booking_no'        => $bookingNo,
+                'booking_date'      => now()->toDateString(),
+                'quotation_no'      => $quotationNo,
+                'pol_id'            => $validated['pol_id'],
+                'pod_id'            => $validated['pod_id'],
+                'etd'               => $validated['etd'] ?? null,
+                'eta'               => $validated['eta'] ?? null,
+                'ship_mode'         => $validated['ship_mode'] ?? 'FCL',
+                'cargo_type'        => $validated['cargo_type'] ?? 'GENERAL CARGO',
+                'pkg_qty'           => $validated['pkg_qty'] ?? 0,
+                'weight_kg'         => $validated['weight_kg'] ?? 0,
+                'measure_cbm'       => $validated['volume_cbm'] ?? 0,
+                'description'       => $validated['description'] ?? null,
+                'remarks'           => 'Submitted via Client Portal by ' . $user->name,
+                'status'            => 'OPEN',
+            ]);
+        } else {
+            $bookingNo = 'ABK-' . date('ymdHis') . '-' . random_int(10, 99);
+            \App\Models\AirBooking::create([
+                'company_id'    => $user->company_id,
+                'customer_id'   => $user->trade_partner_id,
+                'shipper_id'    => $user->trade_partner_id,
+                'booking_no'    => $bookingNo,
+                'booking_date'  => now()->toDateString(),
+                'dep_port_id'   => $validated['pol_id'],
+                'dst_port_id'   => $validated['pod_id'],
+                'etd'           => $validated['etd'] ?? null,
+                'eta'           => $validated['eta'] ?? null,
+                'ship_type'     => $validated['ship_mode'] ?? 'NORMAL',
+                'cargo_type'    => $validated['cargo_type'] ?? 'GENERAL CARGO',
+                'pkg_qty'       => $validated['pkg_qty'] ?? 0,
+                'gross_weight'  => $validated['weight_kg'] ?? 0,
+                'volume'        => $validated['volume_cbm'] ?? 0,
+                'handling_info' => trim(($quotationNo ? "Quote: {$quotationNo}. " : '') . ($validated['description'] ?? '') . ' [Client Portal Request]'),
+                'status'        => 'OPEN',
+            ]);
+        }
+
+        return redirect()->route('client.bookings')
+            ->with('success', "Booking request {$bookingNo} submitted successfully.");
     }
 
     public function documents()
@@ -490,7 +715,68 @@ class ClientController extends Controller
 
     public function requests()
     {
-        return view('client.request');
+        $user = auth()->user();
+        $companyId = $user->company_id;
+        $customerId = $user->trade_partner_id;
+
+        $ports = \App\Models\Port::orderBy('name')->get(['id', 'name', 'code', 'type']);
+
+        if (!$companyId || !$customerId) {
+            $recentRequests = collect();
+            return view('client.request', compact('ports', 'recentRequests'));
+        }
+
+        $recentRequests = \App\Models\Quotation::with(['pol', 'pod'])
+            ->where('company_id', $companyId)
+            ->where('customer_id', $customerId)
+            ->where('status', '!=', 'Draft')
+            ->latest()
+            ->take(15)
+            ->get();
+
+        return view('client.request', compact('ports', 'recentRequests'));
+    }
+
+    public function storeRequest(Request $request)
+    {
+        $user = auth()->user();
+        abort_if(!$user || !$user->company_id || !$user->trade_partner_id, 403, 'Your account is not linked to a customer profile.');
+
+        $validated = $request->validate([
+            'transport_mode' => 'required|in:Ocean,Air',
+            'shipping_type'  => 'required|in:Import,Export',
+            'pol_id'         => 'required|integer|exists:ports,id',
+            'pod_id'         => 'required|integer|exists:ports,id',
+            'commodity'      => 'required|string|max:255',
+            'pkg_qty'        => 'nullable|numeric|min:0',
+            'weight_kg'      => 'nullable|numeric|min:0',
+            'volume_cbm'     => 'nullable|numeric|min:0',
+            'remark'         => 'nullable|string|max:1000',
+        ]);
+
+        $quoteNo = 'RFQ-' . date('ymdHis') . '-' . random_int(10, 99);
+
+        \App\Models\Quotation::create([
+            'company_id'     => $user->company_id,
+            'customer_id'    => $user->trade_partner_id,
+            'created_by_id'  => $user->id,
+            'quote_no'       => $quoteNo,
+            'quote_date'     => now()->toDateString(),
+            'create_date'    => now()->toDateString(),
+            'transport_mode' => $validated['transport_mode'],
+            'shipping_type'  => $validated['shipping_type'],
+            'pol_id'         => $validated['pol_id'],
+            'pod_id'         => $validated['pod_id'],
+            'commodity'      => $validated['commodity'],
+            'pkg_qty'        => $validated['pkg_qty'] ?? 0,
+            'weight_kg'      => $validated['weight_kg'] ?? 0,
+            'volume_cbm'     => $validated['volume_cbm'] ?? 0,
+            'remark'         => $validated['remark'] ?? null,
+            'status'         => 'Pending',
+        ]);
+
+        return redirect()->route('client.requests')
+            ->with('success', "Quotation request {$quoteNo} submitted successfully.");
     }
 
     public function messages()
@@ -503,6 +789,23 @@ class ClientController extends Controller
         $loggedInUser = auth()->user();
         $companyId = $loggedInUser->company_id;
         $customerId = $loggedInUser->trade_partner_id;
+
+        if (!$customerId) {
+            $sortedNotifications = collect();
+            $totalNotifications = 0;
+            $shipmentCount = 0;
+            $milestoneCount = 0;
+            $invoiceCount = 0;
+            $quoteCount = 0;
+            return view('client.notification', compact(
+                'sortedNotifications',
+                'totalNotifications',
+                'shipmentCount',
+                'milestoneCount',
+                'invoiceCount',
+                'quoteCount'
+            ));
+        }
 
         $filterClosure = function ($q) use ($customerId) {
             $q->where('dm_customer_id', $customerId)
@@ -836,7 +1139,13 @@ class ClientController extends Controller
     // % aur _ ko escape kar do taake user wildcard na laga sake
     $like = '%' . addcslashes($q, '%_\\') . '%';
  
-    $companyId = auth()->user()->company_id;
+    $user = auth()->user();
+    $companyId = $user?->company_id;
+    $customerId = $user?->trade_partner_id;
+
+    if (!$customerId || !$companyId) {
+        return response()->json(['results' => []]);
+    }
  
     // id = shipments page ki section id, refs = file_no ke ilawa jin columns mein bhi search ho
     $tabs = [
@@ -850,7 +1159,12 @@ class ClientController extends Controller
  
     foreach ($tabs as $tab) {
         $rows = $tab['model']::query()
-            ->where('company_id', $companyId)            // <-- client.shipments wali hi filter
+            ->where('company_id', $companyId)
+            ->where(function ($sub) use ($customerId) {
+                $sub->where('dm_customer_id', $customerId)
+                    ->orWhere('dm_shipper_id', $customerId)
+                    ->orWhere('dm_consignee_id', $customerId);
+            })
             ->where(function ($w) use ($like, $tab) {
                 $w->where('file_no', 'like', $like);
                 foreach ($tab['refs'] as $col) {

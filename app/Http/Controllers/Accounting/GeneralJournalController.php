@@ -16,9 +16,8 @@ class GeneralJournalController extends Controller
             return $this->ajaxGrid($request);
         }
 
-        $companyId = auth()->user()->company_id ?? null;
-        $query = AccountingJournal::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
-            ->with(['office', 'creator', 'lines']);
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(AccountingJournal::with(['office', 'creator', 'lines']), $companyId);
         $query = $this->applyFilters($query, $request);
         $entries = $query->orderByDesc('entry_date')->orderByDesc('id')->paginate(25);
 
@@ -29,9 +28,8 @@ class GeneralJournalController extends Controller
 
     private function ajaxGrid(Request $request)
     {
-        $companyId = auth()->user()->company_id ?? null;
-        $query = AccountingJournal::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
-            ->with(['office', 'creator', 'lines']);
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(AccountingJournal::with(['office', 'creator', 'lines']), $companyId);
         $query = $this->applyFilters($query, $request);
         $entries = $query->orderByDesc('entry_date')->orderByDesc('id')->paginate(25);
 
@@ -127,8 +125,8 @@ class GeneralJournalController extends Controller
             return response()->json(['success' => false, 'message' => 'No entries selected.']);
         }
 
-        $companyId = auth()->user()->company_id ?? null;
-        $entries = AccountingJournal::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
+        $companyId = $this->getCompanyId(false);
+        $entries = $this->scopeTenant(AccountingJournal::query(), $companyId)
             ->whereIn('id', $ids)->get();
         foreach ($entries as $entry) {
             $status = strtoupper($entry->status ?? 'POSTED');
@@ -150,9 +148,8 @@ class GeneralJournalController extends Controller
 
     private function getEntries(Request $request)
     {
-        $companyId = auth()->user()->company_id ?? null;
-        $query = AccountingJournal::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
-            ->with(['office', 'creator', 'lines']);
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(AccountingJournal::with(['office', 'creator', 'lines']), $companyId);
         $query = $this->applyFilters($query, $request);
         $entries = $query->orderByDesc('entry_date')->orderByDesc('id')->get();
         return compact('entries');

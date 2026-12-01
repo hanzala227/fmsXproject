@@ -29,10 +29,10 @@ class RevenueCostController extends Controller
 
     public function index()
     {
-        $companyId     = auth()->user()?->company_id;
+        $companyId     = $this->getCompanyId(false);
         $offices       = Office::where('is_active', true)->orderBy('name')->get();
-        $users         = User::when($companyId, fn($q) => $q->where('company_id', $companyId))->orderBy('name')->get();
-        $tradePartners = TradePartner::when($companyId, fn($q) => $q->where('company_id', $companyId))->orderBy('name')->get();
+        $users         = $this->scopeTenant(User::query(), $companyId)->orderBy('name')->get();
+        $tradePartners = $this->scopeTenant(TradePartner::query(), $companyId)->orderBy('name')->get();
 
         return view('accounting.revenue-cost', compact('offices', 'users', 'tradePartners'));
     }
@@ -66,10 +66,10 @@ class RevenueCostController extends Controller
         $billToId      = $request->input('bill_to_id');
         $salesPersonId = $request->input('sales_person_id');
         $reportType    = $request->input('report_type', 'summary');
-        $companyId     = auth()->user()->company_id ?? 1;
+        $companyId     = $this->getCompanyId();
 
         // Currency conversion helper to base USD
-        $toUSD = function ($amount, $currCode, $modelRate = null) {
+        $toUSD = function ($amount, $currCode, $modelRate = null) use ($companyId) {
             if ($modelRate && (float) $modelRate > 0) {
                 return ((float) $modelRate != 1.0) ? round(((float) $amount) / (float) $modelRate, 2) : (float) $amount;
             }
@@ -78,6 +78,7 @@ class RevenueCostController extends Controller
 
             $rate = 1.0;
             $rateRecord = DB::table('currency_rates')
+                ->where('company_id', $companyId)
                 ->where('from_currency', $currCode)
                 ->where('to_currency', 'USD')
                 ->orderByDesc('as_of_date')
@@ -163,13 +164,19 @@ class RevenueCostController extends Controller
             $basePaid   = $toUSD($totalPaid, $currCode, $invoice->exchange_rate);
 
             // In Revenue (AR), CN is negative; In Cost (AP), DN/CN is negative
-            if ($invType === 'AR') {
-                $netAmount = $isCN ? -$baseAmount : $baseAmount;
+            $isCreditAdjustment = ($invType === 'AR' && $isCN) || ($invType === 'AP' && ($isDN || $isCN));
+            if ($isCreditAdjustment) {
+                $netAmount = -$baseAmount;
+                // For credit notes/debit notes, payments reduce the outstanding obligation
+                // balance = -(invoiceAmount - paidAmount) i.e. the negative of what's still owed
+                $balance = -(max(0.0, $baseAmount - $basePaid));
             } else {
-                $netAmount = ($isDN || $isCN) ? -$baseAmount : $baseAmount;
+                $netAmount = $baseAmount;
+                $balance = $baseAmount - $basePaid;
             }
-            $balance = $netAmount - $basePaid;
-            if (strtoupper($invoice->status ?? '') === 'PAID' || abs($balance) <= 0.01) {
+            if (strtoupper($invoice->status ?? '') === 'PAID' && abs($balance) <= 0.01) {
+                $balance = 0.0;
+            } elseif (abs($balance) <= 0.01) {
                 $balance = 0.0;
             }
 

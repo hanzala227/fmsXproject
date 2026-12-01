@@ -16,8 +16,15 @@ class ProfileController extends Controller
      */
     public function edit(Request $request): View
     {
+        $user = $request->user();
+        $timezones = \App\Services\TimezoneService::getTimezones();
+        $currentTimezone = $user?->getSetting('timezone') 
+            ?: ($user?->company?->timezone ?: config('app.timezone', 'UTC'));
+
         return view('profile.edit', [
-            'user' => $request->user(),
+            'user' => $user,
+            'timezones' => $timezones,
+            'currentTimezone' => $currentTimezone,
         ]);
     }
 
@@ -34,6 +41,14 @@ class ProfileController extends Controller
 
         $request->user()->save();
 
+        if ($request->filled('timezone')) {
+            $tz = $request->input('timezone');
+            $request->user()->setSetting('timezone', $tz);
+            if ($request->user()->company) {
+                $request->user()->company->update(['timezone' => $tz]);
+            }
+        }
+
         return Redirect::route('profile.edit')->with('status', 'profile-updated');
     }
 
@@ -42,6 +57,11 @@ class ProfileController extends Controller
      */
     public function updateEmailSettings(Request $request): RedirectResponse
     {
+        $user = $request->user();
+        if (!$user || (!$user->isAdmin() && !$user->isSuperAdmin())) {
+            abort(403, 'Unauthorized. Only company administrators can configure company email settings.');
+        }
+
         $request->validate([
             'smtp_username' => 'required|email',
             'smtp_password' => 'nullable|string'

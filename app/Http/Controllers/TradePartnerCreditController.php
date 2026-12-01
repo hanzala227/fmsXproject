@@ -10,6 +10,7 @@ use App\Http\Requests\StoreTradePartnerCreditRequest;
 use App\Http\Requests\UpdateTradePartnerCreditRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class TradePartnerCreditController extends Controller
 {
@@ -213,8 +214,15 @@ class TradePartnerCreditController extends Controller
      */
     public function storeGroup(Request $request)
     {
+        $companyId = $this->getCompanyId();
+
         $validated = $request->validate([
-            'name' => 'required|string|max:255|unique:credit_limit_groups,name',
+            'name' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('credit_limit_groups', 'name')->where('company_id', $companyId),
+            ],
             'description' => 'nullable|string|max:500',
             'payment_type' => 'nullable|string|in:COD,CREDIT,PREPAID,COLLECT',
             'credit_term_unit' => 'nullable|string|max:50',
@@ -222,6 +230,7 @@ class TradePartnerCreditController extends Controller
             'credit_limit' => 'nullable|numeric|min:0|max:9999999999.99',
         ]);
 
+        $validated['company_id'] = $companyId;
         $group = CreditLimitGroup::create($validated);
 
         return response()->json([
@@ -236,8 +245,17 @@ class TradePartnerCreditController extends Controller
      */
     public function updateGroup(Request $request, CreditLimitGroup $group)
     {
+        $companyId = $group->company_id ?: $this->getCompanyId();
+
         $validated = $request->validate([
-            'name' => 'required|string|max:255|unique:credit_limit_groups,name,' . $group->id,
+            'name' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('credit_limit_groups', 'name')
+                    ->where('company_id', $companyId)
+                    ->ignore($group->id),
+            ],
             'description' => 'nullable|string|max:500',
             'payment_type' => 'nullable|string|in:COD,CREDIT,PREPAID,COLLECT',
             'credit_term_unit' => 'nullable|string|max:50',

@@ -16,9 +16,13 @@ class CustomerQuoteController extends Controller
 
         abort_if(!$loggedInUser, 403);
         abort_if(!$loggedInUser->company_id, 403);
-        abort_if(!$loggedInUser->trade_partner_id, 403);
 
-        return DB::table('quotations as quotation')
+        $query = DB::table('quotations as quotation');
+        if (!$loggedInUser->trade_partner_id) {
+            $query->whereRaw('1 = 0');
+        }
+
+        return $query
 
             // POL
             ->leftJoin(

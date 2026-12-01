@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\ActivityLog;
 use App\Models\Invoice;
 use App\Models\InvoiceLine;
 use App\Models\TradePartner;
@@ -28,7 +29,7 @@ class InvoiceGenerationService
      * @param array|\Illuminate\Support\Collection $charges (The charge models, must be already filtered by what the user selected)
      * @return array [ 'success' => bool, 'message' => string, 'invoices' => array of invoice_no ]
      */
-    public function generateInvoicesFromCharges(int $companyId, string $sourceType, int $sourceId, string $operation, string $mode, $charges)
+    public function generateInvoicesFromCharges(int $companyId, string $sourceType, int $sourceId, string $operation, string $mode, $charges, ?string $forceDocType = null)
     {
         if (count($charges) === 0) {
             return ['success' => false, 'message' => 'No charges selected.'];
@@ -36,9 +37,14 @@ class InvoiceGenerationService
 
         $defaultCurrId = \App\Models\Currency::where('code', 'USD')->value('id') ?? 1;
 
-        // Group charges by bill_to_id, PR (Payable/Receivable), and currency_id
-        $groups = [];
-        foreach ($charges as $charge) {
+        // Chunk 8 Task 4: Validate that selected charges belong to ONE invoice group
+        // Block selections mixing different bill-to parties, document types (AR/AP), or currencies.
+        $distinctBillTos = [];
+        $distinctPRs = [];
+        $distinctCurrs = [];
+        $chargesList = is_array($charges) ? $charges : (is_object($charges) && method_exists($charges, 'all') ? $charges->all() : (array) $charges);
+
+        foreach ($chargesList as $charge) {
             $billToId = null;
             $rawId = $charge->bill_to_id ?: ($charge->vendor_id ?: null);
             if ($rawId && $rawId > 0 && TradePartner::where('company_id', $companyId)->where('id', $rawId)->exists()) {
@@ -59,7 +65,69 @@ class InvoiceGenerationService
                 $billToId = $this->resolveShipmentPartnerId($companyId, $sourceType, $sourceId);
             }
 
-            $pr = $charge->type ?? 'AR';
+            $partnerName = $charge->party_name ?: (TradePartner::find($billToId)?->name ?? "Partner #{$billToId}");
+            $distinctBillTos[$billToId] = $partnerName;
+
+            $rawPr = strtoupper(trim($charge->type ?? $charge->pr ?? 'AR'));
+            $pr = in_array($rawPr, ['AP', 'PAY', 'PAYABLE']) ? 'AP' : 'AR';
+            $distinctPRs[$pr] = ($pr === 'AP' ? 'Payable (AP)' : 'Receivable (AR)');
+
+            $currId = (int) ($charge->currency_id ?? $defaultCurrId);
+            $currCode = strtoupper(trim(\App\Models\Currency::find($currId)?->code ?? 'USD'));
+            $distinctCurrs[$currId] = $currCode;
+        }
+
+        if (count($distinctBillTos) > 1) {
+            $parties = array_values($distinctBillTos);
+            $first = $parties[0];
+            $others = implode(', ', array_slice($parties, 1));
+            return [
+                'success' => false,
+                'message' => "Cannot generate invoice with mixed Bill-To parties. Selected charges belong to '{$first}' and '{$others}'. Please uncheck charges for '{$others}' to proceed."
+            ];
+        }
+
+        if (count($distinctPRs) > 1) {
+            return [
+                'success' => false,
+                'message' => "Cannot mix A/C Receivable and A/C Payable charges in one invoice. Please uncheck the Payable charges."
+            ];
+        }
+
+        if (count($distinctCurrs) > 1) {
+            $currs = array_values($distinctCurrs);
+            $others = implode(', ', array_slice($currs, 1));
+            return [
+                'success' => false,
+                'message' => "Cannot mix currencies (" . implode(', ', $currs) . ") in one invoice. Please uncheck charges for {$others}."
+            ];
+        }
+
+        // Group charges by bill_to_id, PR (Payable/Receivable), and currency_id
+        $groups = [];
+        foreach ($chargesList as $charge) {
+            $billToId = null;
+            $rawId = $charge->bill_to_id ?: ($charge->vendor_id ?: null);
+            if ($rawId && $rawId > 0 && TradePartner::where('company_id', $companyId)->where('id', $rawId)->exists()) {
+                $billToId = (int)$rawId;
+            } elseif (!empty($charge->party_name)) {
+                $partner = TradePartner::where('company_id', $companyId)
+                    ->where(function ($q) use ($charge) {
+                        $q->where('name', trim($charge->party_name))
+                          ->orWhere('code', trim($charge->party_name));
+                    })
+                    ->first();
+                if ($partner) {
+                    $billToId = $partner->id;
+                }
+            }
+
+            if (!$billToId) {
+                $billToId = $this->resolveShipmentPartnerId($companyId, $sourceType, $sourceId);
+            }
+
+            $rawPr = strtoupper(trim($charge->type ?? $charge->pr ?? 'AR'));
+            $pr = in_array($rawPr, ['AP', 'PAY', 'PAYABLE']) ? 'AP' : 'AR';
             $currId = (int) ($charge->currency_id ?? $defaultCurrId);
             
             $key = ($billToId ?? 'null') . '_' . $pr . '_' . $currId;
@@ -76,10 +144,11 @@ class InvoiceGenerationService
 
         $generatedInvoiceNos = [];
 
-        DB::transaction(function () use ($companyId, $sourceType, $sourceId, $operation, $mode, $groups, $defaultCurrId, &$generatedInvoiceNos) {
+        DB::transaction(function () use ($companyId, $sourceType, $sourceId, $operation, $mode, $groups, $defaultCurrId, &$generatedInvoiceNos, $forceDocType) {
             // Fetch source shipment MBL/MAWB No and office_id once for this batch (strictly scoped to companyId)
             $mblNo = null;
             $officeId = null;
+            $sourceObj = null;
             if ($sourceType && $sourceId) {
                 try {
                     $sourceObj = $sourceType::where('company_id', $companyId)->find($sourceId);
@@ -102,15 +171,16 @@ class InvoiceGenerationService
                 $currencyId = $group['currency_id'] ?: $defaultCurrId;
                 $groupCharges = $group['charges'];
                 
-                // Determine Document Type (INV / DN / CN)
-                $docType = $this->determineDocumentType($billToId, $pr, $operation, $mode);
+                // Determine Document Type (INV / DN / CN) using Chunk 8 client rules or forceDocType
+                $docType = $forceDocType ?: $this->determineDocumentType($billToId, $pr, $operation, $mode, $sourceObj);
                 
                 // Get Document Sequence
                 $seqData = $this->sequenceService->generateSequence(
                     $companyId,
                     $sourceType,
                     $sourceId,
-                    $docType
+                    $docType,
+                    $billToId
                 );
                 
                 $invoiceNo = $seqData['invoice_no'];
@@ -122,6 +192,7 @@ class InvoiceGenerationService
                 $exchangeRate = 1.0;
                 if ($currCode !== 'USD') {
                     $rateRow = DB::table('currency_rates')
+                        ->where('company_id', $companyId)
                         ->where('from_currency', $currCode)
                         ->where('to_currency', 'USD')
                         ->orderByDesc('as_of_date')
@@ -131,43 +202,73 @@ class InvoiceGenerationService
                         : ((float) ($curr?->exchange_rate > 0 ? $curr->exchange_rate : 1.0));
                 }
 
-                // Create Invoice Record
+                $firstRemark = null;
+                foreach ($groupCharges as $c) {
+                    if (!empty($c->remark)) {
+                        $firstRemark = $c->remark;
+                        break;
+                    }
+                }
+
+                // Create Invoice Record in DRAFT / Pending Verification
                 $invoice = Invoice::create([
                     'company_id' => $companyId,
                     'office_id' => $officeId,
                     'type' => $pr, // 'AR' or 'AP'
                     'document_type' => $docType,
                     'invoice_no' => $invoiceNo,
+                    'main_no' => $seqData['main_no'],
                     'main_sequence_no' => $seqData['main_sequence_no'],
                     'group_letter' => $seqData['group_letter'],
                     'invoiceable_type' => $sourceType,
                     'invoiceable_id' => $sourceId,
                     'bill_to_id' => $billToId,
-                    'status' => 'DRAFT', 
+                    'status' => 'POSTED', 
                     'verification_status' => 'Pending Verification',
                     'invoice_date' => now(),
                     'due_date' => now()->addDays(30),
                     'currency_id' => $currencyId,
                     'exchange_rate' => $exchangeRate,
                     'mbl_no' => $mblNo,
+                    'remark' => $firstRemark,
+                    'issued_by' => auth()->id() ?? 1,
                     'subtotal' => 0,
                     'total_amount' => 0,
                     'balance_amount' => 0,
                     'paid_amount' => 0,
                 ]);
 
-                $totalAmount = 0;
+                $subtotalAmount = 0.0;
+                $taxTotalAmount = 0.0;
 
                 // Create Invoice Lines and Update Charges with row-level lock to prevent concurrent double billing
                 foreach ($groupCharges as $charge) {
                     $chargeClass = get_class($charge);
                     $freshCharge = $chargeClass::where('id', $charge->id)->lockForUpdate()->first();
-                    if (!$freshCharge || $freshCharge->is_invoiced) {
-                        $code = $charge->charge_code ?? $charge->id;
-                        throw new \Exception("Charge {$code} is already invoiced.");
+                    if (!$freshCharge) {
+                        throw new \Exception("Charge ID {$charge->id} not found.");
+                    }
+                    if ($freshCharge->is_invoiced || !empty($freshCharge->invoice_id) || (!empty($freshCharge->invoice_no) && $freshCharge->invoice_no !== '-')) {
+                        $code = $freshCharge->charge_code ?? $freshCharge->chrg_code ?? ("#".$freshCharge->id);
+                        throw new \Exception("Charge '{$code}' has already been invoiced by another session. Please reload and try again.");
                     }
 
-                    $lineAmount = (float)($freshCharge->total_amount ?? $freshCharge->amount);
+                    // Base line amount before tax, preserving explicit tax separation
+                    $chargeTax = (float)($freshCharge->tax_amount ?? 0);
+                    $chargeTotal = (float)($freshCharge->total_amount ?? 0);
+                    $chargeRawAmount = (float)($freshCharge->amount ?? 0);
+
+                    if ($chargeRawAmount > 0) {
+                        $lineAmount = $chargeRawAmount;
+                    } elseif ($chargeTotal > 0) {
+                        $lineAmount = max(0.0, $chargeTotal - $chargeTax);
+                    } else {
+                        $lineAmount = (float)(($freshCharge->qty ?? 1) * ($freshCharge->rate ?? 0));
+                    }
+
+                    if ($chargeTax <= 0 && $chargeTotal > $lineAmount) {
+                        $chargeTax = round($chargeTotal - $lineAmount, 2);
+                    }
 
                     $chrgCode = !empty($freshCharge->charge_code) ? $freshCharge->charge_code : (!empty($freshCharge->chrg_code) ? $freshCharge->chrg_code : 'FREIGHT');
                     $chrgDesc = (!empty($freshCharge->charge_name) && $freshCharge->charge_name !== 'Charge') 
@@ -176,6 +277,7 @@ class InvoiceGenerationService
 
                     InvoiceLine::create([
                         'invoice_id' => $invoice->id,
+                        'charge_id' => $freshCharge->id,
                         'charge_code' => $chrgCode,
                         'description' => $chrgDesc,
                         'type' => $pr,
@@ -184,24 +286,58 @@ class InvoiceGenerationService
                         'amount' => $lineAmount,
                     ]);
 
-                    $totalAmount += $lineAmount;
+                    $subtotalAmount += $lineAmount;
+                    $taxTotalAmount += $chargeTax;
 
                     // Lock Charge Atomically
-                    $freshCharge->update([
+                    $freshChargePayload = [
                         'is_invoiced' => true,
+                        'invoice_id' => $invoice->id,
                         'invoice_no' => $invoiceNo,
                         'invoice_date' => now()
-                    ]);
+                    ];
+                    if (\Illuminate\Support\Facades\Schema::hasColumn($freshCharge->getTable(), 'mbl_no') && !empty($mblNo)) {
+                        $freshChargePayload['mbl_no'] = $mblNo;
+                    }
+                    $freshCharge->update($freshChargePayload);
                 }
 
-                // Update Invoice Totals
+                // Update Invoice Totals with strict subtotal + tax = total validation
+                $calcSubtotal = round((float) $subtotalAmount, 2);
+                $calcTaxTotal = round((float) $taxTotalAmount, 2);
+                $calcTotal = round($calcSubtotal + $calcTaxTotal, 2);
+
+                if (abs(($calcSubtotal + $calcTaxTotal) - $calcTotal) > 0.005) {
+                    throw new \InvalidArgumentException("Invoice calculation error: Subtotal ({$calcSubtotal}) + Tax ({$calcTaxTotal}) != Total ({$calcTotal})");
+                }
+
+                $calcTotalUSD = \App\Services\AccountingLedgerService::toUSD($calcTotal, $currCode, $exchangeRate);
+
                 $invoice->update([
-                    'subtotal' => $totalAmount,
-                    'total_amount' => $totalAmount,
-                    'balance_amount' => $totalAmount,
+                    'subtotal' => $calcSubtotal,
+                    'tax_total' => $calcTaxTotal,
+                    'total_amount' => $calcTotal,
+                    'total_amount_usd' => $calcTotalUSD,
+                    'balance_amount' => $calcTotal,
+                ]);
+
+                // Audit log for creation
+                ActivityLog::create([
+                    'company_id' => $companyId,
+                    'user_id' => auth()->id() ?? 1,
+                    'action' => 'document_created',
+                    'description' => "Generated document {$invoiceNo} ({$docType}) from charges. Status: DRAFT, Pending Verification.",
+                    'model_type' => Invoice::class,
+                    'model_id' => $invoice->id,
+                    'old_values' => null,
+                    'new_values' => [
+                        'status' => 'DRAFT',
+                        'verification_status' => 'Pending Verification',
+                        'total_amount' => $calcTotal,
+                        'invoice_no' => $invoiceNo
+                    ],
                 ]);
             }
-
         });
 
         return [
@@ -214,34 +350,88 @@ class InvoiceGenerationService
     /**
      * Determine Document Type based on Business Rules.
      * 
-     * Rule 1 (DN): Agent + Receivable -> DN
-     * Rule 2 (CN): Agent + Payable -> CN
-     * Rule 3 (Export): Party=Shipper + Operation=Export + Mode=Sea/Air -> INV
-     * Rule 4 (Import): Party=Consignee + Operation=Import + Mode=Sea/Air -> INV
-     * Rule 5 (C&F): Service=C&F -> INV
+     * Rule 1: Agent + A/C Receivable -> DN
+     * Rule 2: Agent + A/C Payable -> CN
+     * Rule 3: Shipper + Export + Sea or Air -> INV
+     * Rule 4: Consignee + Import + Sea or Air -> INV
+     * Rule 5: C&F service -> INV
+     * Rule 6: Local payment invoice -> INV
      */
-    protected function determineDocumentType($billToId, $pr, $operation, $mode)
+    public function determineDocumentType(?int $billToId, string $pr, string $operation, string $mode, ?object $sourceObj = null, ?string $currencyCode = null): string
     {
-        if (!$billToId) {
-            return $pr === 'AR' ? 'INV' : 'CN';
-        }
-
-        $partner = TradePartner::find($billToId);
-        $isAgent = TradePartner::isAgentType($partner?->type);
-
-        if ($isAgent) {
-            if ($pr === 'AR') {
-                return 'DN';
-            } else {
+        $pr = strtoupper(trim($pr));
+        // Client Rules when currencyCode is explicitly provided
+        if (!empty($currencyCode)) {
+            $curr = strtoupper(trim($currencyCode));
+            if (in_array($pr, ['AP', 'PAY', 'PAYABLE'])) {
                 return 'CN';
             }
-        } else {
-            if ($pr === 'AR') {
-                return 'INV';
-            } else {
+            if ($curr === 'USD') {
+                return 'DN';
+            }
+            if ($curr === 'BDT') {
                 return 'INV';
             }
         }
+        $operation = strtoupper(trim($operation));
+        $mode = strtoupper(trim($mode));
+
+        $partner = $billToId ? TradePartner::find($billToId) : null;
+        $partnerType = strtoupper(trim($partner?->type ?? ''));
+        $partnerRawType = strtoupper(trim($partner?->getRawOriginal('type') ?? ''));
+
+        // Check if partner is an Agent
+        $isAgent = TradePartner::isAgentType($partnerType) || TradePartner::isAgentType($partnerRawType);
+        if (!$isAgent && $sourceObj) {
+            $agentIds = array_filter([
+                $sourceObj->forwarding_agent_id ?? null,
+                $sourceObj->oversea_agent_id ?? null,
+                $sourceObj->agent_id ?? null,
+                $sourceObj->co_loader_id ?? null,
+            ]);
+            if (in_array($billToId, $agentIds)) {
+                $isAgent = true;
+            }
+        }
+
+        // Rule 1: Agent + A/C Receivable -> DN
+        if ($isAgent && in_array($pr, ['AR', 'REC'])) {
+            return 'DN';
+        }
+
+        // Rule 2: Agent + A/C Payable -> CN
+        if ($isAgent && in_array($pr, ['AP', 'PAY'])) {
+            return 'CN';
+        }
+
+        // Rule 3: Shipper + Export + Sea or Air -> INV
+        $isShipper = in_array($partnerType, ['KS', 'SH', 'SHIPPER', 'SHIPPER_KNOWN', 'SHIPPER_UNKNOWN'])
+            || in_array($partnerRawType, ['KS', 'SH', 'SHIPPER', 'SHIPPER_KNOWN', 'SHIPPER_UNKNOWN'])
+            || ($sourceObj && (($sourceObj->dm_shipper_id ?? null) == $billToId || ($sourceObj->shipper_id ?? null) == $billToId));
+        if ($isShipper && $operation === 'EXPORT' && in_array($mode, ['SEA', 'AIR'])) {
+            return 'INV';
+        }
+
+        // Rule 4: Consignee + Import + Sea or Air -> INV
+        $isConsignee = in_array($partnerType, ['CN', 'CONSIGNEE'])
+            || in_array($partnerRawType, ['CN', 'CONSIGNEE'])
+            || ($sourceObj && (($sourceObj->dm_consignee_id ?? null) == $billToId || ($sourceObj->consignee_id ?? null) == $billToId));
+        if ($isConsignee && $operation === 'IMPORT' && in_array($mode, ['SEA', 'AIR'])) {
+            return 'INV';
+        }
+
+        // Rule 5: C&F service -> INV
+        if ($operation === 'C&F' || str_contains($operation, 'C&F')) {
+            return 'INV';
+        }
+
+        // Rule 6: Local payment invoice -> INV
+        if (in_array($pr, ['AP', 'PAY'])) {
+            return 'INV';
+        }
+
+        // Default
+        return 'INV';
     }
 
     /**

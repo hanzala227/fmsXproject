@@ -5,10 +5,13 @@ namespace Tests\Feature;
 use App\Models\User;
 use App\Models\HblTemplate;
 use App\Models\OceanExportHbl;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class HblTemplatesTest extends TestCase
 {
+    use RefreshDatabase;
+
     protected function getAuthenticatedUser()
     {
         return User::first() ?: User::factory()->create();
@@ -78,13 +81,15 @@ class HblTemplatesTest extends TestCase
         $hbl = OceanExportHbl::first();
         $template = HblTemplate::first();
 
-        if ($hbl && $template) {
-            $response = $this->actingAs($user)
-                             ->getJson("/api/ocean-export/{$hbl->ocean_export_id}/hbl/{$hbl->id}/render?template_id={$template->id}");
-
-            $response->assertStatus(200);
-            $response->assertJsonStructure(['html', 'css', 'template_id', 'template_name']);
+        if (!$hbl || !$template) {
+            $this->markTestSkipped('OceanExportHbl or HblTemplate not available.');
         }
+
+        $response = $this->actingAs($user)
+                         ->getJson("/api/ocean-export/{$hbl->ocean_export_id}/hbl/{$hbl->id}/render?template_id={$template->id}");
+
+        $response->assertStatus(200);
+        $response->assertJsonStructure(['html', 'css', 'template_id', 'template_name']);
     }
 
     public function test_can_save_selected_template_on_hbl(): void
@@ -94,19 +99,21 @@ class HblTemplatesTest extends TestCase
         $hbl = OceanExportHbl::first();
         $template = HblTemplate::first();
 
-        if ($hbl && $template) {
-            $response = $this->actingAs($user)
-                             ->postJson("/api/ocean-export/hbl/{$hbl->id}/save-template", [
-                                 'template_id' => $template->id
-                             ]);
-
-            $response->assertStatus(200);
-            $response->assertJsonPath('success', true);
-            
-            $this->assertDatabaseHas('ocean_export_hbls', [
-                'id' => $hbl->id,
-                'hbl_template_id' => $template->id
-            ]);
+        if (!$hbl || !$template) {
+            $this->markTestSkipped('OceanExportHbl or HblTemplate not available.');
         }
+
+        $response = $this->actingAs($user)
+                         ->postJson("/api/ocean-export/hbl/{$hbl->id}/save-template", [
+                             'template_id' => $template->id
+                         ]);
+
+        $response->assertStatus(200);
+        $response->assertJsonPath('success', true);
+        
+        $this->assertDatabaseHas('ocean_export_hbls', [
+            'id' => $hbl->id,
+            'hbl_template_id' => $template->id
+        ]);
     }
 }

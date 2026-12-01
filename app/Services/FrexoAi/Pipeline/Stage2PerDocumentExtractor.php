@@ -13,9 +13,21 @@ class Stage2PerDocumentExtractor
 {
     protected GeminiClientInterface $client;
 
+    /** @var array{prompt_tokens: int, completion_tokens: int, total_tokens: int} */
+    protected array $totalUsage = [
+        'prompt_tokens' => 0,
+        'completion_tokens' => 0,
+        'total_tokens' => 0,
+    ];
+
     public function __construct(GeminiClientInterface $client)
     {
         $this->client = $client;
+    }
+
+    public function getTotalUsage(): array
+    {
+        return $this->totalUsage;
     }
 
     /**
@@ -88,6 +100,14 @@ class Stage2PerDocumentExtractor
 
             try {
                 $rawJson = $this->client->generateStructuredContent($system, $userContents, $schema);
+
+                if (method_exists($this->client, 'getLastUsage')) {
+                    $u = $this->client->getLastUsage();
+                    $this->totalUsage['prompt_tokens'] += (int) ($u['prompt_tokens'] ?? 0);
+                    $this->totalUsage['completion_tokens'] += (int) ($u['completion_tokens'] ?? 0);
+                    $this->totalUsage['total_tokens'] += (int) ($u['total_tokens'] ?? 0);
+                }
+
                 $decoded = json_decode($rawJson, true);
 
                 // Maximum one repair attempt for malformed JSON

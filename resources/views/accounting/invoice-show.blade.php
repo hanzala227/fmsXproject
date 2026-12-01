@@ -13,76 +13,195 @@
     @endphp
     @push('styles')
     <style>
-        .page-content { padding: 8px 12px; background: #eef1f5; min-height: calc(100vh - 50px); font-family: 'Inter', 'Open Sans', sans-serif !important; }
-        .portlet.light { background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 4px; margin-bottom: 10px !important; box-shadow: 0 1px 2px rgba(0,0,0,0.02); overflow: hidden; }
-        .portlet-title { padding: 4px 10px; border-bottom: 1px solid #e2e8f0; display: flex; align-items: center; justify-content: space-between; min-height: 26px; background-color: #f8fafc; }
-        .portlet-body { padding: 8px 10px; }
-        .caption-subject { color: #3b82f6; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
+        .page-content { padding: 10px 16px; background: #f1f5f9; min-height: calc(100vh - 50px); font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important; }
+        .portlet.light { background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; margin-bottom: 12px !important; box-shadow: 0 1px 3px rgba(0,0,0,0.03); overflow: hidden; }
+        .portlet-title { padding: 8px 14px; border-bottom: 1px solid #e2e8f0; display: flex; align-items: center; justify-content: space-between; min-height: 34px; background-color: #f8fafc; }
+        .portlet-body { padding: 12px 14px; }
+        .caption-subject { color: #1e3a8a; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; display: inline-flex; align-items: center; gap: 6px; }
 
-        .btn-freightx { background: #3b82f6; color: #fff !important; border: none; padding: 4px 10px; border-radius: 3px; font-size: 10px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; transition: all 0.2s ease; box-shadow: 0 1px 2px rgba(59, 130, 246, 0.2); }
-        .btn-freightx:hover { background: #2563eb; transform: translateY(-1px); box-shadow: 0 4px 6px rgba(59, 130, 246, 0.25); }
-        .btn-default-gf { background: #ffffff; border: 1px solid #cbd5e1; color: #334155; padding: 3px 8px; font-size: 10px; border-radius: 3px; cursor: pointer; font-weight: 600; transition: all 0.2s ease; display: inline-flex; align-items: center; gap: 4px; text-decoration: none; }
-        .btn-default-gf:hover { background: #f8fafc; border-color: #94a3b8; color: #0f172a; }
+        /* Unified Modern Action Buttons */
+        .btn-ui {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            height: 30px;
+            padding: 0 12px;
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            border-radius: 4px;
+            border: 1px solid transparent;
+            cursor: pointer;
+            text-decoration: none !important;
+            transition: all 0.15s ease-in-out;
+            white-space: nowrap;
+            line-height: 1;
+            box-sizing: border-box;
+        }
+        .btn-ui-primary {
+            background: #2563eb;
+            color: #ffffff !important;
+            border-color: #1d4ed8;
+            box-shadow: 0 1px 2px rgba(37, 99, 235, 0.2);
+        }
+        .btn-ui-primary:hover {
+            background: #1d4ed8;
+            border-color: #1e40af;
+        }
+        .btn-ui-secondary {
+            background: #ffffff;
+            color: #334155 !important;
+            border-color: #cbd5e1;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+        }
+        .btn-ui-secondary:hover {
+            background: #f8fafc;
+            border-color: #94a3b8;
+            color: #0f172a !important;
+        }
+        .btn-ui-danger {
+            background: #ffffff;
+            color: #dc2626 !important;
+            border-color: #fecaca;
+        }
+        .btn-ui-danger:hover {
+            background: #fef2f2;
+            border-color: #ef4444;
+            color: #b91c1c !important;
+        }
+        .btn-ui-locked {
+            background: #f8fafc;
+            color: #64748b !important;
+            border-color: #e2e8f0;
+            cursor: not-allowed;
+            opacity: 0.85;
+        }
 
-        .btn-tool { background: #fff; border: 1px solid #cbd5e1; padding: 2px 8px; font-size: 10px; color: #334155; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; height: 22px; border-radius: 2px; transition: all 0.15s; text-decoration: none; }
-        .btn-tool:hover:not(:disabled) { background: #f1f5f9; border-color: #94a3b8; }
-        .btn-tool:disabled { opacity: 0.4; cursor: not-allowed; }
-        .btn-tool.green { background: #3b82f6 !important; color: #fff !important; border-color: #2563eb !important; font-weight: 600; }
-        .btn-tool.green:hover { background: #2563eb !important; }
-        .btn-tool.danger { background: #ef4444 !important; color: #fff !important; border-color: #dc2626 !important; }
-        .btn-tool.danger:hover { background: #dc2626 !important; }
+        /* Split Dropdown Group */
+        .ui-dropdown-wrapper {
+            position: relative;
+            display: inline-flex;
+            vertical-align: middle;
+        }
+        .btn-split-main {
+            border-top-right-radius: 0;
+            border-bottom-right-radius: 0;
+            border-right: none;
+        }
+        .btn-split-toggle {
+            border-top-left-radius: 0;
+            border-bottom-left-radius: 0;
+            padding: 0 8px;
+        }
+        .ui-dropdown-menu {
+            display: none;
+            position: absolute;
+            top: calc(100% + 4px);
+            right: 0;
+            z-index: 1050;
+            min-width: 220px;
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.12), 0 8px 10px -6px rgba(0, 0, 0, 0.05);
+            padding: 4px;
+            list-style: none;
+            margin: 0;
+        }
+        .ui-dropdown-menu.show {
+            display: block;
+        }
+        .ui-dropdown-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 7px 10px;
+            font-size: 11.5px;
+            font-weight: 500;
+            color: #334155;
+            text-decoration: none !important;
+            border-radius: 4px;
+            transition: background 0.12s ease;
+        }
+        .ui-dropdown-item:hover {
+            background: #f1f5f9;
+            color: #0f172a;
+        }
+        .ui-dropdown-item i {
+            width: 14px;
+            text-align: center;
+            color: #64748b;
+            font-size: 12px;
+        }
+        .ui-dropdown-divider {
+            height: 1px;
+            background: #f1f5f9;
+            margin: 4px 0;
+        }
 
-        .table-custom { width: 100%; border-collapse: collapse; font-size: 10px; background: #ffffff; }
-        .table-custom thead th { text-align: left; padding: 5px 6px; background: #f8fafc; color: #475569; font-weight: 700; border: 1px solid #e2e8f0; letter-spacing: 0.3px; font-size: 9px; white-space: nowrap; }
-        .table-custom tbody td { padding: 4px 6px; border: 1px solid #e2e8f0; vertical-align: middle; color: #334155; font-size: 10px; }
-        .table-custom tbody tr:hover { background-color: #f1f5f9; }
+        /* Legacy compatibility classes */
+        .btn-freightx { display: none; }
+        .btn-default-gf { display: none; }
+        .btn-tool { display: none; }
+
+        .table-custom { width: 100%; border-collapse: collapse; font-size: 11px; background: #ffffff; }
+        .table-custom thead th { text-align: left; padding: 7px 10px; background: #f8fafc; color: #475569; font-weight: 700; border: 1px solid #e2e8f0; letter-spacing: 0.3px; font-size: 9.5px; white-space: nowrap; text-transform: uppercase; }
+        .table-custom tbody td { padding: 7px 10px; border: 1px solid #e2e8f0; vertical-align: middle; color: #334155; font-size: 11px; }
+        .table-custom tbody tr:hover { background-color: #f8fafc; }
         .table-custom tbody td:last-child { text-align: right; }
 
-        .page-bar { background-color: #fff; padding: 8px 20px; margin-bottom: 10px; border: 1px solid #e9ebec; border-radius: 4px; }
+        .page-bar { background-color: #fff; padding: 8px 16px; margin-bottom: 12px; border: 1px solid #e2e8f0; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.02); }
         .page-breadcrumb { list-style: none; padding: 0; margin: 0; display: flex; align-items: center; }
-        .page-breadcrumb li { font-size: 12px; color: #888; display: flex; align-items: center; }
-        .page-breadcrumb li a { color: #337ab7; text-decoration: none; }
-        .page-breadcrumb li i { margin: 0 8px; font-size: 10px; opacity: 0.5; }
+        .page-breadcrumb li { font-size: 11.5px; color: #64748b; display: flex; align-items: center; }
+        .page-breadcrumb li a { color: #2563eb; text-decoration: none; font-weight: 500; }
+        .page-breadcrumb li a:hover { text-decoration: underline; }
+        .page-breadcrumb li i { margin: 0 8px; font-size: 10px; opacity: 0.5; color: #94a3b8; }
 
-        .action-bar { text-align: center; padding: 15px 0; margin-top: 15px; display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+        .action-bar { text-align: center; padding: 15px 0; margin-top: 15px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
 
-        /* Detail grid — matching Ocean Import design */
-        .detail-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 12px; }
+        /* Detail grid */
+        .detail-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 16px; }
         @media (max-width: 1200px) { .detail-grid { grid-template-columns: repeat(3, 1fr); } }
         @media (max-width: 900px) { .detail-grid { grid-template-columns: repeat(2, 1fr); } }
         @media (max-width: 600px) { .detail-grid { grid-template-columns: 1fr; } }
         .detail-item { margin-bottom: 2px; }
-        .detail-label { display: block; font-size: 8px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.3px; margin-bottom: 1px; }
-        .detail-value { font-size: 12px; color: #1e293b; font-weight: 600; }
+        .detail-label { display: block; font-size: 9.5px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 2px; }
+        .detail-value { font-size: 12.5px; color: #0f172a; font-weight: 600; }
 
-        /* Totals grid — matching invoice-create */
-        .totals-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 12px; }
-        .total-item { padding: 4px 6px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 3px; }
-        .total-item .label { font-size: 8px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 2px; }
-        .total-item .value { font-size: 13px; font-weight: 700; color: #1e293b; text-align: right; }
-        .total-item .value.primary { color: #3b82f6; }
-        .total-item .value.danger { color: #ef4444; }
+        /* Totals grid */
+        .totals-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 14px; }
+        .total-item { padding: 8px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 5px; }
+        .total-item .label { font-size: 9px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
+        .total-item .value { font-size: 14px; font-weight: 700; color: #0f172a; text-align: right; }
+        .total-item .value.primary { color: #2563eb; }
+        .total-item .value.danger { color: #dc2626; }
 
-        /* Status badges — matching Ocean Import */
-        .badge-status { display: inline-block; padding: 2px 8px; border-radius: 3px; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; }
-        .badge-draft { background: #e2e8f0; color: #475569; }
-        .badge-posted { background: #dbeafe; color: #1e40af; }
-        .badge-paid { background: #dcfce7; color: #166534; }
-        .badge-partial { background: #fef9c3; color: #854d0e; }
-        .badge-void { background: #fee2e2; color: #991b1b; }
+        /* Status & Type Badges */
+        .badge-status { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 9999px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
+        .badge-draft { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+        .badge-posted { background: #dbeafe; color: #1e40af; border: 1px solid #bfdbfe; }
+        .badge-paid { background: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; }
+        .badge-partial { background: #fef9c3; color: #a16207; border: 1px solid #fef08a; }
+        .badge-void { background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; }
 
-        .type-badge { font-size: 9px; font-weight: 700; padding: 1px 6px; border-radius: 2px; text-transform: uppercase; }
-        .type-ap { background: #fee2e2; color: #991b1b; }
-        .type-ar { background: #dbeafe; color: #1e40af; }
+        .type-badge { display: inline-flex; align-items: center; font-size: 10px; font-weight: 700; padding: 3px 10px; border-radius: 9999px; text-transform: uppercase; letter-spacing: 0.5px; }
+        .type-ap { background: #fff1f2; color: #be123c; border: 1px solid #ffe4e6; }
+        .type-ar { background: #eff6ff; color: #1d4ed8; border: 1px solid #dbeafe; }
 
         .overdue-text { font-size: 12px; color: #ef4444; font-weight: 700; margin-top: 2px; }
 
         /* Scrollable table */
-        .table-scroll { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 3px; }
+        .table-scroll { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 4px; }
 
         @media print {
-            .page-bar, .action-bar, .actions, .btn-tool, .btn-default-gf, .btn-freightx, .sidebar, .navbar, header, nav, footer, #cancelModal, [class*="sidebar"], [class*="navbar"] { display: none !important; }
+            .page-bar, .action-bar, .actions, .btn-ui, .ui-dropdown-wrapper, .sidebar, .navbar, header, nav, footer, #cancelModal, [class*="sidebar"], [class*="navbar"] { display: none !important; }
             .page-content { padding: 0 !important; background: #fff !important; min-height: auto !important; }
+            .portlet.light { border: none !important; box-shadow: none !important; margin: 0 !important; }
+            .portlet-title { background: #f8fafc !important; }
+            body { background: #fff !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        }
             .portlet.light { border: none !important; box-shadow: none !important; margin: 0 !important; }
             .portlet-title { background: #f8fafc !important; }
             body { background: #fff !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
@@ -112,31 +231,75 @@
                     {{ $invoice->type === 'AP' ? 'AP — Payable' : 'AR — Receivable' }}
                 </span>
             </div>
-            <div style="display:flex;gap:4px;flex-wrap:wrap;">
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                 @php
                     $hasSettlements = $invoice->hasActiveSettlements();
                     $isApproved = in_array(strtoupper($invoice->status ?? ''), ['POSTED', 'PARTIAL', 'PAID', 'VOID']) || $invoice->verification_status === 'Verified' || $invoice->verification_status === 'Cancelled';
                     $isCancelled = strtoupper($invoice->status ?? '') === 'VOID' || $invoice->verification_status === 'Cancelled';
                     $isAdmin = auth()->check() && (auth()->user()->isAdmin() || auth()->user()->isSuperAdmin());
                 @endphp
+
                 @if($hasSettlements)
-                    <button type="button" class="btn-default-gf" disabled style="opacity:0.6;cursor:not-allowed;background:#f8fafc;color:#64748b;" title="Locked: Money Receipt / Settlement active. Editing is disabled.">
+                    <button type="button" class="btn-ui btn-ui-locked" disabled title="Locked: Money Receipt / Settlement active. Editing is disabled.">
                         <i class="fa fa-lock" style="color:#ef4444;"></i> LOCKED
                     </button>
                 @else
-                    <a href="{{ route('accounting.invoices.edit', $invoice) }}" class="btn-freightx" target="_blank"><i class="fa fa-pencil"></i> EDIT</a>
+                    <a href="{{ route('accounting.invoices.edit', $invoice) }}" class="btn-ui btn-ui-primary" target="_blank">
+                        <i class="fa fa-pencil"></i> EDIT
+                    </a>
                 @endif
-                <a href="{{ route('accounting.invoices.print', $invoice) }}" target="_blank" class="btn-default-gf" title="Print document via window.print"><i class="fa fa-print"></i> PRINT</a>
+
+                {{-- PRINT SPLIT DROPDOWN --}}
+                <div class="ui-dropdown-wrapper" id="printDropdownWrapper">
+                    <a href="{{ route('accounting.invoices.print', $invoice) }}" target="_blank" class="btn-ui btn-ui-secondary btn-split-main" title="Print document (Auto layout)">
+                        <i class="fa fa-print" style="color:#2563eb;"></i> PRINT
+                    </a>
+                    <button type="button" class="btn-ui btn-ui-secondary btn-split-toggle" id="printDropdownToggle" title="Print Formats" onclick="togglePrintDropdown(event)">
+                        <i class="fa fa-caret-down"></i>
+                    </button>
+                    <div class="ui-dropdown-menu" id="printDropdownMenu">
+                        @if($invoice->document_type === 'DN')
+                            <a href="{{ route('accounting.invoices.print', [$invoice, 'format' => 'dn']) }}" target="_blank" class="ui-dropdown-item">
+                                <i class="fa fa-file-text-o"></i> Debit Note Format
+                            </a>
+                        @elseif($invoice->document_type === 'CN')
+                            <a href="{{ route('accounting.invoices.print', [$invoice, 'format' => 'cn']) }}" target="_blank" class="ui-dropdown-item">
+                                <i class="fa fa-file-text-o"></i> Credit Note Format
+                            </a>
+                        @else
+                            <a href="{{ route('accounting.invoices.print', [$invoice, 'format' => 'freight']) }}" target="_blank" class="ui-dropdown-item">
+                                <i class="fa fa-file-text-o"></i> Freight / Commercial Invoice
+                            </a>
+                            @if($invoice->type === 'AP')
+                            <a href="{{ route('accounting.invoices.print', [$invoice, 'format' => 'vendor']) }}" target="_blank" class="ui-dropdown-item">
+                                <i class="fa fa-file-text-o"></i> Vendor Payment Voucher
+                            </a>
+                            @endif
+                        @endif
+                        <div class="ui-dropdown-divider"></div>
+                        <a href="{{ route('accounting.invoices.print', [$invoice, 'auto' => '0']) }}" target="_blank" class="ui-dropdown-item">
+                            <i class="fa fa-eye"></i> Preview Only (No Auto-Print)
+                        </a>
+                    </div>
+                </div>
+
                 @if(!$isApproved)
-                <form action="{{ route('accounting.invoices.destroy', $invoice) }}" method="POST" onsubmit="return confirmDelete()" style="display:inline;">
+                <form action="{{ route('accounting.invoices.destroy', $invoice) }}" method="POST" onsubmit="return confirmDelete()" style="display:inline;margin:0;">
                     @csrf
                     @method('DELETE')
-                    <button type="submit" class="btn-default-gf" style="color:#ef4444;border-color:#fecaca;"><i class="fa fa-trash"></i> DELETE</button>
+                    <button type="submit" class="btn-ui btn-ui-danger">
+                        <i class="fa fa-trash"></i> DELETE
+                    </button>
                 </form>
                 @elseif($isAdmin && !$isCancelled)
-                <button type="button" onclick="openCancelModal()" class="btn-default-gf" style="color:#ef4444;border-color:#fecaca;"><i class="fa fa-ban"></i> CANCEL</button>
+                <button type="button" onclick="openCancelModal()" class="btn-ui btn-ui-danger">
+                    <i class="fa fa-ban"></i> CANCEL
+                </button>
                 @endif
-                <a href="{{ route('accounting.invoices.index') }}" class="btn-default-gf" target="_blank"><i class="fa fa-arrow-left"></i> BACK</a>
+
+                <a href="{{ route('accounting.invoices.index') }}" class="btn-ui btn-ui-secondary">
+                    <i class="fa fa-arrow-left"></i> BACK
+                </a>
             </div>
         </div>
 
@@ -454,22 +617,27 @@
         {{-- ═══════════════════ ACTION BAR ═══════════════════ --}}
         <div class="action-bar">
             @if($hasSettlements)
-                <button type="button" class="btn-tool" disabled style="opacity:0.6;cursor:not-allowed;" title="Locked: Money Receipt / Settlement active. Editing is disabled.">
+                <button type="button" class="btn-ui btn-ui-locked" disabled title="Locked: Money Receipt / Settlement active. Editing is disabled.">
                     <i class="fa fa-lock" style="color:#ef4444;"></i> Locked (Receipt Active)
                 </button>
             @else
-                <a href="{{ route('accounting.invoices.edit', $invoice) }}" class="btn-tool green" target="_blank"><i class="fa fa-pencil"></i> Edit Invoice</a>
+                <a href="{{ route('accounting.invoices.edit', $invoice) }}" class="btn-ui btn-ui-primary" target="_blank">
+                    <i class="fa fa-pencil"></i> Edit Invoice
+                </a>
             @endif
+            <a href="{{ route('accounting.invoices.print', $invoice) }}" target="_blank" class="btn-ui btn-ui-secondary">
+                <i class="fa fa-print" style="color:#2563eb;"></i> Print Document
+            </a>
             @if(!$isApproved)
-            <form action="{{ route('accounting.invoices.destroy', $invoice) }}" method="POST" onsubmit="return confirmDelete()" style="display:inline;">
+            <form action="{{ route('accounting.invoices.destroy', $invoice) }}" method="POST" onsubmit="return confirmDelete()" style="display:inline;margin:0;">
                 @csrf
                 @method('DELETE')
-                <button type="submit" class="btn-tool danger"><i class="fa fa-trash"></i> Delete</button>
+                <button type="submit" class="btn-ui btn-ui-danger"><i class="fa fa-trash"></i> Delete Invoice</button>
             </form>
             @elseif($isAdmin && !$isCancelled)
-            <button type="button" onclick="openCancelModal()" class="btn-tool danger" style="background:#ef4444; color:#fff; border:none; padding:4px 12px; border-radius:4px; font-weight:600; cursor:pointer;"><i class="fa fa-ban"></i> Cancel Invoice</button>
+            <button type="button" onclick="openCancelModal()" class="btn-ui btn-ui-danger"><i class="fa fa-ban"></i> Cancel Invoice</button>
             @endif
-            <a href="{{ route('accounting.invoices.index') }}" class="btn-tool" target="_blank"><i class="fa fa-arrow-left"></i> Back to List</a>
+            <a href="{{ route('accounting.invoices.index') }}" class="btn-ui btn-ui-secondary"><i class="fa fa-arrow-left"></i> Back to List</a>
         </div>
     </div>
 
@@ -496,8 +664,8 @@
                     <textarea name="reason" id="cancelReasonInput" rows="3" required minlength="5" placeholder="Enter valid audit reason for cancelling this document (min 5 characters)..." style="width:100%; border:1px solid #cbd5e1; border-radius:6px; padding:8px 10px; font-size:12px; resize:vertical; box-sizing:border-box;"></textarea>
                 </div>
                 <div style="display:flex; justify-content:flex-end; gap:8px;">
-                    <button type="button" onclick="closeCancelModal()" class="btn-default-gf">Close</button>
-                    <button type="submit" id="btnConfirmCancel" class="btn-tool danger" style="background:#ef4444; color:#fff; border:none; padding:6px 14px; border-radius:4px; font-weight:600; cursor:pointer;">
+                    <button type="button" onclick="closeCancelModal()" class="btn-ui btn-ui-secondary">Close</button>
+                    <button type="submit" id="btnConfirmCancel" class="btn-ui btn-ui-danger" style="background:#ef4444; color:#fff !important; border-color:#dc2626;">
                         <i class="fa fa-ban"></i> Confirm Cancellation
                     </button>
                 </div>
@@ -519,6 +687,20 @@
             var modal = document.getElementById('cancelModal');
             if (modal) modal.style.display = 'none';
         }
+        function togglePrintDropdown(event) {
+            event.stopPropagation();
+            var menu = document.getElementById('printDropdownMenu');
+            if (menu) {
+                menu.classList.toggle('show');
+            }
+        }
+        document.addEventListener('click', function(event) {
+            var wrapper = document.getElementById('printDropdownWrapper');
+            var menu = document.getElementById('printDropdownMenu');
+            if (menu && wrapper && !wrapper.contains(event.target)) {
+                menu.classList.remove('show');
+            }
+        });
         @if(request('print'))
         window.addEventListener('load', function() {
             setTimeout(function() { window.print(); }, 250);

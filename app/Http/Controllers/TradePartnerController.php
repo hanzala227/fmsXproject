@@ -16,7 +16,9 @@ class TradePartnerController extends Controller
 {
     public function index(Request $request)
     {
-        $query = TradePartner::with(['country', 'salesPerson', 'csPerson', 'accountGroup'])
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(TradePartner::query(), $companyId)
+            ->with(['country', 'salesPerson', 'csPerson', 'accountGroup'])
             ->withCount('contacts');
 
         if ($request->trashed) {
@@ -106,7 +108,7 @@ class TradePartnerController extends Controller
         $partners = $query->paginate(20)->withQueryString();
 
         $countries = Country::orderBy('name')->get();
-        $users = \App\Models\User::orderBy('name')->get();
+        $users = \App\Models\User::when(auth()->user()?->company_id, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
 
         return view('trade-partner.list', compact('partners', 'countries', 'users'));
     }
@@ -138,7 +140,8 @@ class TradePartnerController extends Controller
             return response()->json(['success' => false, 'message' => 'Cannot delete: One or more selected Customers are linked to active shipments, invoices, or quotations.'], 422);
         }
 
-        TradePartner::whereIn('id', $ids)->delete();
+        $companyId = $this->getCompanyId(true);
+        $this->scopeTenant(TradePartner::query(), $companyId)->whereIn('id', $ids)->delete();
         return response()->json(['success' => true, 'message' => count($ids) . ' customer(s) deleted.']);
     }
 
@@ -179,13 +182,15 @@ class TradePartnerController extends Controller
         if (empty($ids)) {
             return response()->json(['success' => false, 'message' => 'No customers selected.'], 422);
         }
-        TradePartner::onlyTrashed()->whereIn('id', $ids)->restore();
+        $companyId = $this->getCompanyId(true);
+        $this->scopeTenant(TradePartner::onlyTrashed(), $companyId)->whereIn('id', $ids)->restore();
         return response()->json(['success' => true, 'message' => count($ids) . ' customer(s) restored.']);
     }
 
     public function exportCsv(Request $request)
     {
-        $query = TradePartner::with(['country', 'salesPerson', 'csPerson', 'accountGroup'])
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(TradePartner::query(), $companyId)->with(['country', 'salesPerson', 'csPerson', 'accountGroup'])
             ->whereNull('deleted_at');
 
         if ($request->search) {
@@ -256,7 +261,7 @@ class TradePartnerController extends Controller
         $countries = Country::orderBy('name')->get();
         $offices = Office::orderBy('name')->get();
         $currencies = Currency::orderBy('code')->get();
-        $users = \App\Models\User::orderBy('name')->get();
+        $users = \App\Models\User::when(auth()->user()?->company_id, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
         $allTradePartners = \App\Models\TradePartner::orderBy('name')->get();
         $accountGroups = AccountGroup::orderBy('name')->get();
         $creditLimitGroups = CreditLimitGroup::orderBy('name')->get();
@@ -273,33 +278,39 @@ class TradePartnerController extends Controller
 
             $data = $request->validated();
             
-            // Auto generate code if not provided
+            $companyId = $this->getCompanyId();
+            $data['company_id'] = $companyId;
+
+            // Auto generate code if not provided (scoped to tenant)
             if (empty($data['code'])) {
-                $maxId = TradePartner::withoutGlobalScopes()->withTrashed()->max('id') ?? 0;
+                $maxCount = TradePartner::where('company_id', $companyId)->withTrashed()->count();
                 $prefix = strtoupper(substr($data['type'] ?? 'TP', 0, 2));
                 
-                $code = $prefix . str_pad($maxId + 1, 5, '0', STR_PAD_LEFT);
-                // Ensure absolute uniqueness across all tenants (since code has global unique key)
-                while (TradePartner::withoutGlobalScopes()->withTrashed()->where('code', $code)->exists()) {
-                    $maxId++;
-                    $code = $prefix . str_pad($maxId + 1, 5, '0', STR_PAD_LEFT);
+                $code = $prefix . str_pad($maxCount + 1, 5, '0', STR_PAD_LEFT);
+                while (TradePartner::where('company_id', $companyId)->withTrashed()->where('code', $code)->exists()) {
+                    $maxCount++;
+                    $code = $prefix . str_pad($maxCount + 1, 5, '0', STR_PAD_LEFT);
                 }
                 $data['code'] = $code;
             }
 
             $partner = TradePartner::create($data);
+            app(\App\Services\SanctionsScreeningService::class)->screenTradePartner($partner);
 
             // Create portal access if provided
             $portalEmail = request()->input('portal_email');
             $portalPassword = request()->input('portal_password');
             if (!empty($portalEmail) && !empty($portalPassword)) {
-                $existingUser = \App\Models\User::where('email', $portalEmail)->first();
+                $existingUser = \App\Models\User::withoutGlobalScope('tenant')->where('email', $portalEmail)->first();
                 if ($existingUser) {
+                    $this->validatePortalUserAssignment($existingUser, $partner->id);
+
                     $existingUser->update([
                         'password' => \Hash::make($portalPassword),
                         'role' => 'client',
                         'company_id' => auth()->user()->company_id,
-                        'trade_partner_id' => $partner->id
+                        'trade_partner_id' => $partner->id,
+                        'status' => 'Enable',
                     ]);
                 } else {
                     \App\Models\User::create([
@@ -308,7 +319,8 @@ class TradePartnerController extends Controller
                         'password' => \Hash::make($portalPassword),
                         'role' => 'client',
                         'company_id' => auth()->user()->company_id,
-                        'trade_partner_id' => $partner->id
+                        'trade_partner_id' => $partner->id,
+                        'status' => 'Enable',
                     ]);
                 }
             }
@@ -431,7 +443,7 @@ class TradePartnerController extends Controller
         $countries = Country::orderBy('name')->get();
         $offices = Office::orderBy('name')->get();
         $currencies = Currency::orderBy('code')->get();
-        $users = \App\Models\User::orderBy('name')->get();
+        $users = \App\Models\User::when(auth()->user()?->company_id, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
         $allTradePartners = \App\Models\TradePartner::orderBy('name')->get();
         $accountGroups = AccountGroup::orderBy('name')->get();
         $creditLimitGroups = CreditLimitGroup::orderBy('name')->get();
@@ -455,31 +467,37 @@ class TradePartnerController extends Controller
             }
 
             $tradePartner->update($data);
+            app(\App\Services\SanctionsScreeningService::class)->screenTradePartner($tradePartner);
 
             // Create or update portal access if provided
             $portalEmail = request()->input('portal_email');
             $portalPassword = request()->input('portal_password');
             if (!empty($portalEmail)) {
-                $existingUser = \App\Models\User::where('email', $portalEmail)->first();
-                $updateData = [
-                    'role' => 'client',
-                    'company_id' => auth()->user()->company_id,
-                    'trade_partner_id' => $tradePartner->id
-                ];
-                if (!empty($portalPassword)) {
-                    $updateData['password'] = \Hash::make($portalPassword);
-                }
-                
+                $existingUser = \App\Models\User::withoutGlobalScope('tenant')->where('email', $portalEmail)->first();
                 if ($existingUser) {
+                    $this->validatePortalUserAssignment($existingUser, $tradePartner->id);
+
+                    $updateData = [
+                        'role' => 'client',
+                        'company_id' => auth()->user()->company_id,
+                        'trade_partner_id' => $tradePartner->id,
+                        'status' => 'Enable',
+                    ];
+                    if (!empty($portalPassword)) {
+                        $updateData['password'] = \Hash::make($portalPassword);
+                    }
                     $existingUser->update($updateData);
                 } else {
-                    $updateData['name'] = $tradePartner->name;
-                    $updateData['email'] = $portalEmail;
-                    // If no password provided for new user, create a random one to secure the account
-                    if (empty($updateData['password'])) {
-                        $updateData['password'] = \Hash::make(\Illuminate\Support\Str::random(12));
-                    }
-                    \App\Models\User::create($updateData);
+                    $createData = [
+                        'name' => $tradePartner->name,
+                        'email' => $portalEmail,
+                        'role' => 'client',
+                        'company_id' => auth()->user()->company_id,
+                        'trade_partner_id' => $tradePartner->id,
+                        'password' => !empty($portalPassword) ? \Hash::make($portalPassword) : \Hash::make(\Illuminate\Support\Str::random(12)),
+                        'status' => 'Enable',
+                    ];
+                    \App\Models\User::create($createData);
                 }
             }
 
@@ -608,6 +626,15 @@ class TradePartnerController extends Controller
 
     public function deleteDocument(TradePartner $tradePartner, \App\Models\Document $document)
     {
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin() && $tradePartner->company_id !== $user->company_id) {
+            abort(403, 'Unauthorized access to trade partner document.');
+        }
+
+        if ($document->documentable_id !== $tradePartner->id || $document->documentable_type !== TradePartner::class) {
+            abort(403, 'Document does not belong to this trade partner.');
+        }
+
         \Storage::delete($document->file_path);
         $document->delete();
         return response()->json(['success' => true]);
@@ -640,14 +667,40 @@ class TradePartnerController extends Controller
             'password' => 'required|min:6',
         ]);
 
-        $user = \App\Models\User::where('email', $request->email)->first();
+        $user = \App\Models\User::withoutGlobalScope('tenant')->where('email', $request->email)->first();
 
         if ($user) {
+            if (auth()->check() && $user->id === auth()->id()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Security Error: You cannot assign your own logged-in account as a customer portal user.'
+                ], 422);
+            }
+            if ($user->company_id && auth()->check() && $user->company_id != auth()->user()->company_id) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'The provided email is already registered to another organization.'
+                ], 422);
+            }
+            $roleLower = strtolower(trim($user->role ?? ''));
+            if (!in_array($roleLower, ['client', 'customer'])) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Security Error: This email belongs to an administrative or staff account (' . ($user->role ?? 'Staff') . ') and cannot be converted to a customer portal user.'
+                ], 422);
+            }
+            if ($user->trade_partner_id && $user->trade_partner_id != $tradePartner->id) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'This user is already registered as a portal user for another trade partner.'
+                ], 422);
+            }
             $user->update([
                 'password' => \Illuminate\Support\Facades\Hash::make($request->password),
                 'role' => 'client',
                 'trade_partner_id' => $tradePartner->id,
                 'company_id' => auth()->user()->company_id,
+                'status' => 'Enable',
             ]);
         } else {
             \App\Models\User::create([
@@ -662,5 +715,44 @@ class TradePartnerController extends Controller
         }
 
         return response()->json(['success' => true]);
+    }
+
+    /**
+     * Strictly guard against converting internal staff, admins, or invalid accounts to portal clients.
+     */
+    protected function validatePortalUserAssignment(?\App\Models\User $existingUser, int $tradePartnerId): void
+    {
+        if (!$existingUser) {
+            return;
+        }
+
+        // 1. NEVER allow converting the currently logged-in user
+        if (auth()->check() && $existingUser->id === auth()->id()) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'portal_email' => 'Security Error: You cannot assign your own logged-in account as a customer portal user.',
+            ]);
+        }
+
+        // 2. Cross-company check
+        if ($existingUser->company_id && auth()->check() && $existingUser->company_id != auth()->user()->company_id) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'portal_email' => 'The provided portal email is already registered to another organization.',
+            ]);
+        }
+
+        // 3. Absolute staff guard: If this user is NOT strictly a client or customer, they are an internal staff/admin member
+        $roleLower = strtolower(trim($existingUser->role ?? ''));
+        if (!in_array($roleLower, ['client', 'customer'])) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'portal_email' => 'Security Error: This email belongs to an administrative or staff account (' . ($existingUser->role ?? 'Staff') . ') and cannot be converted to a customer portal user.',
+            ]);
+        }
+
+        // 4. Linked trade partner check: if already linked to a different trade partner
+        if ($existingUser->trade_partner_id && $existingUser->trade_partner_id != $tradePartnerId) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'portal_email' => 'This user is already registered as a portal user for another trade partner.',
+            ]);
+        }
     }
 }

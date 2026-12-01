@@ -13,7 +13,7 @@ class Charge extends Model
     use HasFactory, SoftDeletes, BelongsToTenant;
 
     protected $fillable = [
-        'company_id', 'chargeable_type', 'chargeable_id', 'type', 'charge_code', 
+        'company_id', 'invoice_id', 'chargeable_type', 'chargeable_id', 'type', 'charge_code', 
         'charge_name', 'party', 'party_name', 'sal', 'bill_to_id', 'vendor_id', 'pc', 'qty', 'unit', 
         'currency_id', 'rate', 'amount', 'tax_percent', 'tax_amount', 
         'total_amount', 'is_invoiced', 'invoice_no', 'invoice_date', 'remark',
@@ -46,4 +46,5 @@ class Charge extends Model
     public function billTo() { return $this->belongsTo(TradePartner::class, 'bill_to_id'); }
     public function vendor() { return $this->belongsTo(TradePartner::class, 'vendor_id'); }
     public function currency() { return $this->belongsTo(Currency::class); }
+    public function invoice() { return $this->belongsTo(Invoice::class, 'invoice_id'); }
 }

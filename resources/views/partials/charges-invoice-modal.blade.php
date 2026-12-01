@@ -12,34 +12,44 @@
         <!-- Modal Body -->
         <div class="modal-body" style="padding: 16px; background: #f8fafc; font-size: 11px;">
             <!-- Key Financial Fields Row -->
-            <div style="display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; background: #ffffff; padding: 12px; border: 1px solid #e2e8f0; border-radius: 4px; margin-bottom: 14px; align-items: flex-end;">
-                <div>
-                    <label style="font-size: 10px; font-weight: 600; color: #475569; display: block; margin-bottom: 3px;">Fin. Date</label>
-                    <input type="date" class="form-control-gf" style="height: 26px; font-size: 11px; padding: 2px 5px; width: 100%;" x-model="invoiceModalData.fin_date">
-                </div>
+            <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; background: #ffffff; padding: 12px; border: 1px solid #e2e8f0; border-radius: 4px; margin-bottom: 14px; align-items: flex-end;">
+                <input type="hidden" x-model="invoiceModalData.fin_date">
                 <div>
                     <label style="font-size: 10px; font-weight: 600; color: #475569; display: block; margin-bottom: 3px;">Due Date</label>
                     <input type="date" class="form-control-gf" style="height: 26px; font-size: 11px; padding: 2px 5px; width: 100%;" x-model="invoiceModalData.due_date">
                 </div>
                 <div>
                     <label style="font-size: 10px; font-weight: 600; color: #475569; display: block; margin-bottom: 3px;">Currency</label>
-                    <input type="text" class="form-control-gf" style="height: 26px; font-size: 11px; padding: 2px 6px; width: 100%; background: #f1f5f9; font-weight: 600;" x-model="invoiceModalData.currency" readonly>
+                    <input type="text" class="form-control-gf" style="height: 26px; font-size: 11px; padding: 2px 6px; width: 100%; background: #f1f5f9; font-weight: 600;" value="USD" readonly>
                 </div>
                 <div>
-                    <label style="font-size: 10px; font-weight: 600; color: #475569; display: block; margin-bottom: 3px;">Type</label>
-                    <select class="form-control-gf" style="height: 26px; font-size: 11px; padding: 2px 4px; width: 100%;" x-model="invoiceModalData.type">
-                        <option value="INV">INV Typ</option>
-                        <option value="DRN">DRN Typ</option>
-                        <option value="CRN">CRN Typ</option>
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px;">
+                        <label style="font-size: 10px; font-weight: 600; color: #475569; margin: 0;">Type</label>
+                        @if(auth()->user() && (in_array(auth()->user()->role, ['SuperAdmin', 'Admin']) || auth()->user()->is_admin || (method_exists(auth()->user(), 'isAdmin') && auth()->user()->isAdmin())))
+                        <button type="button" 
+                                style="font-size: 9px; color: #2563eb; background: none; border: none; cursor: pointer; padding: 0;"
+                                @click="invoiceModalData.is_locked = !invoiceModalData.is_locked"
+                                x-text="invoiceModalData.is_locked ? 'Unlock (Admin)' : 'Lock'">
+                        </button>
+                        @endif
+                    </div>
+                    <select class="form-control-gf" 
+                            style="height: 26px; font-size: 11px; padding: 2px 4px; width: 100%;" 
+                            x-model="invoiceModalData.type"
+                            :disabled="invoiceModalData.is_locked"
+                            :style="invoiceModalData.is_locked ? 'background: #f1f5f9; cursor: not-allowed;' : ''">
+                        <option value="INV">INV</option>
+                        <option value="DN">DN</option>
+                        <option value="CN">CN</option>
                     </select>
                 </div>
                 <div>
-                    <label style="font-size: 10px; font-weight: 600; color: #475569; display: block; margin-bottom: 3px;">Manif. Amount</label>
-                    <input type="text" class="form-control-gf" style="height: 26px; font-size: 11px; padding: 2px 6px; width: 100%; text-align: right; background: #f8fafc; font-weight: 600;" :value="Number(invoiceModalData.manif_amt || 0).toFixed(2)" readonly>
+                    <label style="font-size: 10px; font-weight: 600; color: #475569; display: block; margin-bottom: 3px;">Manif. Amount (USD)</label>
+                    <input type="text" class="form-control-gf" style="height: 26px; font-size: 11px; padding: 2px 6px; width: 100%; text-align: right; background: #f8fafc; font-weight: 600;" :value="'$ ' + Number(invoiceModalData.manif_amt || 0).toFixed(2)" readonly>
                 </div>
                 <div>
-                    <label style="font-size: 10px; font-weight: 600; color: #475569; display: block; margin-bottom: 3px;">Loc. Amount</label>
-                    <input type="text" class="form-control-gf" style="height: 26px; font-size: 11px; padding: 2px 6px; width: 100%; text-align: right; font-weight: 700; color: #1e3a8a; background: #f8fafc;" :value="Number(invoiceModalData.loc_amt || 0).toFixed(2)" readonly>
+                    <label style="font-size: 10px; font-weight: 600; color: #475569; display: block; margin-bottom: 3px;">Loc. Amount (USD)</label>
+                    <input type="text" class="form-control-gf" style="height: 26px; font-size: 11px; padding: 2px 6px; width: 100%; text-align: right; font-weight: 700; color: #1e3a8a; background: #f8fafc;" :value="'$ ' + Number(invoiceModalData.loc_amt || 0).toFixed(2)" readonly>
                 </div>
             </div>
 

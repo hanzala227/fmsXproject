@@ -183,6 +183,7 @@
                 </h1>
                 <div style="display:flex;gap:4px;">
                     @if($payment)
+                    <a href="{{ route('accounting.payment.print', $payment->id) }}" class="btn-default-gf" target="_blank" style="background:#2563eb;color:#fff;border-color:#2563eb;"><i class="fa fa-print"></i> PRINT RECEIPT</a>
                     <a href="{{ route('accounting.payment-make') }}" class="btn-default-gf" target="_blank"><i class="fa fa-plus"></i> NEW PAYMENT</a>
                     @endif
                     <button type="button" class="btn-freightx" @click="handleSubmit('save_close')"><i class="fa fa-save"></i> @if($payment) UPDATE @else SAVE @endif</button>
@@ -435,7 +436,17 @@
                                     <tr x-show="!form.trade_partner_id || form.trade_partner_id == '{{ $inv->bill_to_id }}'"
                                         x-data="{ get isRowSelected() { return selectedInvoices.some(i => Number(i.id) === {{ $inv->id }}); } }" 
                                         :class="isRowSelected ? 'selected-row' : ''">
-                                        <td data-col="check" style="text-align:center;position:sticky;left:0;z-index:12;background:inherit;border-right:1px solid #e2e8f0;"><input type="checkbox" class="inline-checkbox" :checked="isRowSelected" @change="$event.target.checked ? selectInvoice({{ $inv->id }}, '{{ $inv->invoice_no }}') : deselectInvoice({{ $inv->id }})"></td>
+                                        <td data-col="check" style="text-align:center;position:sticky;left:0;z-index:12;background:inherit;border-right:1px solid #e2e8f0;">
+                                            <input type="checkbox" class="inline-checkbox" :checked="isRowSelected" 
+                                                   @change="
+                                                       if ($event.target.checked && '{{ $inv->verification_status }}' !== 'Verified') {
+                                                           $event.target.checked = false;
+                                                           alert('This document requires verification before payment can be processed.');
+                                                       } else {
+                                                           $event.target.checked ? selectInvoice({{ $inv->id }}, '{{ $inv->invoice_no }}') : deselectInvoice({{ $inv->id }});
+                                                       }
+                                                   ">
+                                        </td>
                                         <td data-col="post_date">{{ $inv->invoice_date ? $inv->invoice_date->format('Y-m-d') : '' }}</td>
                                         <td data-col="invoice_date">{{ $inv->invoice_date ? $inv->invoice_date->format('Y-m-d') : '' }}</td>
                                         <td data-col="due_date">{{ $inv->due_date ? $inv->due_date->format('Y-m-d') : '' }}</td>
@@ -705,6 +716,7 @@
     <script>
         function paymentMakeForm() {
             const editPayment = @json($payment);
+            const allInvoices = @json($invoices);
             return {
                 activeTab: 'basic',
                 saveAction: 'save_close',
@@ -761,7 +773,6 @@
                 currentInvoiceHbl: '{{ addslashes($payment?->invoice?->house_bl_no ?? $selectedInvoice?->house_bl_no ?? "") }}',
 
                 get visibleInvoiceCount() {
-                    const allInvoices = @json($invoices);
                     if (!this.form.trade_partner_id) return allInvoices.length;
                     return allInvoices.filter(i => String(i.bill_to_id) === String(this.form.trade_partner_id)).length;
                 },
@@ -804,7 +815,6 @@
                 ],
 
                 init() {
-                    const allInvoices = @json($invoices);
 
                     if (!this.form.exchange_rate && this.form.currency_id && this.exchangeRates[String(this.form.currency_id)]) {
                         this.form.exchange_rate = String(this.exchangeRates[String(this.form.currency_id)]);
@@ -876,8 +886,7 @@
 
                 onTradePartnerChanged(partnerId) {
                     if (partnerId) {
-                        const allInvoices = @json($invoices);
-                        const currentInv = allInvoices.find(i => String(i.id) === String(this.form.invoice_id));
+                            const currentInv = allInvoices.find(i => String(i.id) === String(this.form.invoice_id));
                         if (currentInv && String(currentInv.bill_to_id) !== String(partnerId)) {
                             this.form.invoice_id = '';
                             this.currentInvoiceMbl = '';
@@ -908,9 +917,13 @@
                 },
 
                 onInvoiceSelected(invoiceId) {
-                    const allInvoices = @json($invoices);
                     const inv = allInvoices.find(i => String(i.id) === String(invoiceId));
                     if (inv) {
+                        if (inv.verification_status !== 'Verified') {
+                            alert('This document requires verification before payment can be processed.');
+                            this.form.invoice_id = '';
+                            return;
+                        }
                         this.currentInvoiceMbl = inv.master_bl_no || '';
                         this.currentInvoiceHbl = inv.house_bl_no || '';
                         if (inv.bill_to_id) this.form.trade_partner_id = String(inv.bill_to_id);
@@ -935,18 +948,19 @@
                 },
 
                 selectInvoice(id, invNo) {
+                    const inv = allInvoices.find(i => Number(i.id) === Number(id));
+                    if (inv && inv.verification_status !== 'Verified') {
+                        alert('This document requires verification before payment can be processed.');
+                        return false;
+                    }
                     if (!this.selectedInvoices.some(i => i.id === id)) {
                         this.selectedInvoices.push({ id, inv_no: invNo });
-                        const allInvoices = @json($invoices);
-                        const inv = allInvoices.find(i => Number(i.id) === Number(id));
                         const balance = inv ? (parseFloat(inv.balance_amount !== null && inv.balance_amount !== undefined && Number(inv.balance_amount) > 0 ? inv.balance_amount : inv.total_amount) || 0) : 0;
                         this.allocationAmounts[id] = this.allocationAmounts[id] || balance.toFixed(2);
                     }
                     if (!this.form.invoice_id) {
                         this.form.invoice_id = String(id);
                     }
-                    const allInvoices = @json($invoices);
-                    const inv = allInvoices.find(i => Number(i.id) === Number(id));
                     if (inv) {
                         this.currentInvoiceMbl = inv.master_bl_no || '';
                         this.currentInvoiceHbl = inv.house_bl_no || '';
@@ -963,8 +977,7 @@
                     if (String(this.form.invoice_id) === String(id)) {
                         if (this.selectedInvoices.length > 0) {
                             this.form.invoice_id = String(this.selectedInvoices[0].id);
-                            const allInvoices = @json($invoices);
-                            const nextInv = allInvoices.find(i => Number(i.id) === Number(this.form.invoice_id));
+                                    const nextInv = allInvoices.find(i => Number(i.id) === Number(this.form.invoice_id));
                             if (nextInv) {
                                 this.currentInvoiceMbl = nextInv.master_bl_no || '';
                                 this.currentInvoiceHbl = nextInv.house_bl_no || '';
@@ -978,7 +991,6 @@
                     this.recalcTotal();
                 },
                 updatePayment(id) {
-                    const allInvoices = @json($invoices);
                     const inv = allInvoices.find(i => Number(i.id) === Number(id));
                     if (inv) {
                         const balance = parseFloat(inv.balance_amount !== null && inv.balance_amount !== undefined && Number(inv.balance_amount) > 0 ? inv.balance_amount : inv.total_amount) || 0;
@@ -994,7 +1006,6 @@
                 },
 
                 updateDeduction(id) {
-                    const allInvoices = @json($invoices);
                     const inv = allInvoices.find(i => Number(i.id) === Number(id));
                     if (inv) {
                         const balance = parseFloat(inv.balance_amount !== null && inv.balance_amount !== undefined && Number(inv.balance_amount) > 0 ? inv.balance_amount : inv.total_amount) || 0;
@@ -1074,7 +1085,7 @@
 
                 loadMoreInvoices() {
                     showToast('info', 'Loading more invoices...');
-                    fetch('{{ route("accounting.payment.store") }}', {
+                    fetch('{{ route("accounting.invoices.index") }}?type=AP&status=POSTED', {
                         method: 'GET',
                         headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
                     })
@@ -1139,6 +1150,15 @@
                     if (this.isBankRequired() && (!this.bankName || !this.bankName.trim())) {
                         missing.push('Bank (Mandatory from Settings)');
                         valid = false;
+                    }
+                    if (this.selectedInvoices && this.selectedInvoices.length > 0) {
+                            for (let s of this.selectedInvoices) {
+                            const inv = allInvoices.find(i => Number(i.id) === Number(s.id));
+                            if (inv && inv.verification_status !== 'Verified') {
+                                alert('This document requires verification before payment can be processed.');
+                                return false;
+                            }
+                        }
                     }
                     if (!valid) { showToast('error', 'Please fill in required fields: ' + missing.join(', ') + '.'); }
                     return valid;

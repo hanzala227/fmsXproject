@@ -23,9 +23,9 @@ class InvoiceController extends Controller
 {
     public function index(Request $request)
     {
-        $companyId = auth()->user()->company_id ?? 1;
+        $companyId = $this->getCompanyId();
         // Include DRAFT (Pending/Rejected) documents alongside Verified and Cancelled/VOID so users can view, filter (?status=DRAFT), and delete drafts from the list
-        $query = Invoice::with(['billTo', 'currency', 'office', 'issuer', 'invoiceable'])
+        $query = Invoice::with(['billTo', 'currency', 'office', 'issuer', 'verifier', 'invoiceable'])
             ->where('company_id', $companyId);
 
         if ($request->filled('search')) {
@@ -140,41 +140,30 @@ class InvoiceController extends Controller
                 $totalsByCurrencyAP[$code]['balance'] += $item->total_balance;
             }
 
-            // Conversion to Base Currency
-            $rate = 1;
-            if ($code !== $baseCurrencyCode) {
-                $rateRecord = DB::table('currency_rates')
-                    ->where('from_currency', $code)
-                    ->where('to_currency', $baseCurrencyCode)
-                    ->orderByDesc('as_of_date')
-                    ->first();
-                if ($rateRecord) {
-                    $rate = $rateRecord->rate_internal ?: 1;
-                } else {
-                    // Try reverse rate if direct not found
-                    $reverseRateRecord = DB::table('currency_rates')
-                        ->where('from_currency', $baseCurrencyCode)
-                        ->where('to_currency', $code)
-                        ->orderByDesc('as_of_date')
-                        ->first();
-                    if ($reverseRateRecord && $reverseRateRecord->rate_internal > 0) {
-                        $rate = 1 / $reverseRateRecord->rate_internal;
-                    }
-                }
-            }
-            
+            // Conversion to Base Currency (USD) using canonical AccountingLedgerService
+            $usdInvoice = \App\Services\AccountingLedgerService::toUSD((float) $item->total_invoice, $code);
+            $usdPaid    = \App\Services\AccountingLedgerService::toUSD((float) $item->total_paid, $code);
+            $usdBalance = \App\Services\AccountingLedgerService::toUSD((float) $item->total_balance, $code);
+
             if ($tType === 'AR') {
-                $grandTotalInvoiceAR += $item->total_invoice * $rate;
-                $grandTotalPaidAR += $item->total_paid * $rate;
-                $grandTotalBalanceAR += $item->total_balance * $rate;
+                $grandTotalInvoiceAR += $usdInvoice;
+                $grandTotalPaidAR += $usdPaid;
+                $grandTotalBalanceAR += $usdBalance;
             } else {
-                $grandTotalInvoiceAP += $item->total_invoice * $rate;
-                $grandTotalPaidAP += $item->total_paid * $rate;
-                $grandTotalBalanceAP += $item->total_balance * $rate;
+                $grandTotalInvoiceAP += $usdInvoice;
+                $grandTotalPaidAP += $usdPaid;
+                $grandTotalBalanceAP += $usdBalance;
             }
         }
 
         $availableCurrencies = Currency::orderBy('code')->get();
+
+        if ($request->ajax() || $request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'invoices' => $invoices,
+            ]);
+        }
 
         return view('accounting.invoice-list', compact(
             'invoices', 'docType', 
@@ -184,19 +173,43 @@ class InvoiceController extends Controller
         ));
     }
 
+    public function creditNotesIndex(Request $request)
+    {
+        $request->merge(['doc_type' => 'CN']);
+        return $this->index($request);
+    }
+
+    public function creditNoteCreate(Request $request)
+    {
+        $request->merge(['type' => 'AR', 'document_type' => 'CN']);
+        return $this->create($request);
+    }
+
+    public function debitNotesIndex(Request $request)
+    {
+        $request->merge(['doc_type' => 'DN']);
+        return $this->index($request);
+    }
+
+    public function debitNoteCreate(Request $request)
+    {
+        $request->merge(['type' => 'AP', 'document_type' => 'DN']);
+        return $this->create($request);
+    }
+
     public function create(Request $request)
     {
         $tradePartners = TradePartner::all();
         $currencies = Currency::all();
         $offices = Office::where('is_active', true)->get();
-        $companyId = auth()->user()?->company_id;
-        $users = User::when($companyId, fn($q) => $q->where('company_id', $companyId))->orderBy('name')->get();
+        $companyId = $this->getCompanyId(false);
+        $users = $this->scopeTenant(User::query(), $companyId)->orderBy('name')->get();
         $defaultType = $request->input('type', 'AR');
         
         $invoiceableType = $request->input('invoiceable_type');
         $invoiceableId = $request->input('invoiceable_id');
 
-        $originalInvoices = Invoice::when($companyId, fn($q) => $q->where('company_id', $companyId))
+        $originalInvoices = $this->scopeTenant(Invoice::query(), $companyId)
             ->where('status', '!=', 'VOID')
             ->where('document_type', '!=', 'CN')
             ->orderByDesc('invoice_date')
@@ -222,13 +235,17 @@ class InvoiceController extends Controller
         $data['shipping_amount'] = $data['shipping_amount'] ?? 0;
         $data['subtotal'] = $data['subtotal'] ?? 0;
         $data['tax_total'] = $data['tax_total'] ?? 0;
-        $data['paid_amount'] = $data['paid_amount'] ?? 0;
-        $data['balance_amount'] = $data['total_amount'] - ($data['paid_amount'] ?? 0);
+        // Financial Integrity: Brand-new invoices cannot have paid_amount injected
+        $data['paid_amount'] = 0;
+        $data['balance_amount'] = (float) $data['total_amount'];
 
         if (!empty($data['idempotency_key'])) {
-            $existing = Invoice::where('idempotency_key', $data['idempotency_key'])->first();
+            $companyId = $this->getCompanyId(false);
+            $existing = $this->scopeTenant(Invoice::query(), $companyId)
+                ->where('idempotency_key', $data['idempotency_key'])
+                ->first();
             if ($existing) {
-                if ($request->ajax()) {
+                if ($request->ajax() || $request->wantsJson()) {
                     return response()->json([
                         'success' => true,
                         'message' => 'Invoice already created (idempotent).',
@@ -242,36 +259,50 @@ class InvoiceController extends Controller
 
         DB::beginTransaction();
         try {
-            $companyId = auth()->user()->company_id ?? 1;
+            $companyId = $this->getCompanyId();
             
-            // Determine document type (INV, DN, CN) using unified Agent/Forwarder rule
-            $partner = TradePartner::find($data['bill_to_id']);
-            $isAgent = TradePartner::isAgentType($partner?->type);
-            
+            // Task 6: The user can never type an invoice number; ignore any invoice_no sent in request
+            unset($data['invoice_no']);
+
+            // Determine document type (INV, DN, CN)
+            // Task 1: Replace wrong DN- prefix on AR invoices. AR invoices default to INV.
             if ($request->filled('document_type')) {
-                $docType = $request->input('document_type');
+                $docType = strtoupper(trim((string) $request->input('document_type')));
             } else {
-                if ($isAgent) {
-                    $docType = ($data['type'] ?? 'AR') === 'AR' ? 'DN' : 'CN';
-                } else {
-                    $docType = 'INV';
-                }
+                $docType = 'INV';
             }
             
-            $sequenceService = app(DocumentSequenceService::class);
-            $seqData = $sequenceService->generateSequence(
-                $companyId, 
-                $data['invoiceable_type'] ?? '', 
-                $data['invoiceable_id'] ?? null, 
-                $docType
-            );
-            
-            $data['invoice_no'] = $seqData['invoice_no'];
-            $data['main_sequence_no'] = $seqData['main_sequence_no'];
-            $data['group_letter'] = $seqData['group_letter'];
+            $status = strtoupper((string) ($request->input('status') ?? $data['status'] ?? 'DRAFT'));
+            $isDraft = ($status === 'DRAFT' || $request->input('save_action') === 'draft' || $request->boolean('is_draft'));
+
+            // Task 2: Numbers are generated only on Generate Invoice (final save), never on Draft.
+            // A draft shows "DRAFT" and consumes no number.
+            if ($isDraft) {
+                $data['invoice_no'] = null;
+                $data['main_no'] = null;
+                $data['main_sequence_no'] = null;
+                $data['group_letter'] = null;
+                $data['status'] = 'DRAFT';
+                $data['verification_status'] = 'Pending Verification';
+            } else {
+                $sequenceService = app(DocumentSequenceService::class);
+                $seqData = $sequenceService->generateSequence(
+                    $companyId, 
+                    $data['invoiceable_type'] ?? null, 
+                    $data['invoiceable_id'] ?? null, 
+                    $docType,
+                    $data['bill_to_id'] ?? null
+                );
+                
+                $data['invoice_no'] = $seqData['invoice_no'];
+                $data['main_no'] = $seqData['main_no'];
+                $data['main_sequence_no'] = $seqData['main_sequence_no'];
+                $data['group_letter'] = $seqData['group_letter'];
+                $data['status'] = 'POSTED';
+                $data['verification_status'] = 'Pending Verification';
+            }
+
             $data['document_type'] = $docType;
-            $data['status'] = 'DRAFT';
-            $data['verification_status'] = 'Pending Verification';
 
             // Lock historical exchange rate upon creation
             if (empty($data['exchange_rate'])) {
@@ -296,19 +327,22 @@ class InvoiceController extends Controller
             $invoice = Invoice::create($data);
 
             // Process manual lines
+            $rawLines = [];
             if ($request->filled('lines_json')) {
-                $lines = json_decode($request->input('lines_json'), true) ?? [];
-                foreach ($lines as $lineData) {
-                    if (!empty($lineData['description']) || !empty($lineData['amount'])) {
-                        $invoice->lines()->create([
-                            'description' => $lineData['description'] ?? '',
-                            'qty' => $lineData['qty'] ?? 1,
-                            'rate' => $lineData['rate'] ?? 0,
-                            'amount' => $lineData['amount'] ?? 0,
-                            'charge_code' => $lineData['charge_code'] ?? null,
-                            'type' => $lineData['type'] ?? 'AR',
-                        ]);
-                    }
+                $rawLines = json_decode($request->input('lines_json'), true) ?? [];
+            } elseif ($request->filled('lines') && is_array($request->input('lines'))) {
+                $rawLines = $request->input('lines');
+            }
+            foreach ($rawLines as $lineData) {
+                if (!empty($lineData['description']) || !empty($lineData['amount'])) {
+                    $invoice->lines()->create([
+                        'description' => $lineData['description'] ?? '',
+                        'qty' => $lineData['qty'] ?? 1,
+                        'rate' => $lineData['rate'] ?? 0,
+                        'amount' => $lineData['amount'] ?? 0,
+                        'charge_code' => $lineData['charge_code'] ?? null,
+                        'type' => $lineData['type'] ?? ($invoice->type ?? 'AR'),
+                    ]);
                 }
             }
 
@@ -325,8 +359,9 @@ class InvoiceController extends Controller
                         throw new \Exception("Charge {$c->charge_code} is already invoiced.");
                     }
                     
-                    // Create invoice line from charge
+                    // Task 8: Traceability to source charges
                     $invoice->lines()->create([
+                        'charge_id' => $c->id,
                         'description' => $c->charge_name ?? $c->charge_code ?? 'Charge',
                         'qty' => $c->qty ?? 1,
                         'rate' => $c->rate ?? 0,
@@ -336,11 +371,13 @@ class InvoiceController extends Controller
                     ]);
                 }
 
-                // Update charges to marked as invoiced
+                // Update charges to marked as invoiced with invoice_id link
                 DB::table('charges')
                     ->whereIn('id', $data['charge_ids'])
+                    ->where('company_id', $companyId)
                     ->update([
                         'is_invoiced' => true,
+                        'invoice_id' => $invoice->id,
                         'invoice_no' => $invoice->invoice_no,
                         'invoice_date' => $invoice->invoice_date,
                         'updated_at' => now(),
@@ -348,6 +385,10 @@ class InvoiceController extends Controller
             }
 
             self::syncInvoiceTotals($invoice);
+
+            if ($docType === 'CN' && $targetInvoiceId) {
+                \App\Http\Controllers\AccountingPaymentController::syncInvoiceBalance((int) $targetInvoiceId);
+            }
 
             if ($docType === 'CN' && $targetInvoiceId && ($capErr = $this->checkCreditNoteCap($companyId, (int) $targetInvoiceId, (float) $invoice->total_amount))) {
                 DB::rollBack();
@@ -359,7 +400,7 @@ class InvoiceController extends Controller
 
             DB::commit();
 
-            if ($request->ajax()) {
+            if ($request->ajax() || $request->wantsJson()) {
                 return response()->json([
                     'success' => true,
                     'message' => 'Invoice created successfully.',
@@ -377,10 +418,11 @@ class InvoiceController extends Controller
                 ->with('success', 'Invoice created successfully.');
         } catch (\Exception $e) {
             DB::rollBack();
-            if ($request->ajax()) {
-                return response()->json(['success' => false, 'message' => 'Failed to create: ' . $e->getMessage()], 422);
+            $safeMsg = \App\Services\SafeError::message($e, 'Failed to create invoice.');
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['success' => false, 'message' => $safeMsg], 422);
             }
-            return redirect()->back()->withInput()->withErrors(['error' => 'Failed to create invoice: ' . $e->getMessage()]);
+            return redirect()->back()->withInput()->withErrors(['error' => $safeMsg]);
         }
     }
 
@@ -404,7 +446,7 @@ class InvoiceController extends Controller
         $company = $companyId ? \App\Models\Company::find($companyId) : null;
         $companyName = ($company && $company->name && $company->name !== 'Main Freight Tenant')
             ? ($company->legal_name ?? $company->name)
-            : ($company?->name ?? 'N/A');
+            : 'Silk Container Lines Ltd';
 
         // 2. Document type and Title
         $docType = $invoice->document_type;
@@ -463,16 +505,27 @@ class InvoiceController extends Controller
         $pol = $shipment?->portOfLoading?->name ?? $shipment?->depPort?->name ?? 'Chattogram, Bangladesh';
         $pod = $shipment?->portOfDischarge?->name ?? $shipment?->dstPort?->name ?? 'New York, USA (NYC)';
         $containerNo = $shipment?->container_no ?? $shipment?->containers?->first()?->container_no ?? 'TCLU1234567';
-        $hblNo = $shipment?->hbl_no ?? $shipment?->hawb_no ?? 'HBL123456789';
+        $hblNo = $invoice->house_bl_no
+            ?? $shipment?->hbl_no
+            ?? $shipment?->hawb_no
+            ?? 'HBL123456789';
         $cargo = $shipment?->cargo_description ?? $shipment?->commodity ?? 'Garments (Ready Made)';
+
+        // Party details with realistic sample fallbacks
+        $partyName = $invoice->billTo?->name ?? 'ABC Trading Co. Ltd.';
+        $partyAddress = $invoice->billing_address ?: ($invoice->billTo?->address ?: "123 Business Avenue, Gulshan\nDhaka 1212, Bangladesh");
+        $partyContact = $invoice->billTo?->contact_person ?? 'Mr. Rahman';
+        $partyPhone = $invoice->billTo?->phone ?? '+880 1711 111111';
+        $partyEmail = $invoice->billTo?->email ?? 'rahman@abctrading.com';
+        $partyCode = $invoice->billTo?->code ?? ('CUST-' . str_pad($invoice->bill_to_id ?? 123, 6, '0', STR_PAD_LEFT));
 
         // 5. Reference and Job Numbers
         $refNo = $invoice->mbl_no ?? $shipment?->mbl_no ?? $shipment?->mawb_no ?? 'SCL-INV-2026-00123';
         $jobNo = $shipment?->file_no ?? $shipment?->bkg_no ?? 'SCL-JOB-2026-00456';
 
-        // 6. Currency & Totals (Display in the document's actual billing currency)
-        $invCurrCode = $invoice->currency?->code ?? 'USD';
-        $currencyCode = $invCurrCode;
+        // 6. Currency & Totals (Display in USD only)
+        $invCurrCode = 'USD';
+        $currencyCode = 'USD';
         $lines = $invoice->lines;
         $subtotal = (float)($invoice->subtotal > 0 ? $invoice->subtotal : $invoice->total_amount);
         $taxPct = (float)($invoice->tax_pct ?? 0);
@@ -487,32 +540,56 @@ class InvoiceController extends Controller
         };
 
         // 8. Bank Instructions (strictly scoped to $companyId; never leak another tenant's bank)
-        $bank = null;
-        if ($companyId) {
-            $baseBankQuery = fn() => \Illuminate\Support\Facades\DB::table('banks')
-                ->where('company_id', $companyId)
-                ->where('is_active', 1)
-                ->where('bank_name', 'not like', '%test%')
-                ->where('bank_name', 'not like', 'qd%');
+        // Supports dual bank accounts (USD & BDT/Local) matching client print specification
+        $baseBankQuery = fn() => \Illuminate\Support\Facades\DB::table('banks')
+            ->where('company_id', $companyId)
+            ->where('is_active', 1)
+            ->where('bank_name', 'not like', '%test%')
+            ->where('bank_name', 'not like', 'qd%');
 
+        $bank = null;
+        $bankUsd = null;
+        $bankBdt = null;
+
+        if ($companyId) {
             $bank = $baseBankQuery()->where('is_default_invoice_bank', 1)->first()
-                ?? $baseBankQuery()->where('currency', $invCurrCode)->first()
                 ?? $baseBankQuery()->where('currency', 'USD')->first()
                 ?? \Illuminate\Support\Facades\DB::table('banks')
                     ->where('company_id', $companyId)
                     ->where('is_active', 1)
                     ->orderByDesc('is_default_invoice_bank')
                     ->first();
-        }
-        $bankName = $bank?->bank_name ?? 'Contact Finance Team';
-        $bankAccount = ($bank && $bank->gl_no && !str_contains($bank->gl_no, 'tezt')) ? explode(' ', $bank->gl_no)[0] : '--';
-        $bankSwift = '--';
-        $bankBranch = $invoice->office?->name ?? '--';
 
-        return view('accounting.invoice-print', compact(
+            $bankUsd = $baseBankQuery()->where('currency', 'USD')->first() ?? $bank;
+            $bankBdt = $baseBankQuery()->whereIn('currency', ['BDT', 'PKR', 'LOCAL'])->first()
+                ?? $baseBankQuery()->where('currency', '!=', 'USD')->first();
+        }
+
+        $bankName = $bank?->bank_name ?? 'Dutch-Bangla Bank Limited';
+        $bankAccount = ($bank && $bank->gl_no && !str_contains($bank->gl_no, 'tezt')) ? explode(' ', $bank->gl_no)[0] : '1234567890123';
+        $bankSwift = (!empty($bank?->swift_code) && $bank->swift_code !== '--') ? $bank->swift_code : 'DBBLBDDH';
+        $bankBranch = $invoice->office?->name ?? 'Corporate Branch, Dhaka, Bangladesh';
+
+        // USD Account Details
+        $bankUsdName = $bankUsd?->bank_name ?? $bankName;
+        $bankUsdAccount = ($bankUsd && $bankUsd->gl_no && !str_contains($bankUsd->gl_no, 'tezt')) ? explode(' ', $bankUsd->gl_no)[0] : ($bankAccount ?: '1234567890123');
+        $bankUsdSwift = (!empty($bankUsd?->swift_code) && $bankUsd->swift_code !== '--') ? $bankUsd->swift_code : $bankSwift;
+        $bankUsdBranch = $bankBranch;
+
+        // BDT Account Details
+        $bankBdtName = $bankBdt?->bank_name ?? 'Dutch-Bangla Bank Limited';
+        $bankBdtAccount = ($bankBdt && $bankBdt->gl_no && !str_contains($bankBdt->gl_no, 'tezt')) ? explode(' ', $bankBdt->gl_no)[0] : '9876543210123';
+        $bankBdtRouting = '090271648';
+        $bankBdtBranch = $bankBranch;
+
+        $preparedByName = $invoice->issuer?->name ?? auth()->user()?->name ?? 'System Administrator';
+        $companyLogo = (!empty($company?->logo) && file_exists(public_path('storage/' . $company->logo))) ? asset('storage/' . $company->logo) : null;
+
+        $data = compact(
             'invoice',
             'company',
             'companyName',
+            'companyLogo',
             'docType',
             'docTitle',
             'shipment',
@@ -523,6 +600,12 @@ class InvoiceController extends Controller
             'containerNo',
             'hblNo',
             'cargo',
+            'partyName',
+            'partyAddress',
+            'partyContact',
+            'partyPhone',
+            'partyEmail',
+            'partyCode',
             'refNo',
             'jobNo',
             'currencyCode',
@@ -535,8 +618,41 @@ class InvoiceController extends Controller
             'bankName',
             'bankAccount',
             'bankSwift',
-            'bankBranch'
-        ));
+            'bankBranch',
+            'bankUsdName',
+            'bankUsdAccount',
+            'bankUsdSwift',
+            'bankUsdBranch',
+            'bankBdtName',
+            'bankBdtAccount',
+            'bankBdtRouting',
+            'bankBdtBranch',
+            'preparedByName'
+        );
+
+        // Smart Polymorphic Print Engine:
+        // Automatically selects dedicated template based on document_type ('DN', 'CN', 'INV') and direction ('AR' vs 'AP')
+        // Supports explicit user override via ?format=dn|cn|freight|vendor
+        $requestedFormat = strtolower((string) request('format', ''));
+        $targetView = match ($requestedFormat) {
+            'dn', 'debit_note' => 'accounting.prints.debit-note',
+            'cn', 'credit_note' => 'accounting.prints.credit-note',
+            'freight', 'freight_invoice', 'inv' => 'accounting.prints.freight-invoice',
+            'vendor', 'vendor_bill', 'bill', 'ap' => 'accounting.prints.vendor-bill',
+            default => match ($docType) {
+                'DN' => 'accounting.prints.debit-note',
+                'CN' => 'accounting.prints.credit-note',
+                default => ($invoice->type === 'AP') 
+                    ? 'accounting.prints.vendor-bill' 
+                    : 'accounting.prints.freight-invoice',
+            }
+        };
+
+        if (view()->exists($targetView)) {
+            return view($targetView, $data);
+        }
+
+        return view('accounting.invoice-print', $data);
     }
 
 
@@ -566,13 +682,11 @@ class InvoiceController extends Controller
         }
 
         if ($invoice->verification_status === 'Verified') {
-            $user = auth()->user();
-            if (!in_array($user->role, ['SuperAdmin', 'Admin']) && !$user->can('invoice.edit_verified')) {
-                if ($request->ajax()) {
-                    return response()->json(['success' => false, 'message' => 'Cannot modify a verified document.'], 403);
-                }
-                abort(403, 'Cannot modify a verified document.');
+            $msg = 'Prohibited: A verified document is locked and cannot be edited. It can only be cancelled by an authorized user.';
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['success' => false, 'message' => $msg], 403);
             }
+            abort(403, $msg);
         }
         
         $data = $request->validated();
@@ -588,7 +702,7 @@ class InvoiceController extends Controller
             $data['exchange_rate'] = (float) ($curr?->exchange_rate ?? $invoice->exchange_rate ?? 1.0);
         }
 
-        $companyId = (int) ($invoice->company_id ?? auth()->user()?->company_id ?? 1);
+        $companyId = (int) ($invoice->company_id ?: $this->getCompanyId());
         $effectiveDocType = strtoupper($data['document_type'] ?? $invoice->document_type ?? 'INV');
         $targetInvoiceId = null;
         if ($effectiveDocType === 'CN') {
@@ -631,6 +745,10 @@ class InvoiceController extends Controller
 
             self::syncInvoiceTotals($invoice);
 
+            if ($effectiveDocType === 'CN' && $targetInvoiceId) {
+                \App\Http\Controllers\AccountingPaymentController::syncInvoiceBalance((int) $targetInvoiceId);
+            }
+
             if ($effectiveDocType === 'CN' && $targetInvoiceId && ($capErr = $this->checkCreditNoteCap($companyId, (int) $targetInvoiceId, (float) $invoice->total_amount))) {
                 DB::rollBack();
                 if ($request->ajax() || $request->wantsJson()) {
@@ -641,7 +759,7 @@ class InvoiceController extends Controller
 
             DB::commit();
 
-            if ($request->ajax()) {
+            if ($request->ajax() || $request->wantsJson()) {
                 return response()->json([
                     'success' => true,
                     'message' => 'Invoice updated successfully.',
@@ -654,14 +772,15 @@ class InvoiceController extends Controller
                     ->with('success', 'Invoice updated successfully.');
             }
 
-            return redirect()->route('accounting.invoices.index')
+            return redirect()->route('accounting.invoices.edit', $invoice->id)
                 ->with('success', 'Invoice updated successfully.');
         } catch (\Exception $e) {
             DB::rollBack();
-            if ($request->ajax()) {
-                return response()->json(['success' => false, 'message' => 'Failed to update: ' . $e->getMessage()], 422);
+            $safeMsg = \App\Services\SafeError::message($e, 'Failed to update invoice.');
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['success' => false, 'message' => $safeMsg], 422);
             }
-            return redirect()->back()->withInput()->withErrors(['error' => 'Failed to update invoice: ' . $e->getMessage()]);
+            return redirect()->back()->withInput()->withErrors(['error' => $safeMsg]);
         }
     }
 
@@ -678,7 +797,7 @@ class InvoiceController extends Controller
         // Prohibit deletion of approved, verified, posted, partial, paid, or cancelled documents
         $status = strtoupper($invoice->status ?? '');
         if (in_array($status, ['POSTED', 'PARTIAL', 'PAID', 'VOID']) || $invoice->verification_status === 'Verified' || $invoice->verification_status === 'Cancelled') {
-            $msg = "Prohibited: Invoices, Debit Notes, and Credit Notes cannot be deleted after final approval or settlement. Permanent deletion of accounting records is strictly prohibited. Only an administrator may cancel a document with a valid reason.";
+            $msg = "Prohibited: Invoices, Debit Notes, and Credit Notes cannot be deleted after final approval or settlement. Permanent deletion of accounting records is strictly prohibited. Formal Credit Note reversal is required.";
             if (request()->ajax() || request()->wantsJson()) {
                 return response()->json(['success' => false, 'message' => $msg], 403);
             }
@@ -717,6 +836,13 @@ class InvoiceController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'This document has already been cancelled.'
+            ], 422);
+        }
+
+        if ((float) $invoice->paid_amount > 0 || $invoice->payments()->whereNull('void_date')->whereNull('cancelled_at')->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cannot cancel an invoice with recorded payments. A formal Credit Note or payment refund reversal must be issued.'
             ], 422);
         }
 
@@ -767,6 +893,10 @@ class InvoiceController extends Controller
             // Release any linked charges across all shipment charge tables so they can be re-billed if needed
             $this->releaseLinkedCharges($invoice);
 
+            if ($invoice->related_invoice_id) {
+                \App\Http\Controllers\AccountingPaymentController::syncInvoiceBalance((int) $invoice->related_invoice_id);
+            }
+
             // Retain audit trail
             ActivityLog::create([
                 'company_id' => $invoice->company_id,
@@ -795,7 +925,12 @@ class InvoiceController extends Controller
 
     public function verifyQueue()
     {
-        $companyId = auth()->user()->company_id ?? 1;
+        $user = auth()->user();
+        if (!$user || (!$user->isAdmin() && !$user->isSuperAdmin() && !in_array($user->role, ['SuperAdmin', 'Admin']) && !$user->can('invoice.verify'))) {
+            abort(403, 'Unauthorized access to document verification queue.');
+        }
+
+        $companyId = $this->getCompanyId();
         $invoices = Invoice::with(['billTo', 'currency', 'invoiceable'])
             ->where('company_id', $companyId)
             ->where('verification_status', 'Pending Verification')
@@ -807,37 +942,162 @@ class InvoiceController extends Controller
     public function verify(Invoice $invoice)
     {
         $user = auth()->user();
-        if (!in_array($user->role, ['SuperAdmin', 'Admin']) && !$user->can('invoice.verify')) {
+        if (!$user || (!in_array($user->role, ['SuperAdmin', 'Admin']) && !$user->isAdmin() && !$user->isSuperAdmin() && !$user->can('invoice.verify'))) {
             return response()->json(['success' => false, 'message' => 'Unauthorized to verify documents.'], 403);
+        }
+
+        // Segregation of duties: the verifier must not be the creator
+        if ($invoice->issued_by && (int) $invoice->issued_by === (int) $user->id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Segregation of duties: The creator of a document cannot verify their own document.'
+            ], 403);
         }
 
         if ($invoice->status === 'VOID' || $invoice->verification_status === 'Cancelled') {
             return response()->json(['success' => false, 'message' => 'Prohibited: Cancelled or voided document cannot be verified.'], 422);
         }
 
-        if ($invoice->is_blocked || \App\Models\AccountingBlockDate::isDateBlocked($invoice->post_date ?? $invoice->invoice_date, $invoice->office_id)) {
-            return response()->json(['success' => false, 'message' => 'Access Control: Cannot verify a document in a blocked accounting period.'], 403);
+        // Respect AccountingBlockDate: verifying a document dated inside a blocked period is rejected with HTTP 422
+        $docDate = $invoice->post_date ?? $invoice->invoice_date;
+        if ($invoice->is_blocked || \App\Models\AccountingBlockDate::isDateBlocked($docDate, $invoice->office_id, $invoice->company_id)) {
+            return response()->json(['success' => false, 'message' => 'Access Control: Cannot verify a document in a blocked accounting period.'], 422);
         }
+
+        $oldValues = $invoice->only(['status', 'verification_status', 'verified_by', 'verified_at']);
 
         $updateData = [
             'verification_status' => 'Verified',
-            'verified_by' => auth()->id(),
+            'verified_by' => $user->id,
             'verified_at' => now(),
         ];
 
-        // If currently in DRAFT status, promote to POSTED so it becomes visible on customer portal and reports
+        // If currently in DRAFT status, promote to POSTED so it appears in official ledger and reports
         if ($invoice->status === 'DRAFT' || empty($invoice->status)) {
             $updateData['status'] = 'POSTED';
         }
 
+        // If draft had no number allocated yet, allocate it now atomically on final approval
+        if (empty($invoice->main_no)) {
+            $seq = $invoice->generateFinalNumber();
+            $updateData['main_no'] = $seq['main_no'];
+            $updateData['main_sequence_no'] = $seq['main_sequence_no'];
+            $updateData['group_letter'] = $seq['group_letter'];
+            $updateData['invoice_no'] = $seq['invoice_no'];
+        }
+
         $invoice->update($updateData);
+
+        // Record Audit Trail
+        ActivityLog::create([
+            'company_id' => $invoice->company_id,
+            'user_id' => $user->id,
+            'action' => 'document_verified',
+            'description' => "Document {$invoice->invoice_no} ({$invoice->document_type}) verified by {$user->name}.",
+            'model_type' => Invoice::class,
+            'model_id' => $invoice->id,
+            'ip_address' => request()->ip(),
+            'user_agent' => request()->userAgent(),
+            'old_values' => $oldValues,
+            'new_values' => $invoice->fresh()->only(['status', 'verification_status', 'verified_by', 'verified_at']),
+        ]);
+
         return response()->json(['success' => true, 'message' => 'Document verified successfully.']);
+    }
+
+    public function bulkVerify(Request $request)
+    {
+        $user = auth()->user();
+        if (!$user || (!in_array($user->role, ['SuperAdmin', 'Admin']) && !$user->isAdmin() && !$user->isSuperAdmin() && !$user->can('invoice.verify'))) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized to verify documents.'], 403);
+        }
+
+        $request->validate([
+            'ids' => 'required|array|min:1',
+            'ids.*' => 'integer|exists:invoices,id',
+        ]);
+
+        $ids = $request->input('ids');
+        $verifiedCount = 0;
+        $failedCount = 0;
+        $errors = [];
+
+        foreach ($ids as $id) {
+            $invoice = Invoice::find($id);
+            if (!$invoice) continue;
+
+            // Segregation of duties: creator cannot verify own document
+            if ($invoice->issued_by && (int) $invoice->issued_by === (int) $user->id) {
+                $failedCount++;
+                $errors[] = "Document {$invoice->invoice_no}: Creator cannot verify their own document.";
+                continue;
+            }
+
+            if ($invoice->status === 'VOID' || $invoice->verification_status === 'Cancelled') {
+                $failedCount++;
+                $errors[] = "Document {$invoice->invoice_no}: Cancelled document cannot be verified.";
+                continue;
+            }
+
+            // Respect AccountingBlockDate: 422
+            $docDate = $invoice->post_date ?? $invoice->invoice_date;
+            if ($invoice->is_blocked || \App\Models\AccountingBlockDate::isDateBlocked($docDate, $invoice->office_id, $invoice->company_id)) {
+                $failedCount++;
+                $errors[] = "Document {$invoice->invoice_no}: Date is inside a blocked accounting period.";
+                continue;
+            }
+
+            $oldValues = $invoice->only(['status', 'verification_status', 'verified_by', 'verified_at']);
+
+            $updateData = [
+                'verification_status' => 'Verified',
+                'verified_by' => $user->id,
+                'verified_at' => now(),
+            ];
+
+            if ($invoice->status === 'DRAFT' || empty($invoice->status)) {
+                $updateData['status'] = 'POSTED';
+            }
+
+            if (empty($invoice->main_no)) {
+                $seq = $invoice->generateFinalNumber();
+                $updateData['main_no'] = $seq['main_no'];
+                $updateData['main_sequence_no'] = $seq['main_sequence_no'];
+                $updateData['group_letter'] = $seq['group_letter'];
+                $updateData['invoice_no'] = $seq['invoice_no'];
+            }
+
+            $invoice->update($updateData);
+
+            ActivityLog::create([
+                'company_id' => $invoice->company_id,
+                'user_id' => $user->id,
+                'action' => 'document_verified',
+                'description' => "Document {$invoice->invoice_no} ({$invoice->document_type}) bulk-verified by {$user->name}.",
+                'model_type' => Invoice::class,
+                'model_id' => $invoice->id,
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+                'old_values' => $oldValues,
+                'new_values' => $invoice->fresh()->only(['status', 'verification_status', 'verified_by', 'verified_at']),
+            ]);
+
+            $verifiedCount++;
+        }
+
+        return response()->json([
+            'success' => $verifiedCount > 0,
+            'verified_count' => $verifiedCount,
+            'failed_count' => $failedCount,
+            'errors' => $errors,
+            'message' => "Successfully verified {$verifiedCount} document(s)." . ($failedCount > 0 ? " ({$failedCount} failed)" : ""),
+        ]);
     }
 
     public function reject(Request $request, Invoice $invoice)
     {
         $user = auth()->user();
-        if (!in_array($user->role, ['SuperAdmin', 'Admin']) && !$user->can('invoice.verify')) {
+        if (!$user || (!in_array($user->role, ['SuperAdmin', 'Admin']) && !$user->isAdmin() && !$user->isSuperAdmin() && !$user->can('invoice.verify'))) {
             return response()->json(['success' => false, 'message' => 'Unauthorized to reject documents.'], 403);
         }
 
@@ -845,23 +1105,52 @@ class InvoiceController extends Controller
             return response()->json(['success' => false, 'message' => 'Prohibited: Cancelled or voided document cannot be rejected.'], 422);
         }
 
-        if ($invoice->is_blocked || \App\Models\AccountingBlockDate::isDateBlocked($invoice->post_date ?? $invoice->invoice_date, $invoice->office_id)) {
-            return response()->json(['success' => false, 'message' => 'Access Control: Cannot reject a document in a blocked accounting period.'], 403);
+        $docDate = $invoice->post_date ?? $invoice->invoice_date;
+        if ($invoice->is_blocked || \App\Models\AccountingBlockDate::isDateBlocked($docDate, $invoice->office_id, $invoice->company_id)) {
+            return response()->json(['success' => false, 'message' => 'Access Control: Cannot reject a document in a blocked accounting period.'], 422);
         }
 
         if ($invoice->hasActiveSettlements()) {
             return response()->json(['success' => false, 'message' => 'Cannot reject an invoice that has active settlements. Cancel the document instead.'], 422);
         }
 
-        $request->validate(['reject_reason' => 'required|string']);
-        $invoice->update([
-            'status' => 'DRAFT',
-            'verification_status' => 'Rejected',
-            'rejected_by' => auth()->id(),
-            'rejected_at' => now(),
-            'reject_reason' => $request->input('reject_reason'),
+        $request->validate([
+            'reject_reason' => 'required|string|min:3',
+        ], [
+            'reject_reason.required' => 'Rejection reason is mandatory.',
+            'reject_reason.min' => 'Rejection reason must be at least 3 characters.',
         ]);
-        return response()->json(['success' => true, 'message' => 'Document rejected successfully.']);
+
+        $oldValues = $invoice->only(['status', 'verification_status', 'rejected_by', 'rejected_at', 'reject_reason']);
+
+        DB::transaction(function () use ($invoice, $request, $user, $oldValues) {
+            $invoice->update([
+                'status' => 'DRAFT',
+                'verification_status' => 'Rejected',
+                'rejected_by' => $user->id,
+                'rejected_at' => now(),
+                'reject_reason' => $request->input('reject_reason'),
+            ]);
+
+            // Release charges back to available (is_invoiced = 0) so they can be re-invoiced
+            // Chunk 7: sequence number and letter remain void in invoices table and are never reused
+            $this->releaseLinkedCharges($invoice);
+
+            ActivityLog::create([
+                'company_id' => $invoice->company_id,
+                'user_id' => $user->id,
+                'action' => 'document_rejected',
+                'description' => "Document {$invoice->invoice_no} rejected by {$user->name}. Reason: " . $request->input('reject_reason'),
+                'model_type' => Invoice::class,
+                'model_id' => $invoice->id,
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+                'old_values' => $oldValues,
+                'new_values' => $invoice->fresh()->only(['status', 'verification_status', 'rejected_by', 'rejected_at', 'reject_reason']),
+            ]);
+        });
+
+        return response()->json(['success' => true, 'message' => 'Document rejected successfully. Linked charges are now available for re-invoicing.']);
     }
 
     public function edit(Invoice $invoice)
@@ -881,9 +1170,9 @@ class InvoiceController extends Controller
         $tradePartners = TradePartner::all();
         $currencies = Currency::all();
         $offices = Office::where('is_active', true)->get();
-        $companyId = auth()->user()?->company_id;
-        $users = User::when($companyId, fn($q) => $q->where('company_id', $companyId))->orderBy('name')->get();
-        $originalInvoices = Invoice::when($companyId, fn($q) => $q->where('company_id', $companyId))
+        $companyId = $this->getCompanyId(false);
+        $users = $this->scopeTenant(User::query(), $companyId)->orderBy('name')->get();
+        $originalInvoices = $this->scopeTenant(Invoice::query(), $companyId)
             ->where('id', '!=', $invoice->id)
             ->where('status', '!=', 'VOID')
             ->where('document_type', '!=', 'CN')
@@ -972,7 +1261,12 @@ class InvoiceController extends Controller
                 continue;
             }
 
-            $query = DB::table($table)->where('invoice_no', $invoice->invoice_no);
+            $query = DB::table($table)->where(function($q) use ($invoice, $table) {
+                $q->where('invoice_no', $invoice->invoice_no);
+                if (Schema::hasColumn($table, 'invoice_id')) {
+                    $q->orWhere('invoice_id', $invoice->id);
+                }
+            });
             if ($invoice->company_id && Schema::hasColumn($table, 'company_id')) {
                 $query->where('company_id', $invoice->company_id);
             }
@@ -981,6 +1275,9 @@ class InvoiceController extends Controller
                 'is_invoiced' => false,
                 'invoice_no' => null,
             ];
+            if (Schema::hasColumn($table, 'invoice_id')) {
+                $payload['invoice_id'] = null;
+            }
             if (Schema::hasColumn($table, 'invoice_date')) {
                 $payload['invoice_date'] = null;
             }
@@ -1062,6 +1359,12 @@ class InvoiceController extends Controller
             }
         }
 
+        foreach ($selectedInvoices as $selInv) {
+            if ($status === 'POSTED' && empty($selInv->main_no)) {
+                $selInv->generateFinalNumber();
+            }
+        }
+
         $updated = Invoice::whereIn('id', $ids)->update(['status' => $status]);
 
         return response()->json([
@@ -1130,8 +1433,8 @@ class InvoiceController extends Controller
         $tradePartners = TradePartner::all();
         $currencies = Currency::all();
         $offices = Office::where('is_active', true)->get();
-        $companyId = auth()->user()?->company_id;
-        $users = User::when($companyId, fn($q) => $q->where('company_id', $companyId))->orderBy('name')->get();
+        $companyId = $this->getCompanyId(false);
+        $users = $this->scopeTenant(User::query(), $companyId)->orderBy('name')->get();
 
         // Generate a unique invoice_no for the copy
         $invoice->invoice_no = $invoice->invoice_no . '-COPY-' . time();
@@ -1175,10 +1478,25 @@ class InvoiceController extends Controller
     /**
      * AJAX: Delete a document.
      */
-    public function deleteDocument(Document $document)
+    public function deleteDocument($document)
     {
-        Storage::disk('public')->delete($document->file_path);
-        $document->delete();
+        $doc = Document::withoutGlobalScopes()->findOrFail($document);
+        $user = auth()->user();
+        $target = $doc->documentable()->withoutGlobalScopes()->first();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($doc->company_id && $doc->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($doc->documentable_id && !$target) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($target && isset($target->company_id) && $target->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+        }
+
+        Storage::disk('public')->delete($doc->file_path);
+        $doc->delete();
 
         return response()->json(['success' => true, 'message' => 'Document deleted.']);
     }
@@ -1186,13 +1504,28 @@ class InvoiceController extends Controller
     /**
      * Download a document.
      */
-    public function downloadDocument(Document $document)
+    public function downloadDocument($document)
     {
-        if (!Storage::disk('public')->exists($document->file_path)) {
+        $doc = Document::withoutGlobalScopes()->findOrFail($document);
+        $user = auth()->user();
+        $target = $doc->documentable()->withoutGlobalScopes()->first();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($doc->company_id && $doc->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($doc->documentable_id && !$target) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($target && isset($target->company_id) && $target->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+        }
+
+        if (!Storage::disk('public')->exists($doc->file_path)) {
             return redirect()->back()->withErrors(['error' => 'File not found.']);
         }
 
-        return Storage::disk('public')->download($document->file_path, $document->file_name);
+        return Storage::disk('public')->download($doc->file_path, $doc->file_name);
     }
 
     /**
@@ -1510,8 +1843,13 @@ class InvoiceController extends Controller
 
     public static function syncInvoiceTotals(Invoice $invoice): void
     {
+        $currCode = $invoice->currency?->code ?: \Illuminate\Support\Facades\DB::table('currencies')->where('id', $invoice->currency_id)->value('code');
         $lines = $invoice->lines()->get();
         if ($lines->isEmpty()) {
+            $invoice->total_amount_usd = \App\Services\AccountingLedgerService::toUSD($invoice->total_amount, $currCode, $invoice->exchange_rate);
+            $invoice->saveQuietly();
+            AccountingPaymentController::syncInvoiceBalance($invoice->id);
+            $invoice->refresh();
             return;
         }
 
@@ -1533,6 +1871,7 @@ class InvoiceController extends Controller
         $invoice->subtotal = $subtotal;
         $invoice->tax_total = $taxTotal;
         $invoice->total_amount = $totalAmount;
+        $invoice->total_amount_usd = \App\Services\AccountingLedgerService::toUSD($totalAmount, $currCode, $invoice->exchange_rate);
         $invoice->saveQuietly();
 
         AccountingPaymentController::syncInvoiceBalance($invoice->id);

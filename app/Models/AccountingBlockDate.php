@@ -4,12 +4,16 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Carbon\Carbon;
+use App\Traits\BelongsToTenant;
 
 class AccountingBlockDate extends Model
 {
+    use BelongsToTenant;
+
     protected $table = 'accounting_block_dates';
 
     protected $fillable = [
+        'company_id',
         'office_id',
         'block_date',
         'action',
@@ -31,7 +35,7 @@ class AccountingBlockDate extends Model
     }
 
     /**
-     * Determine if a given transaction date is blocked for an office (or globally).
+     * Determine if a given transaction date is blocked for an office (or globally) for a specific company.
      */
     public static function isDateBlocked(?string $date, ?int $officeId = null, ?int $companyId = null): bool
     {
@@ -40,14 +44,16 @@ class AccountingBlockDate extends Model
         $companyId = $companyId ?? (auth()->check() ? auth()->user()->company_id : null);
         $targetDate = Carbon::parse($date)->toDateString();
 
-        $latestGlobal = static::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
+        $latestGlobal = static::withoutGlobalScopes()
+            ->when($companyId, fn($q) => $q->where('company_id', $companyId), fn($q) => $q->whereNull('company_id'))
             ->whereNull('office_id')
             ->orderByDesc('id')
             ->first();
 
         // 1. Check for specific office block / unblock (takes precedence when newer than global rule)
         if ($officeId) {
-            $latestOffice = static::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
+            $latestOffice = static::withoutGlobalScopes()
+                ->when($companyId, fn($q) => $q->where('company_id', $companyId), fn($q) => $q->whereNull('company_id'))
                 ->where('office_id', $officeId)
                 ->orderByDesc('id')
                 ->first();

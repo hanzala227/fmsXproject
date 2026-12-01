@@ -9,9 +9,13 @@ class BankService
     /**
      * Get next check number for a bank based on office and currency
      */
-    public function getNextCheckNumber($bankId, $officeId = null, $currency = 'CAD')
+    public function getNextCheckNumber($bankId, $officeId = null, $currency = 'CAD', ?int $companyId = null)
     {
-        $bank = DB::table('banks')->where('id', $bankId)->first();
+        $bankQuery = DB::table('banks')->where('id', $bankId);
+        if ($companyId) {
+            $bankQuery->where('company_id', $companyId);
+        }
+        $bank = $bankQuery->first();
         
         if (!$bank || !$bank->check_sequences) {
             return null;
@@ -45,13 +49,18 @@ class BankService
             return null;
         }
 
-        // Get last used check number from database
-        $lastCheck = DB::table('checks')
-            ->where('bank_id', $bankId)
-            ->where('office_id', $officeId)
-            ->where('currency', $currency)
-            ->orderBy('check_number', 'desc')
-            ->first();
+        // Get last used check number from database if checks table exists
+        $lastCheck = null;
+        if (\Illuminate\Support\Facades\Schema::hasTable('checks')) {
+            $checkQuery = DB::table('checks')
+                ->where('bank_id', $bankId)
+                ->where('office_id', $officeId)
+                ->where('currency', $currency);
+            if ($companyId) {
+                $checkQuery->where('company_id', $companyId);
+            }
+            $lastCheck = $checkQuery->orderBy('check_number', 'desc')->first();
+        }
 
         if ($lastCheck) {
             // Extract numeric part from check number (e.g., "CAD-1001" -> 1001)
@@ -80,9 +89,13 @@ class BankService
     /**
      * Get bank display information for invoices
      */
-    public function getBankDisplayInfo($bankId)
+    public function getBankDisplayInfo($bankId, ?int $companyId = null)
     {
-        $bank = DB::table('banks')->where('id', $bankId)->first();
+        $bankQuery = DB::table('banks')->where('id', $bankId);
+        if ($companyId) {
+            $bankQuery->where('company_id', $companyId);
+        }
+        $bank = $bankQuery->first();
         
         if (!$bank) {
             return null;
@@ -94,13 +107,17 @@ class BankService
     /**
      * Get default invoice bank
      */
-    public function getDefaultInvoiceBank()
+    public function getDefaultInvoiceBank(?int $companyId = null)
     {
-        $bank = DB::table('banks')
+        $query = DB::table('banks')
             ->where('is_default_invoice_bank', true)
-            ->where('is_active', true)
-            ->orderBy('updated_at', 'desc')
-            ->first();
+            ->where('is_active', true);
+
+        if ($companyId) {
+            $query->where('company_id', $companyId);
+        }
+
+        $bank = $query->orderBy('updated_at', 'desc')->first();
 
         if ($bank && $bank->invoice_settings) {
             $bank->invoice_settings = json_decode($bank->invoice_settings, true);
@@ -112,31 +129,45 @@ class BankService
     /**
      * Get default revenue bank (for A/R)
      */
-    public function getDefaultRevenueBank()
+    public function getDefaultRevenueBank(?int $companyId = null)
     {
-        return DB::table('banks')
+        $query = DB::table('banks')
             ->where('revenue_default', true)
-            ->where('is_active', true)
-            ->first();
+            ->where('is_active', true);
+
+        if ($companyId) {
+            $query->where('company_id', $companyId);
+        }
+
+        return $query->first();
     }
 
     /**
      * Get default cost bank (for A/P)
      */
-    public function getDefaultCostBank()
+    public function getDefaultCostBank(?int $companyId = null)
     {
-        return DB::table('banks')
+        $query = DB::table('banks')
             ->where('cost_default', true)
-            ->where('is_active', true)
-            ->first();
+            ->where('is_active', true);
+
+        if ($companyId) {
+            $query->where('company_id', $companyId);
+        }
+
+        return $query->first();
     }
 
     /**
      * Import and clear checks from Excel based on bank config
      */
-    public function importCheckClearing($bankId, $filePath)
+    public function importCheckClearing($bankId, $filePath, ?int $companyId = null)
     {
-        $bank = DB::table('banks')->where('id', $bankId)->first();
+        $bankQuery = DB::table('banks')->where('id', $bankId);
+        if ($companyId) {
+            $bankQuery->where('company_id', $companyId);
+        }
+        $bank = $bankQuery->first();
         
         if (!$bank || !$bank->clear_check_config) {
             return [

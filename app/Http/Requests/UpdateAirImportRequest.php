@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 use App\Rules\IataMawbRule;
 use App\Support\AirTactWeight;
 
@@ -44,7 +45,8 @@ class UpdateAirImportRequest extends FormRequest
 
     public function rules()
     {
-        $id = $this->route('air_import') ? $this->route('air_import')->id : null;
+        $param = $this->route('air_import');
+        $id = is_object($param) ? ($param->id ?? null) : $param;
         $tactWeightRule = function ($attribute, $value, $fail) {
             if ($value === null || $value === '') return;
             $gross = floatval($this->input('gross_weight_kg') ?? $this->input('gross_weight', 0));
@@ -56,9 +58,20 @@ class UpdateAirImportRequest extends FormRequest
             }
         };
         
+        $companyId = auth()->user()?->company_id ?? 1;
+        
         return [
-            'file_no' => 'required|string|unique:air_imports,file_no,' . $id,
-            'mawb_no' => ['nullable', 'string', 'unique:air_imports,mawb_no,' . $id, new IataMawbRule()],
+            'file_no' => [
+                'required',
+                'string',
+                Rule::unique('air_imports', 'file_no')->where(fn($q) => $q->where('company_id', $companyId))->ignore($id),
+            ],
+            'mawb_no' => [
+                'nullable',
+                'string',
+                Rule::unique('air_imports', 'mawb_no')->where(fn($q) => $q->where('company_id', $companyId))->ignore($id),
+                new IataMawbRule(),
+            ],
             'post_date' => 'nullable|date',
             'office_id' => 'nullable|exists:offices,id',
             'op_id' => 'nullable|exists:users,id',

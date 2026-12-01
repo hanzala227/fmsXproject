@@ -19,7 +19,8 @@ class WarehouseReceiptController extends Controller
 {
     public function index(Request $request)
     {
-        $query = WarehouseReceipt::with(['warehouse', 'customer', 'shipper', 'consignee', 'office', 'operator']);
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(WarehouseReceipt::query(), $companyId)->with(['warehouse', 'customer', 'shipper', 'consignee', 'office', 'operator']);
 
         $this->applyFiltersToQuery($query, $request);
 
@@ -81,18 +82,20 @@ class WarehouseReceiptController extends Controller
 
     public function create()
     {
-        $warehouses = TradePartner::whereIn('type', ['WH', 'CF', 'CY', 'WAREHOUSE', 'CFS'])
-            ->orWhereJsonContains('popup_tips->warehouse', true)
-            ->get();
-        $customers = TradePartner::whereIn('type', ['CS', 'CLIENT'])->get();
-        $shippers = TradePartner::all();
-        $consignees = TradePartner::all();
-        $offices = Office::where('is_active', true)->get();
-        $users = User::all();
+        $companyId = $this->getCompanyId(false);
+        $warehouses = $this->scopeTenant(TradePartner::query(), $companyId)->where(function($q) {
+            $q->whereIn('type', ['WH', 'CF', 'CY', 'WAREHOUSE', 'CFS'])
+              ->orWhereJsonContains('popup_tips->warehouse', true);
+        })->get();
+        $customers = $this->scopeTenant(TradePartner::query(), $companyId)->whereIn('type', ['CS', 'CLIENT'])->get();
+        $shippers = $this->scopeTenant(TradePartner::query(), $companyId)->get();
+        $consignees = $this->scopeTenant(TradePartner::query(), $companyId)->get();
+        $offices = Office::forCurrentTenant($companyId)->where('is_active', true)->get();
+        $users = User::when($companyId, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
         $packageUnits = \App\Models\PackageUnit::all();
 
-        // Auto-generate receipt number
-        $lastReceipt = WarehouseReceipt::withTrashed()->latest('id')->first();
+        // Auto-generate receipt number scoped to tenant
+        $lastReceipt = $this->scopeTenant(WarehouseReceipt::withTrashed(), $companyId)->latest('id')->first();
         $nextNo = $lastReceipt ? 'WR-' . str_pad($lastReceipt->id + 1, 6, '0', STR_PAD_LEFT) : 'WR-000001';
 
         return view('warehouse.receipts.create', compact(
@@ -103,17 +106,15 @@ class WarehouseReceiptController extends Controller
 
     public function store(StoreWarehouseReceiptRequest $request)
     {
+        $companyId = $this->getCompanyId(true);
         $data = $request->validated();
+        $data['company_id'] = $companyId;
         $data['is_hazardous'] = $request->boolean('is_hazardous');
         $data['is_heat_treated'] = $request->boolean('is_heat_treated');
 
         // Auto-generate receipt_no if requested
-        if ($request->input('auto_gen') === '1') {
-            $lastReceipt = WarehouseReceipt::withTrashed()->latest('id')->first();
-            $data['receipt_no'] = $lastReceipt ? 'WR-' . str_pad($lastReceipt->id + 1, 6, '0', STR_PAD_LEFT) : 'WR-000001';
-        } elseif (empty($data['receipt_no'])) {
-            // Fallback: generate if empty
-            $lastReceipt = WarehouseReceipt::withTrashed()->latest('id')->first();
+        if ($request->input('auto_gen') === '1' || empty($data['receipt_no'])) {
+            $lastReceipt = $this->scopeTenant(WarehouseReceipt::withTrashed(), $companyId)->latest('id')->first();
             $data['receipt_no'] = $lastReceipt ? 'WR-' . str_pad($lastReceipt->id + 1, 6, '0', STR_PAD_LEFT) : 'WR-000001';
         }
 
@@ -134,23 +135,7 @@ class WarehouseReceiptController extends Controller
                 $items = json_decode($request->input('items_json'), true) ?? [];
                 foreach ($items as $itemData) {
                     if (!empty($itemData['pkg_qty'])) {
-                        $receipt->items()->create([
-                            'length_cm' => $itemData['length'] ?? null,
-                            'width_cm' => $itemData['width'] ?? null,
-                            'height_cm' => $itemData['height'] ?? null,
-                            'dimension' => $itemData['dimension'] ?? null,
-                            'pkg_qty' => $itemData['pkg_qty'] ?? 0,
-                            'unit' => $itemData['unit'] ?? null,
-                            'sku_po' => $itemData['sku_po'] ?? null,
-                            'pallet_qty' => $itemData['pallet_qty'] ?? 0,
-                            'weight_kg' => $itemData['weight_kg'] ?? 0,
-                            'weight_lbs' => $itemData['weight_lbs'] ?? 0,
-                            'volume_cbm' => $itemData['volume_cbm'] ?? 0,
-                            'volume_cft' => $itemData['volume_cft'] ?? 0,
-                            'act_weight_kg' => $itemData['act_weight_kg'] ?? 0,
-                            'act_weight_lbs' => $itemData['act_weight_lbs'] ?? 0,
-                            'item_date' => $itemData['item_date'] ?? null,
-                        ]);
+                        $receipt->items()->create($this->normalizeItemData($itemData));
                     }
                 }
             }
@@ -170,7 +155,8 @@ class WarehouseReceiptController extends Controller
                 ->with('success', 'Warehouse Receipt created successfully.');
         } catch (\Exception $e) {
             DB::rollBack();
-            return redirect()->back()->withInput()->withErrors(['error' => 'Failed to create receipt: ' . $e->getMessage()]);
+            $safeMsg = \App\Services\SafeError::message($e, 'Failed to create warehouse receipt.');
+            return redirect()->back()->withInput()->withErrors(['error' => $safeMsg]);
         }
     }
 
@@ -190,7 +176,8 @@ class WarehouseReceiptController extends Controller
 
     public function edit($id)
     {
-        $receipt = WarehouseReceipt::with(['items', 'documents.uploader'])->findOrFail($id);
+        $companyId = $this->getCompanyId(false);
+        $receipt = $this->scopeTenant(WarehouseReceipt::query(), $companyId)->with(['items', 'documents.uploader'])->findOrFail($id);
         $docData = $receipt->documents->map(fn($d) => [
             'id' => $d->id,
             'file_name' => $d->file_name,
@@ -200,14 +187,15 @@ class WarehouseReceiptController extends Controller
             'created_at' => $d->created_at?->format('Y-m-d') ?? '',
         ])->values()->toArray();
         $memoData = $receipt->memos_data ?? [];
-        $warehouses = TradePartner::whereIn('type', ['WH', 'CF', 'CY', 'WAREHOUSE', 'CFS'])
-            ->orWhereJsonContains('popup_tips->warehouse', true)
-            ->get();
-        $customers = TradePartner::whereIn('type', ['CS', 'CLIENT'])->get();
-        $shippers = TradePartner::all();
-        $consignees = TradePartner::all();
-        $offices = Office::where('is_active', true)->get();
-        $users = User::all();
+        $warehouses = $this->scopeTenant(TradePartner::query(), $companyId)->where(function($q) {
+            $q->whereIn('type', ['WH', 'CF', 'CY', 'WAREHOUSE', 'CFS'])
+              ->orWhereJsonContains('popup_tips->warehouse', true);
+        })->get();
+        $customers = $this->scopeTenant(TradePartner::query(), $companyId)->whereIn('type', ['CS', 'CLIENT'])->get();
+        $shippers = $this->scopeTenant(TradePartner::query(), $companyId)->get();
+        $consignees = $this->scopeTenant(TradePartner::query(), $companyId)->get();
+        $offices = Office::forCurrentTenant($companyId)->where('is_active', true)->get();
+        $users = User::when($companyId, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
         $packageUnits = \App\Models\PackageUnit::all();
 
         return view('warehouse.receipts.create', compact(
@@ -218,14 +206,16 @@ class WarehouseReceiptController extends Controller
 
     public function update(UpdateWarehouseReceiptRequest $request, $id)
     {
-        $receipt = WarehouseReceipt::findOrFail($id);
+        $companyId = $this->getCompanyId(true);
+        $receipt = $this->scopeTenant(WarehouseReceipt::query(), $companyId)->findOrFail($id);
         $data = $request->validated();
+        unset($data['company_id']);
         $data['is_hazardous'] = $request->boolean('is_hazardous');
         $data['is_heat_treated'] = $request->boolean('is_heat_treated');
 
         // Auto-generate receipt_no if requested
         if ($request->input('auto_gen') === '1') {
-            $lastReceipt = WarehouseReceipt::withTrashed()->latest('id')->first();
+            $lastReceipt = $this->scopeTenant(WarehouseReceipt::withTrashed(), $companyId)->latest('id')->first();
             $data['receipt_no'] = $lastReceipt ? 'WR-' . str_pad($lastReceipt->id + 1, 6, '0', STR_PAD_LEFT) : 'WR-000001';
         }
 
@@ -247,23 +237,7 @@ class WarehouseReceiptController extends Controller
                 $items = json_decode($request->input('items_json'), true) ?? [];
                 foreach ($items as $itemData) {
                     if (!empty($itemData['pkg_qty'])) {
-                        $receipt->items()->create([
-                            'length_cm' => $itemData['length'] ?? null,
-                            'width_cm' => $itemData['width'] ?? null,
-                            'height_cm' => $itemData['height'] ?? null,
-                            'dimension' => $itemData['dimension'] ?? null,
-                            'pkg_qty' => $itemData['pkg_qty'] ?? 0,
-                            'unit' => $itemData['unit'] ?? null,
-                            'sku_po' => $itemData['sku_po'] ?? null,
-                            'pallet_qty' => $itemData['pallet_qty'] ?? 0,
-                            'weight_kg' => $itemData['weight_kg'] ?? 0,
-                            'weight_lbs' => $itemData['weight_lbs'] ?? 0,
-                            'volume_cbm' => $itemData['volume_cbm'] ?? 0,
-                            'volume_cft' => $itemData['volume_cft'] ?? 0,
-                            'act_weight_kg' => $itemData['act_weight_kg'] ?? 0,
-                            'act_weight_lbs' => $itemData['act_weight_lbs'] ?? 0,
-                            'item_date' => $itemData['item_date'] ?? null,
-                        ]);
+                        $receipt->items()->create($this->normalizeItemData($itemData));
                     }
                 }
             }
@@ -279,17 +253,19 @@ class WarehouseReceiptController extends Controller
                     ->with('success', 'Warehouse Receipt updated successfully.');
             }
 
-            return redirect()->route('warehouse.receipts.index')
+            return redirect()->route('warehouse.receipts.edit', $receipt->id)
                 ->with('success', 'Warehouse Receipt updated successfully.');
         } catch (\Exception $e) {
             DB::rollBack();
-            return redirect()->back()->withInput()->withErrors(['error' => 'Failed to update receipt: ' . $e->getMessage()]);
+            $safeMsg = \App\Services\SafeError::message($e, 'Failed to update warehouse receipt.');
+            return redirect()->back()->withInput()->withErrors(['error' => $safeMsg]);
         }
     }
 
     public function destroy($id)
     {
-        $receipt = WarehouseReceipt::findOrFail($id);
+        $companyId = $this->getCompanyId(true);
+        $receipt = $this->scopeTenant(WarehouseReceipt::query(), $companyId)->findOrFail($id);
         $receipt->delete();
 
         if (request()->ajax() || request()->wantsJson()) {
@@ -302,17 +278,19 @@ class WarehouseReceiptController extends Controller
 
     public function bulkDelete(Request $request)
     {
+        $companyId = $this->getCompanyId(true);
         $ids = $request->input('ids', []);
         if (empty($ids)) {
             return response()->json(['success' => false, 'message' => 'No records selected.']);
         }
-        WarehouseReceipt::whereIn('id', $ids)->delete();
+        $this->scopeTenant(WarehouseReceipt::query(), $companyId)->whereIn('id', $ids)->delete();
         return response()->json(['success' => true, 'message' => count($ids) . ' receipt(s) deleted successfully.']);
     }
 
     public function updateColor(Request $request, $id)
     {
-        $receipt = WarehouseReceipt::findOrFail($id);
+        $companyId = $this->getCompanyId(true);
+        $receipt = $this->scopeTenant(WarehouseReceipt::query(), $companyId)->findOrFail($id);
         $receipt->update(['color' => $request->input('color', null)]);
         return response()->json(['success' => true, 'message' => 'Status color updated.']);
     }
@@ -400,6 +378,20 @@ class WarehouseReceiptController extends Controller
 
     public function deleteDocument(Document $document)
     {
+        $parent = $document->documentable;
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($document->company_id && $document->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($document->documentable_id && !$parent) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($parent && isset($parent->company_id) && $parent->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+        }
+
         Storage::disk('public')->delete($document->file_path);
         $document->delete();
         return response()->json(['success' => true, 'message' => 'Document deleted.']);
@@ -407,6 +399,20 @@ class WarehouseReceiptController extends Controller
 
     public function downloadDocument(Document $document)
     {
+        $parent = $document->documentable;
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($document->company_id && $document->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($document->documentable_id && !$parent) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($parent && isset($parent->company_id) && $parent->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+        }
+
         if (!Storage::disk('public')->exists($document->file_path)) {
             return redirect()->back()->withErrors(['error' => 'File not found.']);
         }
@@ -421,5 +427,60 @@ class WarehouseReceiptController extends Controller
         $lastReceipt = WarehouseReceipt::withTrashed()->latest('id')->first();
         $nextNo = $lastReceipt ? 'WR-' . str_pad($lastReceipt->id + 1, 6, '0', STR_PAD_LEFT) : 'WR-000001';
         return response()->json(['receipt_no' => $nextNo]);
+    }
+
+    /**
+     * Normalize item data with strict CBM, CFT, and imperial weight formulas.
+     */
+    private function normalizeItemData(array $itemData): array
+    {
+        $qty = (float) ($itemData['pkg_qty'] ?? 0);
+        $length = (float) ($itemData['length'] ?? ($itemData['length_cm'] ?? 0));
+        $width  = (float) ($itemData['width'] ?? ($itemData['width_cm'] ?? 0));
+        $height = (float) ($itemData['height'] ?? ($itemData['height_cm'] ?? 0));
+
+        $cbm = (float) ($itemData['volume_cbm'] ?? 0);
+        if ($cbm <= 0 && $length > 0 && $width > 0 && $height > 0) {
+            $cbm = round(($length * $width * $height * ($qty > 0 ? $qty : 1)) / 1000000, 4);
+        }
+
+        $cft = (float) ($itemData['volume_cft'] ?? 0);
+        if ($cft <= 0 && $cbm > 0) {
+            $cft = round($cbm * 35.3147, 4);
+        }
+
+        $weightKg = (float) ($itemData['weight_kg'] ?? 0);
+        $weightLbs = (float) ($itemData['weight_lbs'] ?? 0);
+        if ($weightLbs <= 0 && $weightKg > 0) {
+            $weightLbs = round($weightKg * 2.20462, 2);
+        } elseif ($weightKg <= 0 && $weightLbs > 0) {
+            $weightKg = round($weightLbs / 2.20462, 2);
+        }
+
+        $actWeightKg = (float) ($itemData['act_weight_kg'] ?? 0);
+        $actWeightLbs = (float) ($itemData['act_weight_lbs'] ?? 0);
+        if ($actWeightLbs <= 0 && $actWeightKg > 0) {
+            $actWeightLbs = round($actWeightKg * 2.20462, 2);
+        } elseif ($actWeightKg <= 0 && $actWeightLbs > 0) {
+            $actWeightKg = round($actWeightLbs / 2.20462, 2);
+        }
+
+        return [
+            'length_cm' => $length ?: null,
+            'width_cm' => $width ?: null,
+            'height_cm' => $height ?: null,
+            'dimension' => $itemData['dimension'] ?? null,
+            'pkg_qty' => $qty,
+            'unit' => $itemData['unit'] ?? null,
+            'sku_po' => $itemData['sku_po'] ?? null,
+            'pallet_qty' => $itemData['pallet_qty'] ?? 0,
+            'weight_kg' => $weightKg,
+            'weight_lbs' => $weightLbs,
+            'volume_cbm' => $cbm,
+            'volume_cft' => $cft,
+            'act_weight_kg' => $actWeightKg,
+            'act_weight_lbs' => $actWeightLbs,
+            'item_date' => $itemData['item_date'] ?? null,
+        ];
     }
 }

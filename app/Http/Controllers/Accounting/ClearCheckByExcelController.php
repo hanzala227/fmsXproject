@@ -10,17 +10,18 @@ use App\Models\Office;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
 class ClearCheckByExcelController extends Controller
 {
     public function index()
     {
-        $companyId = auth()->user()?->company_id ?? 1;
+        $companyId = $this->getCompanyId();
         $bankNames = DB::table('banks')
             ->where('company_id', $companyId)
             ->where('is_active', true)
             ->pluck('bank_name')
-            ->merge(AccountingPayment::whereNotNull('bank_name')->where('bank_name', '!=', '')->distinct()->pluck('bank_name'))
+            ->merge(AccountingPayment::where('company_id', $companyId)->whereNotNull('bank_name')->where('bank_name', '!=', '')->distinct()->pluck('bank_name'))
             ->filter()
             ->unique()
             ->sort()
@@ -100,34 +101,48 @@ class ClearCheckByExcelController extends Controller
             return response()->json(['success' => false, 'message' => 'No valid rows found in file.'], 422);
         }
 
+        $companyId = $this->getCompanyId();
         $results = [];
+        $matchedPaymentIds = [];
 
         foreach ($rows as $row) {
-            $query = AccountingPayment::where('check_no', $row['check_no'])
+            $query = AccountingPayment::where('company_id', $companyId)
+                ->where('check_no', $row['check_no'])
                 ->where('bank_name', $bankName)
                 ->whereNull('clear_date')
                 ->whereNull('void_date')
-                ->with(['tradePartner', 'currency']);
+                ->whereNull('deleted_at')
+                ->whereNull('cancelled_at')
+                ->when(!empty($matchedPaymentIds), fn($q) => $q->whereNotIn('id', $matchedPaymentIds))
+                ->with(['tradePartner', 'currency', 'office']);
 
             $payment = $query->first();
 
             if ($payment) {
+                $matchedPaymentIds[] = $payment->id;
+                $csvAmount = $row['csv_amount'];
+                $bankAmount = round((float) $payment->amount, 2);
+                $isAmountMatch = ($csvAmount === null) || (abs($bankAmount - (float) $csvAmount) < 0.01);
+
                 $results[] = [
-                    'id' => $payment->id,
+                    'id' => $isAmountMatch ? $payment->id : null,
                     'payment_no' => $payment->payment_no,
                     'check_no' => $payment->check_no,
-                    'bank_amount' => round((float) $payment->amount, 2),
+                    'bank_amount' => $bankAmount,
                     'payment_date' => $payment->payment_date?->format('Y-m-d') ?? '--',
                     'trade_partner' => $payment->tradePartner?->name ?? 'N/A',
-                    'amount' => $row['csv_amount'] ?? round((float) $payment->amount, 2),
+                    'amount' => $csvAmount ?? $bankAmount,
                     'currency' => $payment->currency?->code ?? 'USD',
                     'office' => $payment->office?->code ?? 'All',
                     'csv_row' => $row['row'],
-                    'matched' => true,
+                    'matched' => $isAmountMatch,
+                    'amount_mismatch' => !$isAmountMatch,
+                    'notes' => $isAmountMatch ? 'Matched' : "Amount mismatch: Bank CSV has \${$csvAmount}, System has \${$bankAmount}",
                 ];
             } else {
                 $results[] = [
                     'id' => null,
+                    'payment_no' => '--',
                     'check_no' => $row['check_no'],
                     'bank_amount' => '--',
                     'payment_date' => '--',
@@ -137,6 +152,8 @@ class ClearCheckByExcelController extends Controller
                     'office' => '--',
                     'csv_row' => $row['row'],
                     'matched' => false,
+                    'amount_mismatch' => false,
+                    'notes' => 'No outstanding check found matching this check number',
                 ];
             }
         }
@@ -164,6 +181,7 @@ class ClearCheckByExcelController extends Controller
         $validator = Validator::make($request->all(), [
             'bank_name' => 'required|string',
             'file_name' => 'required|string',
+            'clear_date' => 'nullable|date',
             'payment_ids' => 'required|array|min:1',
             'payment_ids.*' => 'exists:payments,id',
         ]);
@@ -172,26 +190,40 @@ class ClearCheckByExcelController extends Controller
             return response()->json(['success' => false, 'message' => $validator->errors()->first()], 422);
         }
 
+        $companyId = $this->getCompanyId();
         $bankName = $request->input('bank_name');
         $paymentIds = $request->input('payment_ids');
-        $now = now()->toDateString();
+        $clearDate = $request->input('clear_date', now()->toDateString());
 
-        $payments = AccountingPayment::whereIn('id', $paymentIds)->get();
+        $payments = AccountingPayment::where('company_id', $companyId)
+            ->whereIn('id', $paymentIds)
+            ->get();
+
+        foreach ($payments as $p) {
+            if (\App\Models\AccountingBlockDate::isDateBlocked($clearDate, $p->office_id ?? null, $companyId)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Access Control: Cannot clear check {$p->check_no} in a blocked accounting period ({$clearDate})."
+                ], 403);
+            }
+        }
+
         $totalAmount = 0;
         $processedIds = [];
 
         foreach ($payments as $p) {
-            $p->clear_date = $now;
+            $p->clear_date = $clearDate;
             $p->save();
             $totalAmount += (float) $p->amount;
             $processedIds[] = $p->id;
         }
 
         ClearCheckExcelLog::create([
+            'company_id' => $companyId,
             'user_id' => auth()->id(),
             'file_name' => $request->input('file_name'),
             'bank_name' => $bankName,
-            'clear_date' => $now,
+            'clear_date' => $clearDate,
             'total_amount' => round($totalAmount, 2),
             'matched_count' => count($processedIds),
             'unmatched_count' => 0,
@@ -238,8 +270,12 @@ class ClearCheckByExcelController extends Controller
 
     public function logDetail(Request $request)
     {
+        $companyId = $this->getCompanyId();
         $validator = Validator::make($request->all(), [
-            'log_id' => 'required|exists:clear_check_excel_logs,id',
+            'log_id' => [
+                'required',
+                Rule::exists('clear_check_excel_logs', 'id')->where('company_id', $companyId),
+            ],
         ]);
 
         if ($validator->fails()) {
@@ -286,7 +322,11 @@ class ClearCheckByExcelController extends Controller
 
     public function exportExcel(Request $request)
     {
-        $logs = ClearCheckExcelLog::with('user')->latest()->get();
+        $companyId = $this->getCompanyId(false);
+        $logs = $this->scopeTenant(ClearCheckExcelLog::query(), $companyId)
+            ->with('user')
+            ->latest()
+            ->get();
 
         $filename = 'clear-check-excel-log-' . now()->format('YmdHis') . '.csv';
 

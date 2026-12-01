@@ -19,4 +19,11 @@ interface GeminiClientInterface
         array $responseSchema,
         ?float $temperature = null
     ): string;
+
+    /**
+     * Get usage metrics (tokens) from the last API call.
+     *
+     * @return array{prompt_tokens: int, completion_tokens: int, total_tokens: int}
+     */
+    public function getLastUsage(): array;
 }

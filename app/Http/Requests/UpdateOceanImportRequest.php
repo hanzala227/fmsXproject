@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 use App\Models\OceanImport;
 use App\Rules\Iso6346ContainerRule;
 
@@ -111,13 +112,24 @@ class UpdateOceanImportRequest extends FormRequest
 
     public function rules(): array
     {
+        $companyId = auth()->user()?->company_id ?? 1;
         $routeParam = $this->route('ocean_import');
         $id = $routeParam instanceof OceanImport ? $routeParam->id : $routeParam;
 
         return [
             // Core
-            'file_no' => 'required|string|max:255|unique:ocean_imports,file_no,' . $id,
-            'mbl_no' => 'nullable|string|max:255|unique:ocean_imports,mbl_no,' . $id,
+            'file_no' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('ocean_imports', 'file_no')->where(fn($q) => $q->where('company_id', $companyId))->ignore($id),
+            ],
+            'mbl_no' => [
+                'nullable',
+                'string',
+                'max:255',
+                Rule::unique('ocean_imports', 'mbl_no')->where(fn($q) => $q->where('company_id', $companyId))->ignore($id),
+            ],
             'post_date' => 'nullable|date',
             'office_id' => 'nullable|exists:offices,id',
             

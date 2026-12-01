@@ -53,24 +53,28 @@ class AiIntegrationController extends Controller
 
     public function testConnection(Request $request)
     {
-        $request->validate([
-            'message' => 'required|string|max:1000'
-        ]);
+        $startTime = microtime(true);
+        $message = $request->input('message', 'Respond with PONG and your model name if you are operational.');
 
         try {
             $ai = AiManager::provider();
-            $response = $ai->generateResponse($request->message);
+            $response = $ai->generateResponse($message);
+            $durationMs = round((microtime(true) - $startTime) * 1000);
             
             return response()->json([
                 'success' => true,
-                'reply' => $response
+                'reply' => $response,
+                'latency_ms' => $durationMs,
+                'timestamp' => now()->toIso8601String(),
             ]);
             
         } catch (Exception $e) {
+            $durationMs = round((microtime(true) - $startTime) * 1000);
             return response()->json([
                 'success' => false,
-                'error' => $e->getMessage()
-            ], 500);
+                'error' => $e->getMessage(),
+                'latency_ms' => $durationMs,
+            ], 422);
         }
     }
 

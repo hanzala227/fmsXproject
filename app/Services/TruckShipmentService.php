@@ -49,6 +49,10 @@ class TruckShipmentService
                 $data['op_id'] = auth()->id();
             }
 
+            if (empty($data['file_no'])) {
+                $data['file_no'] = \App\Services\DocumentSequenceService::generateBookingNo('TRK', \App\Models\TruckShipment::class, $data['company_id'] ?? null);
+            }
+
             $containers = json_decode($data['containers'] ?? '[]', true);
             $memos = json_decode($data['memos'] ?? '[]', true);
             unset($data['containers'], $data['memos']);

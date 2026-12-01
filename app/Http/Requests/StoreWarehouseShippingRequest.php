@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreWarehouseShippingRequest extends FormRequest
 {
@@ -13,8 +14,15 @@ class StoreWarehouseShippingRequest extends FormRequest
 
     public function rules(): array
     {
+        $companyId = $this->user()?->company_id ?? 1;
+
         return [
-            'shipping_no' => 'required|string|max:255|unique:warehouse_shippings,shipping_no',
+            'shipping_no' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('warehouse_shippings', 'shipping_no')->where('company_id', $companyId),
+            ],
             'shipping_date' => 'required|date',
             'office_id' => 'required|exists:offices,id',
             'warehouse_id' => 'required|exists:trade_partners,id',

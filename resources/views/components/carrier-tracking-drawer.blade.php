@@ -800,30 +800,9 @@ function carrierTrackingDrawer() {
                 }
                 this.trackingNumber = check.clean;
             }
-
-            this.isSyncing = true;
-            fetch('{{ route("api.tracking.details") }}?tracking_number=' + encodeURIComponent(this.trackingNumber) + '&shipment_id=' + (this.shipmentId || ''))
-                .then(r => r.json())
-                .then(res => {
-                    if (res.success && res.tracking) {
-                        this.trackingData = res.tracking;
-                        this.statusBadge = res.status_badge || {};
-                        this.events = res.events || [];
-                        if (res.tracking.carrier_code && res.tracking.carrier_code !== 'shipmentbeat' && !this.selectedCarrier) {
-                            this.selectedCarrier = res.tracking.carrier_code;
-                        }
-                        this.renderMap();
-                    } else {
-                        // If not found in DB, auto-trigger live carrier sync
-                        this.syncLiveTracking();
-                    }
-                })
-                .catch(() => {
-                    this.syncLiveTracking();
-                })
-                .finally(() => {
-                    this.isSyncing = false;
-                });
+            // Always call live sync directly — getDetails now also hits live API,
+            // so going straight to syncLiveTracking avoids two ShipmentBeat calls.
+            this.syncLiveTracking();
         },
 
         syncLiveTracking() {

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AccountingPayment;
 use App\Models\Office;
 use App\Models\TradePartner;
+use App\Services\AccountingLedgerService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -13,19 +14,19 @@ class CheckDepositReportController extends Controller
 {
     public function index()
     {
-        $companyId = auth()->user()?->company_id ?? 1;
+        $companyId = $this->getCompanyId();
         $bankNames = DB::table('banks')
             ->where('company_id', $companyId)
             ->where('is_active', true)
             ->pluck('bank_name')
-            ->merge(AccountingPayment::whereNotNull('bank_name')->where('bank_name', '!=', '')->distinct()->pluck('bank_name'))
+            ->merge(AccountingPayment::where('company_id', $companyId)->whereNotNull('bank_name')->where('bank_name', '!=', '')->distinct()->pluck('bank_name'))
             ->filter()
             ->unique()
             ->sort()
             ->values();
 
         $offices = Office::where('is_active', true)->orderBy('code')->get();
-        $vendors = TradePartner::orderBy('name')->get();
+        $vendors = TradePartner::where('company_id', $companyId)->orderBy('name')->get();
 
         return view('accounting.bank-check-deposit-report', compact('bankNames', 'offices', 'vendors'));
     }
@@ -52,7 +53,8 @@ class CheckDepositReportController extends Controller
 
         $dateColumn = $periodType === 'bank_date' ? 'clear_date' : 'payment_date';
 
-        $query = AccountingPayment::whereNotNull('bank_name');
+        $companyId = $this->getCompanyId();
+        $query = AccountingPayment::where('company_id', $companyId)->whereNotNull('bank_name');
 
         if ($reportTypeChecks && !$reportTypeDeposits) {
             $query->where('type', 'MADE');
@@ -95,8 +97,8 @@ class CheckDepositReportController extends Controller
         foreach ($grouped as $bankName => $bankPayments) {
             $deposits = $bankPayments->where('type', 'RECEIVED');
             $checks = $bankPayments->where('type', 'MADE');
-            $depositSum = round($deposits->sum('amount'), 2);
-            $checkPaidSum = round($checks->sum('amount'), 2);
+            $depositSum = round($deposits->sum(fn($p) => AccountingLedgerService::toUSD((float) $p->amount, $p->currency?->code ?? 'USD', $p->exchange_rate)), 2);
+            $checkPaidSum = round($checks->sum(fn($p) => AccountingLedgerService::toUSD((float) $p->amount, $p->currency?->code ?? 'USD', $p->exchange_rate)), 2);
             $net = round($depositSum - $checkPaidSum, 2);
             $recordCount = $bankPayments->count();
 

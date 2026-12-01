@@ -9,10 +9,17 @@ use Illuminate\Validation\Rules\Password;
 
 class UserManagementController extends Controller
 {
-    public static function generateUserId()
+    public static function generateUserId(?int $companyId = null)
     {
         $maxNum = 0;
-        $users = User::whereNotNull('user_id')->get();
+        $cid = $companyId ?: auth()->user()?->company_id;
+        $userQuery = User::whereNotNull('user_id');
+        if ($cid) {
+            $userQuery->where('company_id', $cid);
+        } elseif (!auth()->user()?->isSuperAdmin()) {
+            $userQuery->whereRaw('1 = 0');
+        }
+        $users = $userQuery->get();
         foreach ($users as $u) {
             if (preg_match('/USR-(\d+)/i', $u->user_id, $matches)) {
                 $num = intval($matches[1]);
@@ -22,7 +29,14 @@ class UserManagementController extends Controller
             }
         }
         
-        $nextNum = max($maxNum + 1, User::count() + 1);
+        $countQuery = User::query();
+        if ($cid) {
+            $countQuery->where('company_id', $cid);
+        } elseif (!auth()->user()?->isSuperAdmin()) {
+            $countQuery->whereRaw('1 = 0');
+        }
+        $count = $countQuery->count();
+        $nextNum = max($maxNum + 1, $count + 1);
         return 'USR-' . str_pad($nextNum, 4, '0', STR_PAD_LEFT);
     }
 
@@ -33,7 +47,7 @@ class UserManagementController extends Controller
         // Backfill missing user_ids for existing users
         $usersWithoutId = User::whereNull('user_id')->orWhere('user_id', '')->orderBy('id', 'asc')->get();
         foreach ($usersWithoutId as $u) {
-            $u->user_id = self::generateUserId();
+            $u->user_id = self::generateUserId($u->company_id);
             $u->save();
         }
 
@@ -82,10 +96,30 @@ class UserManagementController extends Controller
     {
         try {
             $currentUser = auth()->user();
-            $userId = !empty($request->user_id) ? trim($request->user_id) : self::generateUserId();
+            $targetCompanyId = ($currentUser->isSuperAdmin() && $request->filled('company_id'))
+                ? (int) $request->input('company_id')
+                : $currentUser->company_id;
+
+            $userId = !empty($request->user_id) ? trim($request->user_id) : self::generateUserId($targetCompanyId);
             
+            $roleRules = ['nullable', 'string', 'max:100'];
+            if (!$currentUser->isSuperAdmin()) {
+                $roleRules[] = function ($attribute, $value, $fail) {
+                    if (strcasecmp(trim($value), 'SuperAdmin') === 0) {
+                        $fail('Unauthorized: Only SuperAdmin can assign the SuperAdmin role.');
+                    }
+                };
+            }
+
+            $userIdRule = ['nullable', 'string', 'max:50'];
+            if ($targetCompanyId) {
+                $userIdRule[] = \Illuminate\Validation\Rule::unique('users', 'user_id')->where('company_id', $targetCompanyId);
+            } else {
+                $userIdRule[] = 'unique:users,user_id';
+            }
+
             $validated = $request->validate([
-                'user_id' => 'nullable|string|max:50|unique:users,user_id',
+                'user_id' => $userIdRule,
                 'first_name' => 'required|string|max:100',
                 'last_name' => 'nullable|string|max:100',
                 'email' => 'required|email|unique:users,email',
@@ -95,7 +129,7 @@ class UserManagementController extends Controller
                 'department_code' => 'nullable|string|max:50',
                 'department_name' => 'nullable|string|max:150',
                 'branch' => 'nullable|string|max:100',
-                'role' => 'nullable|string|max:100',
+                'role' => $roleRules,
                 'status' => 'nullable|in:Enable,Disable',
             ]);
 
@@ -117,11 +151,16 @@ class UserManagementController extends Controller
             $rawPassword = !empty($validated['password']) ? $validated['password'] : 'Password123!';
             $validated['password'] = Hash::make($rawPassword);
             $validated['role'] = !empty($validated['role']) ? trim($validated['role']) : 'Operation';
+            if (!$currentUser->isSuperAdmin() && strcasecmp($validated['role'], 'SuperAdmin') === 0) {
+                $validated['role'] = 'Operation';
+            }
             $validated['status'] = $validated['status'] ?? 'Enable';
             $validated['create_date'] = now();
 
             // Link employee to current admin and company
-            $validated['company_id'] = $currentUser->company_id;
+            $validated['company_id'] = ($currentUser->isSuperAdmin() && $request->filled('company_id'))
+                ? $request->input('company_id')
+                : $currentUser->company_id;
             $validated['created_by_id'] = $currentUser->id;
 
             $user = User::create($validated);
@@ -134,12 +173,13 @@ class UserManagementController extends Controller
         } catch (\Illuminate\Validation\ValidationException $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Validation error: ' . implode(', ', \Illuminate\Support\Arr::flatten($e->errors()))
+                'message' => 'Validation error: ' . implode(', ', \Illuminate\Support\Arr::flatten($e->errors())),
+                'errors' => $e->errors()
             ], 422);
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to create user: ' . $e->getMessage()
+                'message' => \App\Services\SafeError::message($e, 'Failed to create user.')
             ], 500);
         }
     }
@@ -158,8 +198,33 @@ class UserManagementController extends Controller
                 ], 403);
             }
 
+            // Non-SuperAdmins cannot modify SuperAdmin accounts
+            if ($user->isSuperAdmin() && !$currentUser->isSuperAdmin()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Unauthorized: Cannot modify a SuperAdmin account.'
+                ], 403);
+            }
+
+            $roleRules = ['nullable', 'string', 'max:100'];
+            if (!$currentUser->isSuperAdmin()) {
+                $roleRules[] = function ($attribute, $value, $fail) {
+                    if (strcasecmp(trim($value), 'SuperAdmin') === 0) {
+                        $fail('Unauthorized: Only SuperAdmin can assign the SuperAdmin role.');
+                    }
+                };
+            }
+
+            $targetCompanyId = $user->company_id ?: $currentUser->company_id;
+            $userIdRule = ['nullable', 'string', 'max:50'];
+            if ($targetCompanyId) {
+                $userIdRule[] = \Illuminate\Validation\Rule::unique('users', 'user_id')->where('company_id', $targetCompanyId)->ignore($id);
+            } else {
+                $userIdRule[] = 'unique:users,user_id,' . $id;
+            }
+
             $validated = $request->validate([
-                'user_id' => 'nullable|string|max:50|unique:users,user_id,' . $id,
+                'user_id' => $userIdRule,
                 'first_name' => 'required|string|max:100',
                 'last_name' => 'nullable|string|max:100',
                 'email' => 'required|email|unique:users,email,' . $id,
@@ -168,12 +233,12 @@ class UserManagementController extends Controller
                 'department_code' => 'nullable|string|max:50',
                 'department_name' => 'nullable|string|max:150',
                 'branch' => 'nullable|string|max:100',
-                'role' => 'nullable|string|max:100',
+                'role' => $roleRules,
                 'status' => 'nullable|in:Enable,Disable',
             ]);
 
             if (empty($validated['user_id'])) {
-                $validated['user_id'] = $user->user_id ?? self::generateUserId();
+                $validated['user_id'] = $user->user_id ?? self::generateUserId($targetCompanyId);
             }
 
             $validated['last_name'] = $validated['last_name'] ?? '';
@@ -190,6 +255,13 @@ class UserManagementController extends Controller
                 }
             }
 
+            if (!$currentUser->isSuperAdmin()) {
+                unset($validated['company_id']);
+                if (isset($validated['role']) && strcasecmp($validated['role'], 'SuperAdmin') === 0) {
+                    $validated['role'] = $user->role;
+                }
+            }
+
             $user->update($validated);
 
             return response()->json([
@@ -200,12 +272,13 @@ class UserManagementController extends Controller
         } catch (\Illuminate\Validation\ValidationException $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Validation error: ' . implode(', ', \Illuminate\Support\Arr::flatten($e->errors()))
+                'message' => 'Validation error: ' . implode(', ', \Illuminate\Support\Arr::flatten($e->errors())),
+                'errors' => $e->errors()
             ], 422);
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to update user: ' . $e->getMessage()
+                'message' => \App\Services\SafeError::message($e, 'Failed to update user.')
             ], 500);
         }
     }
@@ -222,6 +295,15 @@ class UserManagementController extends Controller
                 $firstName = trim($userData['first_name'] ?? '');
                 $lastName = trim($userData['last_name'] ?? '');
                 $email = trim($userData['email'] ?? '');
+                $requestedRole = trim($userData['role'] ?? '');
+
+                // Security check: non-SuperAdmins cannot assign the SuperAdmin role
+                if (!$currentUser->isSuperAdmin() && strcasecmp($requestedRole, 'SuperAdmin') === 0) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Validation error: Unauthorized to assign the SuperAdmin role.'
+                    ], 422);
+                }
 
                 if (empty($firstName) && empty($email)) {
                     continue; // Skip empty rows
@@ -244,6 +326,11 @@ class UserManagementController extends Controller
                     }
                 }
 
+                $roleValue = !empty($userData['role']) ? trim($userData['role']) : 'Operation';
+                if (!$currentUser->isSuperAdmin() && strcasecmp($roleValue, 'SuperAdmin') === 0) {
+                    $roleValue = 'Operation';
+                }
+
                 $payload = [
                     'first_name' => $firstName,
                     'last_name' => $lastName,
@@ -254,16 +341,19 @@ class UserManagementController extends Controller
                     'department_code' => $departmentCode,
                     'department_name' => $departmentName,
                     'branch' => !empty($officeName) ? $officeName : trim($userData['branch'] ?? ''),
-                    'role' => !empty($userData['role']) ? trim($userData['role']) : 'Operation',
+                    'role' => $roleValue,
                     'status' => $userData['status'] ?? 'Enable',
                 ];
 
                 if ($id && is_numeric($id) && intval($id) > 0) {
                     $user = User::find($id);
                     if ($user) {
-                        // Tenant security check
-                        if (!$currentUser->isSuperAdmin() && $user->company_id !== $currentUser->company_id) {
-                            continue;
+                        // Tenant security check: Admin 1 cannot touch Admin 2's employees or any SuperAdmin
+                        if (!$currentUser->isSuperAdmin() && ($user->company_id !== $currentUser->company_id || $user->isSuperAdmin())) {
+                            return response()->json([
+                                'success' => false,
+                                'message' => 'Unauthorized: Cannot modify this user account.'
+                            ], 403);
                         }
 
                         if (!empty($userData['user_id'])) {
@@ -273,7 +363,7 @@ class UserManagementController extends Controller
                         $savedUsers[] = $user;
                     }
                 } else {
-                    $payload['user_id'] = !empty($userData['user_id']) ? trim($userData['user_id']) : self::generateUserId();
+                    $payload['user_id'] = !empty($userData['user_id']) ? trim($userData['user_id']) : self::generateUserId($currentUser->company_id);
                     if (empty($payload['email'])) {
                         $payload['email'] = strtolower($payload['user_id']) . '@fms.com';
                     }
@@ -295,10 +385,19 @@ class UserManagementController extends Controller
                 'message' => count($savedUsers) . ' user(s) saved successfully',
                 'users' => $savedUsers
             ]);
+        } catch (\Illuminate\Database\UniqueConstraintViolationException | \Illuminate\Database\QueryException $e) {
+            $msg = 'Failed to save users: ' . $e->getMessage();
+            if (str_contains($e->getMessage(), 'Duplicate entry') || $e->getCode() == 23000) {
+                $msg = 'User ID or email already exists in your company.';
+            }
+            return response()->json([
+                'success' => false,
+                'message' => $msg
+            ], 422);
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to save users: ' . $e->getMessage()
+                'message' => \App\Services\SafeError::message($e, 'Failed to save users.')
             ], 500);
         }
     }
@@ -317,6 +416,13 @@ class UserManagementController extends Controller
                 ], 403);
             }
 
+            if ($user->isSuperAdmin() && !$currentUser->isSuperAdmin()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Unauthorized: Cannot delete a SuperAdmin account.'
+                ], 403);
+            }
+
             $user->delete();
 
             return response()->json([
@@ -326,7 +432,7 @@ class UserManagementController extends Controller
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to delete user: ' . $e->getMessage()
+                'message' => \App\Services\SafeError::message($e, 'Failed to delete user.')
             ], 500);
         }
     }
@@ -345,6 +451,13 @@ class UserManagementController extends Controller
                 ], 403);
             }
 
+            if ($user->isSuperAdmin() && !$currentUser->isSuperAdmin()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Unauthorized: Cannot reset password for a SuperAdmin account.'
+                ], 403);
+            }
+
             $validated = $request->validate([
                 'new_password' => ['required', 'confirmed', Password::min(6)],
             ]);
@@ -359,12 +472,13 @@ class UserManagementController extends Controller
         } catch (\Illuminate\Validation\ValidationException $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Validation error: ' . implode(', ', \Illuminate\Support\Arr::flatten($e->errors()))
+                'message' => 'Validation error: ' . implode(', ', \Illuminate\Support\Arr::flatten($e->errors())),
+                'errors' => $e->errors()
             ], 422);
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to reset password: ' . $e->getMessage()
+                'message' => \App\Services\SafeError::message($e, 'Failed to reset password.')
             ], 500);
         }
     }
@@ -380,6 +494,13 @@ class UserManagementController extends Controller
                 return response()->json([
                     'success' => false,
                     'message' => 'Unauthorized: This user belongs to another company.'
+                ], 403);
+            }
+
+            if ($user->isSuperAdmin() && !$currentUser->isSuperAdmin()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Unauthorized: Cannot modify module access for a SuperAdmin account.'
                 ], 403);
             }
 
@@ -433,7 +554,7 @@ class UserManagementController extends Controller
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to update module access: ' . $e->getMessage()
+                'message' => \App\Services\SafeError::message($e, 'Failed to update module access.')
             ], 500);
         }
     }
@@ -507,13 +628,20 @@ class UserManagementController extends Controller
             return null;
         }
 
-        // Try finding existing office by code or name
-        $office = \App\Models\Office::where('code', $officeCode)
-            ->orWhere('name', 'like', '%' . $officeCode . '%')
+        $companyId = auth()->user()?->company_id;
+
+        // Try finding existing office by code or name within current tenant scope (system defaults + own company)
+        $office = \App\Models\Office::forCurrentTenant($companyId)
+            ->where(function ($q) use ($officeCode) {
+                $q->where('code', $officeCode)
+                  ->orWhere('name', 'like', '%' . $officeCode . '%');
+            })
             ->first();
 
         if (!$office && !empty($officeName)) {
-            $office = \App\Models\Office::where('name', 'like', '%' . $officeName . '%')->first();
+            $office = \App\Models\Office::forCurrentTenant($companyId)
+                ->where('name', 'like', '%' . $officeName . '%')
+                ->first();
         }
 
         if (!$office) {
@@ -527,6 +655,7 @@ class UserManagementController extends Controller
             $name = !empty($officeName) ? $officeName : ucfirst($officeCode) . ' Office';
 
             $office = \App\Models\Office::create([
+                'company_id' => $companyId,
                 'code' => $code,
                 'name' => $name,
                 'is_active' => true,

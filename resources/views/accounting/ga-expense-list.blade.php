@@ -106,6 +106,7 @@
                 <div class="caption" style="display:flex;align-items:center;gap:8px;">
                     <span class="caption-subject">G&A INVOICE / EXPENSE LIST</span>
                     <span class="summary-stats">
+                        <span style="border:1px solid #bfdbfe;background:#eff6ff;font-weight:700;color:#1d4ed8;font-size:10px;height:20px;line-height:18px;padding:0 5px;border-radius:3px;display:inline-flex;align-items:center;margin-right:4px;">USD</span>
                         Amount: <span class="val" id="stat-total-amt">{{ number_format($totalAmount, 2) }}</span>
                         Paid: <span class="val paid" id="stat-total-paid">{{ number_format($totalPaid, 2) }}</span>
                         Balance: <span class="val" id="stat-total-bal">{{ number_format($totalBalance, 2) }}</span>
@@ -146,6 +147,11 @@
                         <button class="btn-tool" id="btn-delete" disabled title="Delete Selected" onclick="confirmDelete()">
                             <i class="fa fa-trash"></i>
                         </button>
+                        @if(auth()->user() && (in_array(auth()->user()->role, ['SuperAdmin', 'Admin']) || auth()->user()->is_admin || (method_exists(auth()->user(), 'isAdmin') && auth()->user()->isAdmin())))
+                        <button class="btn-tool green" id="btn-approve" disabled title="Approve Selected (Admin)" onclick="approveSelectedExpenses()">
+                            <i class="fa fa-check-circle"></i> Approve
+                        </button>
+                        @endif
                     </div>
                     <div class="btn-group">
                         <button class="btn-tool green" onclick="makePayment()" title="Make Payment">
@@ -198,12 +204,12 @@
                                         <th class="sticky-col sticky-col-header" data-col="lock" style="width:25px;left:25px;text-align:center;"><i class="fa fa-lock"></i></th>
                                         <th class="sticky-col sticky-col-header" data-col="party" style="width:150px;left:50px;">Party</th>
                                         <th class="sticky-col sticky-col-header" data-col="ref_no" style="width:120px;left:200px;">Reference No.</th>
-                                        <th data-col="amt_bf_tax" style="width:110px;text-align:right;cursor:pointer;" onclick="doSort('subtotal')">Amount Before Tax <i class="fa fa-sort" id="sort-subtotal"></i></th>
-                                        <th data-col="tax" style="width:90px;text-align:right;">Tax Amount</th>
-                                        <th data-col="amount" style="width:110px;text-align:right;cursor:pointer;" onclick="doSort('total_amount')">Amount <i class="fa fa-sort" id="sort-total_amount"></i></th>
-                                        <th data-col="paid" style="width:110px;text-align:right;cursor:pointer;" onclick="doSort('paid_amount')">Paid Amount <i class="fa fa-sort" id="sort-paid_amount"></i></th>
+                                        <th data-col="amt_bf_tax" style="width:110px;text-align:right;cursor:pointer;" onclick="doSort('subtotal')">Amount Before Tax (USD) <i class="fa fa-sort" id="sort-subtotal"></i></th>
+                                        <th data-col="tax" style="width:90px;text-align:right;">Tax (USD)</th>
+                                        <th data-col="amount" style="width:110px;text-align:right;cursor:pointer;" onclick="doSort('total_amount')">Amount (USD) <i class="fa fa-sort" id="sort-total_amount"></i></th>
+                                        <th data-col="paid" style="width:110px;text-align:right;cursor:pointer;" onclick="doSort('paid_amount')">Paid (USD) <i class="fa fa-sort" id="sort-paid_amount"></i></th>
                                         <th data-col="last_paid" style="width:95px;">Last Paid Date</th>
-                                        <th data-col="balance" style="width:110px;text-align:right;cursor:pointer;" onclick="doSort('balance_amount')">Balance <i class="fa fa-sort" id="sort-balance_amount"></i></th>
+                                        <th data-col="balance" style="width:110px;text-align:right;cursor:pointer;" onclick="doSort('balance_amount')">Balance (USD) <i class="fa fa-sort" id="sort-balance_amount"></i></th>
                                         <th data-col="type" style="width:40px;text-align:center;">Type</th>
                                         <th data-col="post_date" style="width:95px;cursor:pointer;" onclick="doSort('invoice_date')">Post Date <i class="fa fa-sort" id="sort-invoice_date"></i></th>
                                         <th data-col="due_date" style="width:95px;cursor:pointer;" onclick="doSort('due_date')">Due Date <i class="fa fa-sort" id="sort-due_date"></i></th>
@@ -257,22 +263,22 @@
                                         <td class="sticky-col" style="width:120px;left:200px;">
                                             <a href="{{ route('accounting.ga-expense.show', $expense->id) }}" class="col-link">{{ $expense->invoice_no }}</a>
                                         </td>
-                                        <td style="text-align:right;">{{ number_format($expense->subtotal, 2) }}</td>
-                                        <td style="text-align:right;">{{ number_format($expense->tax_total, 2) }}</td>
+                                        <td style="text-align:right;">{{ number_format(\App\Services\AccountingLedgerService::toUSD($expense->subtotal, $expense->currency?->code, $expense->exchange_rate), 2) }}</td>
+                                        <td style="text-align:right;">{{ number_format(\App\Services\AccountingLedgerService::toUSD($expense->tax_total, $expense->currency?->code, $expense->exchange_rate), 2) }}</td>
                                         <td style="text-align:right;">
                                             <div class="currency-block">
-                                                <span><span class="cur">{{ $expense->currency ? $expense->currency->code : 'USD' }}</span> {{ number_format($expense->total_amount, 2) }}</span>
+                                                <span><span class="cur">USD</span> {{ number_format((float) ($expense->total_amount_usd ?? \App\Services\AccountingLedgerService::toUSD($expense->total_amount, $expense->currency?->code, $expense->exchange_rate)), 2) }}</span>
                                             </div>
                                         </td>
                                         <td style="text-align:right;">
                                             <div class="currency-block">
-                                                <span><span class="cur">{{ $expense->currency ? $expense->currency->code : 'USD' }}</span> {{ number_format($expense->paid_amount, 2) }}</span>
+                                                <span><span class="cur">USD</span> {{ number_format(\App\Services\AccountingLedgerService::toUSD($expense->paid_amount, $expense->currency?->code, $expense->exchange_rate), 2) }}</span>
                                             </div>
                                         </td>
                                         <td>{{ $expense->payments->first()?->payment_date?->format('m-d-Y') ?? '--' }}</td>
                                         <td style="text-align:right;">
                                             <div class="currency-block">
-                                                <span><span class="cur">{{ $expense->currency ? $expense->currency->code : 'USD' }}</span> {{ number_format($expense->balance_amount, 2) }}</span>
+                                                <span><span class="cur">USD</span> {{ number_format(\App\Services\AccountingLedgerService::toUSD($expense->balance_amount, $expense->currency?->code, $expense->exchange_rate), 2) }}</span>
                                             </div>
                                         </td>
                                         <td style="text-align:center;"><span style="font-weight:600;color:#e08283;">{{ $expense->type }}</span></td>
@@ -340,6 +346,11 @@
         if (btnDel) {
             btnDel.disabled = n === 0 || hasApproved;
             btnDel.title = hasApproved ? 'Document Control: Approved or posted expenses cannot be deleted.' : 'Delete Selected';
+        }
+
+        const btnApprove = document.getElementById('btn-approve');
+        if (btnApprove) {
+            btnApprove.disabled = n === 0;
         }
 
         document.getElementById('btn-copy').disabled = n !== 1;
@@ -416,6 +427,30 @@
                 showToast('error', data.message || 'Failed to delete');
             }
         }).catch(() => showToast('error', 'Failed to delete'));
+    }
+
+    /* APPROVE — Admin Document Approval */
+    function approveSelectedExpenses() {
+        const ids = getSelectedIds();
+        if (!ids.length) return;
+        if (!confirm('Are you sure you want to approve ' + ids.length + ' expense(s) for payment processing?')) return;
+        showToast('info', 'Approving expense(s)...');
+        Promise.all(ids.map(id => 
+            fetch('/accounting/ga-expense/' + id + '/approve', {
+                method: 'POST',
+                headers: {
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                    'Accept': 'application/json',
+                    'Content-Type': 'application/json'
+                }
+            }).then(r => r.json())
+        )).then(results => {
+            const successCount = results.filter(r => r.success).length;
+            showToast('success', successCount + ' expense(s) approved successfully.');
+            setTimeout(() => window.location.reload(), 600);
+        }).catch(err => {
+            showToast('error', 'Error approving expenses.');
+        });
     }
 
     /* COPY */

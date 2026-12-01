@@ -5,6 +5,7 @@ namespace App\Http\Requests;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Validation\Rule;
 use App\Rules\Iso6346ContainerRule;
 
 class UpdateOceanExportRequest extends FormRequest
@@ -134,11 +135,21 @@ class UpdateOceanExportRequest extends FormRequest
 
     public function rules()
     {
-        $id = $this->route('ocean_export') ? $this->route('ocean_export')->id : null;
+        $companyId = auth()->user()?->company_id ?? 1;
+        $param = $this->route('ocean_export');
+        $id = is_object($param) ? ($param->id ?? null) : $param;
         
         return [
-            'file_no' => 'required|string|unique:ocean_exports,file_no,' . $id,
-            'mbl_no' => 'nullable|string|unique:ocean_exports,mbl_no,' . $id,
+            'file_no' => [
+                'required',
+                'string',
+                Rule::unique('ocean_exports', 'file_no')->where(fn($q) => $q->where('company_id', $companyId))->ignore($id),
+            ],
+            'mbl_no' => [
+                'nullable',
+                'string',
+                Rule::unique('ocean_exports', 'mbl_no')->where(fn($q) => $q->where('company_id', $companyId))->ignore($id),
+            ],
             'booking_no' => 'nullable|string',
             'post_date' => 'nullable|date',
             'office_id' => 'nullable|exists:offices,id',

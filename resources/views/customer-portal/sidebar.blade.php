@@ -1,4 +1,4 @@
-<aside style="background: #405189; color: #fff; height: 100vh; display: flex; flex-direction: column;">
+<aside style="background: #405189; color: #fff; height: 100%; display: flex; flex-direction: column;">
     <div style="padding: 20px; text-align: center; border-bottom: 1px solid rgba(255,255,255,0.1);">
         <h2 style="margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 1px; font-family: 'Oswald', sans-serif;">FREIGHTX</h2>
     </div>

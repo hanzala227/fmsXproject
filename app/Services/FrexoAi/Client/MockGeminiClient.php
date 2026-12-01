@@ -80,4 +80,13 @@ class MockGeminiClient implements GeminiClientInterface
     {
         return $this->callCount;
     }
+
+    public function getLastUsage(): array
+    {
+        return [
+            'prompt_tokens' => 120,
+            'completion_tokens' => 45,
+            'total_tokens' => 165,
+        ];
+    }
 }

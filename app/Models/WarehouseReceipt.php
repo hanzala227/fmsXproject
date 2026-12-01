@@ -101,4 +101,29 @@ class WarehouseReceipt extends Model
     {
         return $this->morphMany(Document::class, 'documentable');
     }
+
+    public function getTotalPkgQtyAttribute(): float
+    {
+        return (float) $this->items->sum('pkg_qty');
+    }
+
+    public function getTotalWeightKgAttribute(): float
+    {
+        return (float) $this->items->sum('weight_kg');
+    }
+
+    public function getTotalWeightLbsAttribute(): float
+    {
+        return (float) $this->items->sum('weight_lbs');
+    }
+
+    public function getTotalVolumeCbmAttribute(): float
+    {
+        return (float) $this->items->sum('volume_cbm');
+    }
+
+    public function getTotalVolumeCftAttribute(): float
+    {
+        return (float) $this->items->sum('volume_cft');
+    }
 }

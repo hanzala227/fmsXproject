@@ -80,7 +80,7 @@
                     <tr>
                         <td>{{ $row['name'] }}</td>
                         <td>{{ $row['account_no'] }}</td>
-                        <td>{{ $row['currency'] }}</td>
+                        <td>USD</td>
                         <td class="num">{{ number_format($row['opening_balance'], 2) }}</td>
                         <td class="num">{{ number_format($row['receipts'], 2) }}</td>
                         <td class="num">{{ number_format($row['payments'], 2) }}</td>
@@ -104,22 +104,8 @@
                     @endif
                     @endif
                 @endforeach
-                @if(($currencyMode ?? 'bank_currency') === 'bank_currency' && !empty($currencySubtotals))
-                    @foreach($currencySubtotals as $sub)
-                    <tr class="subtotal-row">
-                        <td colspan="3" style="text-align:right;font-style:italic;font-weight:600;">SUBTOTAL ({{ $sub['currency'] }}) [Rate: {{ number_format($sub['rate'] ?? 1, 4) }}]</td>
-                        <td class="num">{{ number_format($sub['opening_balance'], 2) }}</td>
-                        <td class="num">{{ number_format($sub['receipts'], 2) }}</td>
-                        <td class="num">{{ number_format($sub['payments'], 2) }}</td>
-                        <td class="num" style="font-weight:600;">{{ number_format($sub['closing_balance'], 2) }}</td>
-                        <td class="num">{{ number_format($sub['book_balance'], 2) }}</td>
-                        <td class="num">{{ number_format($sub['difference'], 2) }}</td>
-                        <td></td>
-                    </tr>
-                    @endforeach
-                @endif
                 <tr class="total-row">
-                    <td colspan="3">{{ ($currencyMode ?? 'bank_currency') === 'bank_currency' ? 'GRAND TOTAL (USD EQUIVALENT)' : 'GRAND TOTAL (USD)' }}</td>
+                    <td colspan="3">GRAND TOTAL (USD)</td>
                     <td class="num">{{ number_format($totalsUSD['opening_balance'] ?? ($totals['opening_balance'] ?? 0), 2) }}</td>
                     <td class="num">{{ number_format($totalsUSD['receipts'] ?? ($totals['receipts'] ?? 0), 2) }}</td>
                     <td class="num">{{ number_format($totalsUSD['payments'] ?? ($totals['payments'] ?? 0), 2) }}</td>

@@ -7,7 +7,16 @@
     <script>
         window.oceanExportBookingModule = function() {
             return {
-                activeTab: new URLSearchParams(window.location.search).get('tab') || 'basic',
+                activeTab: (function() {
+                    const validTabs = ['basic', 'accounting', 'doc', 'work', 'status'];
+                    const urlTab = new URLSearchParams(window.location.search).get('tab');
+                    if (urlTab && validTabs.includes(urlTab)) return urlTab;
+                    const sessionTab = '{{ session("active_tab", old("active_tab", "")) }}';
+                    if (sessionTab && validTabs.includes(sessionTab)) return sessionTab;
+                    const hash = window.location.hash.replace('#', '');
+                    if (hash && validTabs.includes(hash)) return hash;
+                    return 'basic';
+                })(),
                 workOrders: [],
 
                 async syncWorkOrders() {
@@ -76,6 +85,13 @@
                 tpSzForm: { type_id: '', qty: 1 },
                 init() {
                     console.log('Ocean Export Booking Module Started');
+                    this.$watch('activeTab', (newTab) => {
+                        if (newTab && window.history && window.history.replaceState) {
+                            const url = new URL(window.location.href);
+                            url.searchParams.set('tab', newTab);
+                            window.history.replaceState({}, '', url.toString());
+                        }
+                    });
                     this.syncWorkOrders();
                     
                     setInterval(() => {
@@ -386,6 +402,7 @@
                 <div class="alert alert-danger" style="background:#fce4e4;border:1px solid #e57373;color:#c62828;padding:10px 15px;border-radius:4px;margin-bottom:15px;"><strong>Validation Error</strong><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>
             @endif
             <input type="hidden" name="status" :value="form.status">
+            <input type="hidden" name="active_tab" :value="activeTab">
 
         <!-- Breadcrumb -->
         <div class="page-bar">
@@ -1132,7 +1149,7 @@
                                 <th style="width: 70px;"></th>
                                 <th style="width: 30px;"></th>
                                 <th>Invoice No.</th>
-                                <th>Party</th>
+                                <th>Party Type</th>
                                 <th style="text-align: right;">Revenue</th>
                                 <th style="text-align: right;">Cost</th>
                                 <th style="text-align: right;">Balance</th>

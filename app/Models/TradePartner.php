@@ -49,6 +49,7 @@ class TradePartner extends Model
         'print_address_use_default', 'print_address_show_name',
         'print_address_show_address', 'print_address_show_contact',
         'additional_addresses',
+        'is_sanctioned', 'sanctions_status', 'sanctions_match_details',
     ];
 
     protected $casts = [

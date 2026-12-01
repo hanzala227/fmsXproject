@@ -76,7 +76,7 @@
                                 <th style="width:180px;">Customer/Agent</th>
                                 <th style="width:180px;">Shipper/Consignee</th>
                                 <th style="width:120px;">MBL No.</th>
-                                <th style="width:100px;text-align:right;">Amount</th>
+                                <th style="width:110px;text-align:right;">Amount (USD)</th>
                                 <th style="width:120px;">Created By</th>
                                 <th style="width:100px;">Created Date</th>
                                 <th style="width:100px;">Status</th>
@@ -107,8 +107,8 @@
                                         {{ $shipper ?: ($consignee ?: '-') }}
                                     </td>
                                     <td>{{ $row->mbl_no ?? optional($row->invoiceable)->mbl_no ?? optional($row->invoiceable)->file_no ?? '-' }}</td>
-                                    <td style="text-align:right;">
-                                        {{ $row->currency->code ?? '' }} {{ number_format($row->total_amount, 2) }}
+                                    <td style="text-align:right;font-weight:600;">
+                                        $ {{ number_format($row->total_amount_usd ?? $row->total_amount, 2) }}
                                     </td>
                                     <td>{{ $row->issuer->name ?? 'System' }}</td>
                                     <td>{{ $row->created_at ? $row->created_at->format('Y-m-d') : '' }}</td>
@@ -127,6 +127,9 @@
                                         <div style="display: flex; gap: 6px; justify-content: center; align-items: center; flex-wrap: nowrap;">
                                             <a href="{{ route('accounting.invoices.show', $row->id) }}" class="btn-tool" style="padding: 2px 8px; text-decoration: none; color: #333; white-space: nowrap;" title="View">
                                                 <i class="fa fa-eye"></i> View
+                                            </a>
+                                            <a href="{{ route('accounting.invoices.print', $row->id) }}" target="_blank" class="btn-tool" style="padding: 2px 8px; text-decoration: none; color: #0284c7; white-space: nowrap;" title="Print Document">
+                                                <i class="fa fa-print"></i> Print
                                             </a>
                                             @if($row->verification_status === 'Pending Verification')
                                                 <button class="btn-tool green" onclick="verifyDocument({{ $row->id }})" title="Verify" style="padding: 2px 8px; white-space: nowrap;">

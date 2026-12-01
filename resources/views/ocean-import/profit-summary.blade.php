@@ -305,70 +305,38 @@
                     </tr>
                 </thead>
                 <tbody>
+                    @php
+                        $arBase = 0.0;
+                        $apBase = 0.0;
+                    @endphp
+                    @forelse($shipment->charges as $c)
+                    @php
+                        $cRate = (float)($c->roe > 0 ? $c->roe : 1.0);
+                        $cCurr = $c->currency?->code ?? 'USD';
+                        $cBaseAmt = ($cCurr === 'USD') ? (float)$c->amount : round((float)$c->amount / $cRate, 2);
+                        if ($c->type === 'AR') $arBase += $cBaseAmt;
+                        elseif ($c->type === 'AP') $apBase += $cBaseAmt;
+                    @endphp
                     <tr>
                         <td>M</td>
                         <td>
-                            <strong>{{ $shipment->mbl_no ?? 'MBL55555' }}</strong><br>
-                            <a href="#" class="inv-link">MIN-04281</a>
+                            <strong>{{ $shipment->mbl_no ?? 'MBL' }}</strong><br>
+                            <a href="#" class="inv-link">{{ $c->invoice_no ?? '-' }}</a>
                         </td>
-                        <td>3M COMPANY</td>
-                        <td>10-07-2025</td>
-                        <td>USD</td>
-                        <td style="text-align:right;">125.00</td>
+                        <td>{{ $c->billTo?->name ?? ($c->vendor?->name ?? 'CUSTOMER') }}</td>
+                        <td>{{ $c->invoice_date ? (is_string($c->invoice_date) ? substr($c->invoice_date, 0, 10) : $c->invoice_date->format('m-d-Y')) : date('m-d-Y') }}</td>
+                        <td>{{ $cCurr }}</td>
+                        <td style="text-align:right;">{{ $c->type === 'AR' ? number_format($c->amount, 2) : '0.00' }}</td>
+                        <td style="text-align:right;">{{ $c->type === 'AP' ? number_format($c->amount, 2) : '0.00' }}</td>
                         <td style="text-align:right;">0.00</td>
-                        <td style="text-align:right;">0.00</td>
-                        <td style="text-align:right; font-weight:bold;">3,284,437.50</td>
-                        <td style="text-align:right; font-weight:bold;">3,284,437.50</td>
+                        <td style="text-align:right; font-weight:bold;">{{ number_format($c->type === 'AR' ? $cBaseAmt : -$cBaseAmt, 2) }}</td>
+                        <td style="text-align:right; font-weight:bold;">{{ number_format($c->type === 'AR' ? $cBaseAmt : -$cBaseAmt, 2) }}</td>
                     </tr>
+                    @empty
                     <tr>
-                        <td>M</td>
-                        <td>
-                            <strong>{{ $shipment->mbl_no ?? 'MBL55555' }}</strong><br>
-                            <a href="#" class="inv-link">NP-00114</a>
-                        </td>
-                        <td>"BIRLISHEN ULAG ULGAMY" ECONOMIC SOCIETY</td>
-                        <td>10-07-2025</td>
-                        <td>CAD</td>
-                        <td style="text-align:right;">0.00</td>
-                        <td style="text-align:right;">25.00</td>
-                        <td style="text-align:right;">0.00</td>
-                        <td style="text-align:right; font-weight:bold;">-25.00</td>
-                        <td style="text-align:right; font-weight:bold;">-25.00</td>
+                        <td colspan="10" style="text-align:center; padding:15px; color:#888;">No charges recorded for this shipment.</td>
                     </tr>
-                    <tr>
-                        <td>M</td>
-                        <td>
-                            <strong>{{ $shipment->mbl_no ?? 'MBL55555' }}</strong><br>
-                            <a href="#" class="inv-link">NP-00117</a>
-                        </td>
-                        <td>CMA CGM (CANADA)</td>
-                        <td>10-07-2025</td>
-                        <td>USD</td>
-                        <td style="text-align:right;">0.00</td>
-                        <td style="text-align:right;">2,500.00</td>
-                        <td style="text-align:right;">0.00</td>
-                        <td style="text-align:right; font-weight:bold;">-65,688,750.00</td>
-                        <td style="text-align:right; font-weight:bold;">-65,688,750.00</td>
-                    </tr>
-                    <tr>
-                        <td>H</td>
-                        <td>
-                            <strong>HBL2525/5</strong><br>
-                            <a href="#" class="inv-link">MIN-04282</a>
-                        </td>
-                        <td>3M COMPANY</td>
-                        <td>10-07-2025</td>
-                        <td>CAD<br>USD</td>
-                        <td style="text-align:right;">50.00<br>3,000.00</td>
-                        <td style="text-align:right;">0.00<br>0.00</td>
-                        <td style="text-align:right;">0.00<br>0.00</td>
-                        <td style="text-align:right; font-weight:bold;">50.00<br>78,826,500.00</td>
-                        <td style="text-align:right; font-weight:bold;">50.00<br>78,826,500.00</td>
-                    </tr>
-                    <tr style="border-top:1px solid #000; font-size:10px;">
-                        <td colspan="4"><strong>O B/L : Origin</strong></td>
-                        <td colspan="6" style="text-align:right;"><strong>Consignee: 3M COMPANY</strong></td>
-                    </tr>
+                    @endforelse
                 </tbody>
             </table>
 
@@ -429,27 +397,32 @@
             </table>
 
             <!-- Profit Summary Calculation Box -->
+            @php
+                $profitBase = $arBase - $apBase;
+                $profitPct = $arBase > 0 ? round(($profitBase / $arBase) * 100, 2) : ($profitBase < 0 ? -100.00 : 0.00);
+                $profitMargin = $arBase > 0 ? round(($profitBase / $arBase) * 100, 2) : 0.00;
+            @endphp
             <div class="profit-box-container">
                 <table class="profit-box">
                     <tr>
-                        <td class="title">TOTAL PROFIT (CAD)</td>
-                        <td class="val">16,422,212.50</td>
+                        <td class="title">TOTAL PROFIT (USD)</td>
+                        <td class="val">{{ number_format($profitBase, 2) }}</td>
                     </tr>
                     <tr>
                         <td class="title">
                             <label style="display:flex; align-items:center; gap:6px; justify-content:flex-end; cursor:pointer;">
-                                <input type="checkbox"> PROFIT PERCENTAGE
+                                <input type="checkbox" checked disabled> PROFIT PERCENTAGE
                             </label>
                         </td>
-                        <td class="val">25.00%</td>
+                        <td class="val">{{ number_format($profitPct, 2) }}%</td>
                     </tr>
                     <tr>
                         <td class="title">
                             <label style="display:flex; align-items:center; gap:6px; justify-content:flex-end; cursor:pointer;">
-                                <input type="checkbox"> PROFIT MARGIN
+                                <input type="checkbox" checked disabled> PROFIT MARGIN
                             </label>
                         </td>
-                        <td class="val">20.00%</td>
+                        <td class="val">{{ number_format($profitMargin, 2) }}%</td>
                     </tr>
                 </table>
             </div>

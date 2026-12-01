@@ -21,31 +21,15 @@ class AgingReportController extends Controller
      */
     private function toUSD(float $amount, ?string $currCode, $modelRate = null): float
     {
-        if ($modelRate && (float) $modelRate > 0) {
-            return ((float) $modelRate != 1.0) ? round($amount / (float) $modelRate, 2) : $amount;
-        }
-        $currCode = $currCode ?: 'USD';
-        if ($currCode === 'USD') return $amount;
-
-        $rateRecord = DB::table('currency_rates')
-            ->where('from_currency', $currCode)
-            ->where('to_currency', 'USD')
-            ->orderByDesc('as_of_date')
-            ->first();
-        if ($rateRecord && (float) $rateRecord->rate_internal > 0) {
-            $rate = (float) $rateRecord->rate_internal;
-        } else {
-            $curr = Currency::where('code', $currCode)->first();
-            $rate = ($curr && (float) $curr->exchange_rate > 0) ? (float) $curr->exchange_rate : 1.0;
-        }
-        return ($rate > 0 && $rate != 1.0) ? round($amount / $rate, 2) : $amount;
+        return \App\Services\AccountingLedgerService::toUSD($amount, $currCode, $modelRate);
     }
     public function index()
     {
-        $companyId     = auth()->user()?->company_id;
-        $offices       = Office::where('is_active', true)->orderBy('name')->get();
-        $users         = User::when($companyId, fn($q) => $q->where('company_id', $companyId))->orderBy('name')->get();
-        $accountGroups = TradePartner::whereNotNull('credit_limit_group_name')
+        $companyId     = $this->getCompanyId(true);
+        $offices       = Office::forCurrentTenant($companyId)->where('is_active', true)->orderBy('name')->get();
+        $users         = $this->scopeTenant(User::query(), $companyId)->orderBy('name')->get();
+        $accountGroups = $this->scopeTenant(TradePartner::query(), $companyId)
+            ->whereNotNull('credit_limit_group_name')
             ->where('credit_limit_group_name', '!=', '')
             ->distinct()
             ->pluck('credit_limit_group_name')
@@ -95,7 +79,7 @@ class AgingReportController extends Controller
         $hideZeroBal      = $request->input('opt_hide_zero_bal', '0');
         $hideNegative     = $request->input('opt_hide_negative', '0');
         $filterCredit     = $request->input('opt_filter_credit', '0');
-        $companyId        = auth()->user()->company_id ?? 1;
+        $companyId        = $this->getCompanyId();
 
         $asOfCarbon = Carbon::parse($asOfDate);
 
@@ -130,9 +114,10 @@ class AgingReportController extends Controller
             $currCode = $invoice->currency?->code ?: ($invoice->currency?->name ?: 'USD');
             $rawTotal = (float) $invoice->total_amount;
             $activePays = $invoice->payments;
-            $rawPaid  = (float) $activePays->sum('amount')
+            $paysSum  = (float) $activePays->sum('amount')
                       + (float) $activePays->sum('tds_tax')
                       + (float) $activePays->sum('discount');
+            $rawPaid  = max($paysSum, (float) ($invoice->paid_amount ?? 0));
             $docType  = strtoupper($invoice->document_type ?? '');
             $isCreditAdjustment = ($invoice->type === 'AR' && $docType === 'CN')
                 || ($invoice->type === 'AP' && in_array($docType, ['DN', 'CN']));
@@ -223,8 +208,15 @@ class AgingReportController extends Controller
             }
 
             $daysOverdue = 0;
-            if ($dueDate) {
-                $dueCarbon = Carbon::parse($dueDate);
+            $effectiveDueDate = $dueDate ?? $invoiceDate;
+            if ($isCreditAdjustment && !empty($invoice->related_invoice_id)) {
+                $relatedInv = \App\Models\Invoice::withoutGlobalScopes()->find($invoice->related_invoice_id);
+                if ($relatedInv) {
+                    $effectiveDueDate = $relatedInv->due_date ?? $relatedInv->invoice_date;
+                }
+            }
+            if ($effectiveDueDate) {
+                $dueCarbon = Carbon::parse($effectiveDueDate);
                 if ($asOfCarbon->gt($dueCarbon)) {
                     $daysOverdue = (int) $dueCarbon->diffInDays($asOfCarbon, false);
                 }

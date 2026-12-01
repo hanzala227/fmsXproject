@@ -45,7 +45,17 @@
         <input type="text" class="cell-input" value="{{ $c->seal_no2 ?? '' }}" @change="markChanged({{ $c->id }}, 'seal_no2', $event.target.value)">
     </td>
     <td data-col="lfd">
-        <input type="date" class="cell-input" value="{{ $c->lfd ? $c->lfd->format('Y-m-d') : '' }}" @change="markChanged({{ $c->id }}, 'lfd', $event.target.value)">
+        @php
+            $dd = $c->dd_analysis;
+        @endphp
+        <div style="display:flex; flex-direction:column; gap:2px;">
+            <input type="date" class="cell-input" value="{{ $c->lfd ? $c->lfd->format('Y-m-d') : '' }}" @change="markChanged({{ $c->id }}, 'lfd', $event.target.value)">
+            @if($dd && $dd['status'] !== 'NO_LFD')
+                <span style="font-size:8px; padding:1px 4px; border-radius:3px; background:{{ $dd['status_badge']['bg'] }}; color:{{ $dd['status_badge']['color'] }}; font-weight:600; text-align:center; line-height:1.2; white-space:nowrap;" title="{{ $dd['status_badge']['title'] }}">
+                    {{ $dd['status_badge']['text'] }}
+                </span>
+            @endif
+        </div>
     </td>
     <td data-col="fdd">
         <input type="date" class="cell-input" value="{{ $c->fdd ? $c->fdd->format('Y-m-d') : '' }}" @change="markChanged({{ $c->id }}, 'fdd', $event.target.value)">

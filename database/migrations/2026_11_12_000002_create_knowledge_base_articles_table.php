@@ -32,7 +32,7 @@ return new class extends Migration
             });
 
             // Seed initial realistic freight forwarding SOP and troubleshooting articles
-            $adminId = DB::table('users')->where('role', 'SuperAdmin')->value('id') ?: 1;
+            $adminId = DB::table('users')->where('role', 'SuperAdmin')->value('id') ?: (DB::table('users')->value('id') ?: null);
             $now = now();
 
             $articles = [

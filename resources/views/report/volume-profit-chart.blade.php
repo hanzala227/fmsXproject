@@ -90,6 +90,15 @@
                     <div class="rpt-grid-2">
                         <div>
                             <div class="rpt-row">
+                                <div class="rpt-label">Data Engine</div>
+                                <div class="rpt-input-wrap">
+                                    <div class="rpt-radio-group">
+                                        <label><input type="radio" name="source" value="realized" x-model="filters.source" @change="fetchData()"> <strong style="color:#10b981;"><i class="fa fa-check-circle"></i> Realized (Invoices)</strong></label>
+                                        <label><input type="radio" name="source" value="pipeline" x-model="filters.source" @change="fetchData()"> <span style="color:#64748b;"><i class="fa fa-file-text-o"></i> Pipeline (Quotes)</span></label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="rpt-row">
                                 <div class="rpt-label">Period</div>
                                 <div class="rpt-input-wrap" style="flex-direction:column; align-items:stretch; gap:4px; padding:4px 6px;">
                                     <div class="rpt-radio-group">
@@ -211,7 +220,7 @@
                 </div>
                 <div class="kpi-card">
                     <div>
-                        <div class="kpi-label">Active Quotations</div>
+                        <div class="kpi-label" x-text="filters.source === 'pipeline' ? 'Active Quotations' : 'Total Invoices'"></div>
                         <div class="kpi-value" x-text="formatInt(data.summary.shipment_count)"></div>
                     </div>
                     <i class="fa fa-file-text-o kpi-icon" style="color: #f59e0b;"></i>
@@ -251,7 +260,7 @@
                                     </div>
                                     <div class="lane-stats">
                                         <span x-text="'Profit: $' + formatNum(data.top_lanes[0]?.profit || 0)"></span>
-                                        <span x-text="data.top_lanes[0]?.count + ' quotes'"></span>
+                                        <span x-text="data.top_lanes[0]?.count + (filters.source === 'pipeline' ? ' quotes' : ' invoices')"></span>
                                     </div>
                                 </div>
                             </div>
@@ -267,7 +276,7 @@
                     <div id="officeChart" style="height: 280px;"></div>
                 </div>
                 <div class="chart-card">
-                    <div class="chart-title"><i class="fa fa-flag" style="margin-right: 4px;"></i> Quotations by Status</div>
+                    <div class="chart-title"><i class="fa fa-flag" style="margin-right: 4px;"></i> <span x-text="filters.source === 'pipeline' ? 'Quotations by Status' : 'Invoices by Status'"></span></div>
                     <div id="statusChart" style="height: 320px;"></div>
                 </div>
             </div>
@@ -289,7 +298,7 @@
                                 <th style="text-align:right;">Cost (A/P)</th>
                                 <th style="text-align:right;">Net Profit</th>
                                 <th style="text-align:right;" x-text="'Volume (' + data.volume_unit + ')'"></th>
-                                <th style="text-align:center;"># Quotes</th>
+                                <th style="text-align:center;" x-text="filters.source === 'pipeline' ? '# Quotes' : '# Invoices'"></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -332,6 +341,7 @@
             statusChart: null,
             lanesChart: null,
             filters: {
+                source: 'realized',
                 date_from: '2025-01-01',
                 date_to: '{{ now()->endOfMonth()->format("Y-m-d") }}',
                 period_type: 'post_date',
@@ -370,6 +380,7 @@
                 this.loading = true;
                 try {
                     const params = new URLSearchParams();
+                    params.append('source', this.filters.source || 'realized');
                     params.append('date_from', this.filters.date_from);
                     params.append('date_to', this.filters.date_to);
                     params.append('volume_unit', this.filters.volume_unit);
@@ -495,7 +506,7 @@
                 const hasData = counts.length > 0;
 
                 this.statusChart = new ApexCharts(el, {
-                    series: [{ name: 'Quotations', data: hasData ? counts : [0] }],
+                    series: [{ name: this.filters.source === 'pipeline' ? 'Quotations' : 'Invoices', data: hasData ? counts : [0] }],
                     chart: { height: 320, type: 'radar', toolbar: { show: false }, dropShadow: { enabled: false } },
                     labels: hasData ? labels : ['No Data'],
                     colors: ['#8b5cf6'],
@@ -507,7 +518,7 @@
                     xaxis: { labels: { style: { colors: Array(hasData ? labels.length : 1).fill('#475569'), fontSize: '10px', fontWeight: 600 } } },
                     yaxis: { labels: { style: { colors: ['#94a3b8'], fontSize: '9px' }, formatter: v => Math.round(v) } },
                     legend: { show: false },
-                    tooltip: { y: { formatter: v => this.formatInt(v) + ' quotes' } },
+                    tooltip: { y: { formatter: v => this.formatInt(v) + (this.filters.source === 'pipeline' ? ' quotes' : ' invoices') } },
                 });
                 this.statusChart.render();
             },

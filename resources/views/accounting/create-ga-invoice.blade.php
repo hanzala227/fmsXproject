@@ -91,9 +91,9 @@
                                     </select>
                                 </div>
                             </div>
-                            <div class="form-group-gf"><label class="form-label-gf"><span style="color:red;">*</span> Invoice No.</label>
+                            <div class="form-group-gf"><label class="form-label-gf">Invoice No.</label>
                                 <div class="form-input-container">
-                                    <input type="text" name="invoice_no" class="form-control-gf" x-model="form.invoice_no" required>
+                                    <div class="form-control-gf" style="background:#f1f5f9;color:#64748b;font-weight:600;display:flex;align-items:center;">(Auto-generated on save)</div>
                                 </div>
                             </div>
                             <div class="form-group-gf"><label class="form-label-gf">Attention to</label>
@@ -367,7 +367,7 @@
 
                 form: {
                     bill_to_id: '{{ old("bill_to_id", "") }}',
-                    invoice_no: '{{ old("invoice_no", "INF-" . date("ymdHis")) }}',
+                    invoice_no: '',
                     invoice_date: '{{ old("invoice_date", date("Y-m-d")) }}',
                     due_date: '{{ old("due_date", date("Y-m-d", strtotime("+30 days"))) }}',
                     office_id: '{{ old("office_id", auth()->user()->assigned_office_id ?? "") }}',
@@ -434,7 +434,6 @@
                     let valid = true;
                     let missing = [];
                     if (!this.form.bill_to_id) { missing.push('Bill To'); valid = false; }
-                    if (!this.form.invoice_no || !this.form.invoice_no.trim()) { missing.push('Invoice No.'); valid = false; }
                     if (!this.form.invoice_date) { missing.push('Post Date'); valid = false; }
                     if (!this.form.total_amount || parseFloat(this.form.total_amount) <= 0) { missing.push('Amount'); valid = false; }
                     if (!this.form.office_id) { missing.push('Office'); valid = false; }

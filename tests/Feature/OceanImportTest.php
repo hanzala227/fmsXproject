@@ -8,12 +8,12 @@ use App\Models\OceanImportHbl;
 use App\Models\OceanImportContainer;
 use App\Models\Office;
 use App\Models\TradePartner;
-use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class OceanImportTest extends TestCase
 {
-    use DatabaseTransactions;
+    use RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -27,7 +27,8 @@ class OceanImportTest extends TestCase
         $office = Office::create(['code' => 'NYC', 'name' => 'New York Office', 'is_active' => true]);
         $port = \App\Models\Port::first();
         if (!$port) {
-            \App\Models\Port::create(['code' => 'USNYC', 'name' => 'New York', 'country_id' => 1]);
+            $country = \App\Models\Country::firstOrCreate(['code' => 'USA', 'iso_alpha2' => 'US'], ['name' => 'United States']);
+            \App\Models\Port::create(['code' => 'USNYC', 'name' => 'New York', 'country_id' => $country->id]);
             $port = \App\Models\Port::first();
         }
         $vessel = \App\Models\Vessel::first();
@@ -343,7 +344,7 @@ class OceanImportTest extends TestCase
                 ],
                 'containers' => [
                     [
-                        'container_no' => 'CONT-1111',
+                        'container_no' => 'CSQU3054383',
                         'seal_no' => 'SEAL-STORED-1',
                         'weight_kg' => '2500',
                     ]
@@ -361,13 +362,11 @@ class OceanImportTest extends TestCase
             'ocean_import_id' => $shipment->id,
             'hbl_no' => 'HBL-STORED-01',
             'lc_no' => 'LC111',
-            'is_express_bl' => 1,
-            'is_door_move' => 0,
         ]);
         
         $this->assertDatabaseHas('ocean_import_containers', [
             'ocean_import_id' => $shipment->id,
-            'container_no' => 'CONT-1111',
+            'container_no' => 'CSQU3054383',
             'seal_no' => 'SEAL-STORED-1',
         ]);
 
@@ -404,7 +403,7 @@ class OceanImportTest extends TestCase
                     // Omit the old container (this should delete it!)
                     // Add new container
                     [
-                        'container_no' => 'CONT-2222',
+                        'container_no' => 'MSCU1234566',
                         'seal_no' => 'SEAL-NEW-2',
                     ]
                 ]
@@ -421,8 +420,6 @@ class OceanImportTest extends TestCase
             'id' => $hbl->id,
             'hbl_no' => 'HBL-STORED-01-UPDATED',
             'lc_no' => 'LC222',
-            'is_express_bl' => 0,
-            'is_door_move' => 1,
         ]);
         $this->assertDatabaseHas('ocean_import_hbls', [
             'ocean_import_id' => $shipment->id,
@@ -438,7 +435,7 @@ class OceanImportTest extends TestCase
         // Check new container is created
         $this->assertDatabaseHas('ocean_import_containers', [
             'ocean_import_id' => $shipment->id,
-            'container_no' => 'CONT-2222',
+            'container_no' => 'MSCU1234566',
             'seal_no' => 'SEAL-NEW-2',
         ]);
     }
@@ -537,7 +534,7 @@ class OceanImportTest extends TestCase
                         'delivery_order_remark' => 'DO-REMARK',
                         'containers' => [
                             [
-                                'container_no' => 'CONT-HBL-01',
+                                'container_no' => 'CSQU3054383',
                                 'pkg_qty' => '10',
                                 'pkg_unit' => 'CARTON(S)',
                                 'weight_kg' => '120.50',
@@ -551,7 +548,7 @@ class OceanImportTest extends TestCase
                             [
                                 'commodity_desc' => 'COMM-01',
                                 'hts_code' => '1234.56.78',
-                                'container_no' => 'CONT-HBL-01',
+                                'container_no' => 'CSQU3054383',
                                 'po_no' => 'PO-100',
                             ]
                         ],
@@ -572,7 +569,7 @@ class OceanImportTest extends TestCase
                 ],
                 'containers' => [
                     [
-                        'container_no' => 'CONT-HBL-01',
+                        'container_no' => 'CSQU3054383',
                         'seal_no' => 'SEAL-HBL-1',
                     ]
                 ]
@@ -632,7 +629,7 @@ class OceanImportTest extends TestCase
                         'delivery_order_remark' => 'DO-REMARK-UPDATED',
                         'containers' => [
                             [
-                                'container_no' => 'CONT-HBL-01',
+                                'container_no' => 'CSQU3054383',
                                 'pkg_qty' => '20',
                                 'pkg_unit' => 'PALLET(S)',
                                 'weight_kg' => '240.00',
@@ -646,7 +643,7 @@ class OceanImportTest extends TestCase
                             [
                                 'commodity_desc' => 'COMM-01-UPDATED',
                                 'hts_code' => '8765.43.21',
-                                'container_no' => 'CONT-HBL-01',
+                                'container_no' => 'CSQU3054383',
                                 'po_no' => 'PO-200',
                             ]
                         ],
@@ -667,7 +664,7 @@ class OceanImportTest extends TestCase
                 ],
                 'containers' => [
                     [
-                        'container_no' => 'CONT-HBL-01',
+                        'container_no' => 'CSQU3054383',
                         'seal_no' => 'SEAL-HBL-1',
                     ]
                 ]

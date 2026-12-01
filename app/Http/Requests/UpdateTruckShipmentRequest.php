@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class UpdateTruckShipmentRequest extends FormRequest
 {
@@ -13,10 +14,16 @@ class UpdateTruckShipmentRequest extends FormRequest
 
     public function rules(): array
     {
-        $id = $this->route('truck_shipment') ? $this->route('truck_shipment')->id : null;
+        $companyId = auth()->user()?->company_id ?? 1;
+        $param = $this->route('truck_shipment');
+        $id = is_object($param) ? ($param->id ?? null) : $param;
 
         return [
-            'file_no' => 'required|string|unique:truck_shipments,file_no,' . $id,
+            'file_no' => [
+                'required',
+                'string',
+                Rule::unique('truck_shipments', 'file_no')->where(fn($q) => $q->where('company_id', $companyId))->ignore($id),
+            ],
             'mbl_no' => 'nullable|string|max:255',
             'hbl_no' => 'nullable|string|max:255',
             'vessel_flight_no' => 'nullable|string|max:255',

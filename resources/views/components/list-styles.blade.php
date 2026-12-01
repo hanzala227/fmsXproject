@@ -248,4 +248,30 @@
             font-weight: 600 !important;
         }
     }
+
+    /* General Mobile Responsive Grid Layout */
+    @media (max-width: 768px) {
+        .page-content {
+            padding: 4px !important;
+        }
+        .page-bar {
+            padding: 6px 10px !important;
+            margin-bottom: 6px !important;
+        }
+        .portlet-title {
+            padding: 6px 8px !important;
+            gap: 6px !important;
+        }
+        .portlet-tool {
+            padding: 6px 8px !important;
+            gap: 6px !important;
+        }
+        .grid-wrapper {
+            height: calc(100vh - 240px) !important;
+            min-height: 250px !important;
+        }
+        .portlet-tool.bottom {
+            padding: 6px 8px !important;
+        }
+    }
 </style>

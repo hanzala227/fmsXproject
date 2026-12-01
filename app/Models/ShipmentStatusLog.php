@@ -4,13 +4,14 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use App\Traits\BelongsToTenant;
 
 class ShipmentStatusLog extends Model
 {
-    use HasFactory;
+    use HasFactory, BelongsToTenant;
 
     protected $fillable = [
-        'shipment_type', 'shipment_id', 'status_code', 'status_name', 
+        'company_id', 'shipment_type', 'shipment_id', 'status_code', 'status_name', 
         'details', 'user_id', 'event_time'
     ];
 

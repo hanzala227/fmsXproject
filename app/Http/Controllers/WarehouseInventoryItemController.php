@@ -14,7 +14,8 @@ class WarehouseInventoryItemController extends Controller
 {
     public function index(Request $request)
     {
-        $query = WarehouseInventoryItem::with(['warehouse', 'unit']);
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(WarehouseInventoryItem::query(), $companyId)->with(['warehouse', 'unit']);
 
         $this->applyFiltersToQuery($query, $request);
 
@@ -26,10 +27,10 @@ class WarehouseInventoryItemController extends Controller
 
         $items = $query->orderBy($sortField, $sortDir)->paginate(20)->withQueryString();
 
-        $warehouses = TradePartner::whereIn('type', ['WH', 'WAREHOUSE'])->orderBy('name')->get();
+        $warehouses = $this->scopeTenant(TradePartner::query(), $companyId)->whereIn('type', ['WH', 'WAREHOUSE'])->orderBy('name')->get();
         $units = PackageUnit::all();
-        $customers = TradePartner::whereNotIn('type', ['WH', 'WAREHOUSE'])->whereNotNull('name')->orderBy('name')->get();
-        $vendors = TradePartner::whereNotIn('type', ['WH', 'WAREHOUSE'])->whereNotNull('name')->orderBy('name')->get();
+        $customers = $this->scopeTenant(TradePartner::query(), $companyId)->whereNotIn('type', ['WH', 'WAREHOUSE'])->whereNotNull('name')->orderBy('name')->get();
+        $vendors = $this->scopeTenant(TradePartner::query(), $companyId)->whereNotIn('type', ['WH', 'WAREHOUSE'])->whereNotNull('name')->orderBy('name')->get();
 
         if ($request->ajax()) {
             return view('warehouse.items', compact('items', 'warehouses', 'units', 'customers', 'vendors'));
@@ -72,7 +73,9 @@ class WarehouseInventoryItemController extends Controller
 
     public function store(StoreWarehouseInventoryItemRequest $request)
     {
+        $companyId = $this->getCompanyId(true);
         $data = $request->validated();
+        $data['company_id'] = $companyId;
 
         // Handle file upload
         if ($request->hasFile('product_photo')) {
@@ -91,7 +94,8 @@ class WarehouseInventoryItemController extends Controller
 
     public function update(UpdateWarehouseInventoryItemRequest $request, $id)
     {
-        $item = WarehouseInventoryItem::findOrFail($id);
+        $companyId = $this->getCompanyId(true);
+        $item = $this->scopeTenant(WarehouseInventoryItem::query(), $companyId)->findOrFail($id);
         $data = $request->validated();
 
         // Handle file upload
@@ -118,7 +122,8 @@ class WarehouseInventoryItemController extends Controller
 
     public function destroy(Request $request, $id)
     {
-        $item = WarehouseInventoryItem::findOrFail($id);
+        $companyId = $this->getCompanyId(true);
+        $item = $this->scopeTenant(WarehouseInventoryItem::query(), $companyId)->findOrFail($id);
         $item->delete();
 
         if ($request->wantsJson() || $request->ajax()) {
@@ -131,6 +136,10 @@ class WarehouseInventoryItemController extends Controller
 
     public function updateColor(Request $request, WarehouseInventoryItem $item)
     {
+        $companyId = $this->getCompanyId(true);
+        if ($item->company_id && $item->company_id !== $companyId && !auth()->user()->isSuperAdmin()) {
+            abort(403);
+        }
         $request->validate(['color' => 'nullable|string|max:20']);
         $item->update(['color' => $request->color]);
         return response()->json(['success' => true, 'color' => $item->color]);
@@ -138,7 +147,8 @@ class WarehouseInventoryItemController extends Controller
 
     public function exportCsv(Request $request)
     {
-        $query = WarehouseInventoryItem::with(['warehouse', 'unit']);
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(WarehouseInventoryItem::query(), $companyId)->with(['warehouse', 'unit']);
         $this->applyFiltersToQuery($query, $request);
 
         $headers = [
@@ -185,8 +195,9 @@ class WarehouseInventoryItemController extends Controller
         if ($request->isMethod('GET')) {
             return redirect()->route('items.index');
         }
+        $companyId = $this->getCompanyId(true);
         $request->validate(['ids' => 'required|array', 'ids.*' => 'integer|exists:warehouse_inventory_items,id']);
-        $count = WarehouseInventoryItem::whereIn('id', $request->ids)->delete();
+        $count = $this->scopeTenant(WarehouseInventoryItem::query(), $companyId)->whereIn('id', $request->ids)->delete();
         if ($request->wantsJson()) {
             return response()->json([
                 'success' => true,
@@ -198,7 +209,8 @@ class WarehouseInventoryItemController extends Controller
 
     public function summary(Request $request)
     {
-        $query = WarehouseInventoryItem::with(['warehouse', 'unit', 'customer', 'latestReceivingItem.receiving.office', 'latestReceivingItem.receiving.customer']);
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(WarehouseInventoryItem::query(), $companyId)->with(['warehouse', 'unit', 'customer', 'latestReceivingItem.receiving.office', 'latestReceivingItem.receiving.customer']);
 
         if ($search = $request->get('search')) {
             $query->where(function ($q) use ($search) {
@@ -242,9 +254,9 @@ class WarehouseInventoryItemController extends Controller
 
         $items = $query->orderBy($sortField, $sortDir)->paginate(20)->withQueryString();
 
-        $warehouses = TradePartner::whereIn('type', ['WH', 'WAREHOUSE'])->orderBy('name')->get();
+        $warehouses = $this->scopeTenant(TradePartner::query(), $companyId)->whereIn('type', ['WH', 'WAREHOUSE'])->orderBy('name')->get();
         $units = PackageUnit::all();
-        $customers = TradePartner::whereNotIn('type', ['WH', 'WAREHOUSE'])->whereNotNull('name')->orderBy('name')->get();
+        $customers = $this->scopeTenant(TradePartner::query(), $companyId)->whereNotIn('type', ['WH', 'WAREHOUSE'])->whereNotNull('name')->orderBy('name')->get();
 
         return view('warehouse.inventory.summary', compact('items', 'stats', 'warehouses', 'units', 'customers'));
     }

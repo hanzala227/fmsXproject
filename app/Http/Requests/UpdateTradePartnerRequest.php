@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class UpdateTradePartnerRequest extends FormRequest
 {
@@ -35,7 +36,16 @@ class UpdateTradePartnerRequest extends FormRequest
  
      public function rules(): array
      {
+         $companyId = auth()->user()?->company_id ?? 1;
+         $partnerId = $this->route('trade_partner')?->id ?? $this->route('id') ?? $this->input('id');
+
          return [
+             'code' => [
+                 'nullable',
+                 'string',
+                 'max:50',
+                 Rule::unique('trade_partners', 'code')->where(fn($q) => $q->where('company_id', $companyId))->ignore($partnerId),
+             ],
              'type' => 'required|string',
              'name' => 'required|string|max:255',
              'print_name' => 'required|string|max:255',

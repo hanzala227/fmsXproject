@@ -61,6 +61,43 @@
         </div>
         @endif
 
+        {{-- Subscription Tier & Commercial Plan Overview --}}
+        <div style="background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px 24px; margin-bottom: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.03); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px;">
+            <div style="display: flex; align-items: center; gap: 14px;">
+                <div style="width: 44px; height: 44px; border-radius: 10px; background: #eff6ff; color: #2563eb; display: flex; align-items: center; justify-content: center; font-size: 20px;">
+                    <i class="fa fa-trophy"></i>
+                </div>
+                <div>
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <h2 style="font-size: 16px; font-weight: 700; color: #0f172a; margin: 0;">
+                            {{ $company->plan ? $company->plan->name : 'Freight SaaS Enterprise Tier' }}
+                        </h2>
+                        <span style="font-size: 10px; font-weight: 700; text-transform: uppercase; padding: 2px 8px; border-radius: 9999px; {{ $company->subscription_status === 'active' ? 'background: #ecfdf5; color: #059669;' : 'background: #eff6ff; color: #2563eb;' }}">
+                            {{ $company->subscription_status ? ucfirst($company->subscription_status) : 'Active' }}
+                        </span>
+                    </div>
+                    <p style="font-size: 12px; color: #64748b; margin: 4px 0 0;">
+                        {{ $company->plan->description ?? 'Full-suite multimodal freight forwarding with automated customs and dual-entry accounting.' }}
+                    </p>
+                </div>
+            </div>
+
+            <div style="display: flex; align-items: center; gap: 20px; font-size: 12px; border-left: 1px solid #f1f5f9; padding-left: 20px; flex-wrap: wrap;">
+                <div>
+                    <div style="font-size: 10px; font-weight: 700; color: #94a3b8; text-transform: uppercase;">Operator Seats</div>
+                    <div style="font-weight: 700; color: #1e293b; margin-top: 2px;">
+                        {{ $company->users ? $company->users->count() : 1 }} / {{ $company->user_limit ?? 'Unlimited' }} Active Users
+                    </div>
+                </div>
+                <div>
+                    <div style="font-size: 10px; font-weight: 700; color: #94a3b8; text-transform: uppercase;">Next Renewal Date</div>
+                    <div style="font-weight: 700; color: #0284c7; margin-top: 2px;">
+                        {{ $company->subscription_ends_at ? \Carbon\Carbon::parse($company->subscription_ends_at)->format('M d, Y') : 'Auto-Renewing (Active)' }}
+                    </div>
+                </div>
+            </div>
+        </div>
+
         {{-- 4 Metric Telemetry KPI Cards --}}
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 28px;">
             {{-- Balance Card --}}
@@ -114,9 +151,15 @@
                     <h2 style="font-size: 16px; font-weight: 700; color: #0f172a; margin: 0;">Instant AI Credit Top-Up Packages</h2>
                     <p style="font-size: 12px; color: #64748b; margin: 2px 0 0;">Credits never expire and are shared across all operators in {{ $company->name }}</p>
                 </div>
-                <span style="font-size: 11px; font-weight: 600; color: #059669; background: #ecfdf5; padding: 4px 10px; border-radius: 9999px; border: 1px solid #a7f3d0;">
-                    <i class="fa fa-lock"></i> 256-Bit SSL Encrypted Checkout
+                @if(!empty($stripeConfigured))
+                <span style="font-size: 11px; font-weight: 700; color: #4338ca; background: #e0e7ff; padding: 4px 10px; border-radius: 9999px; border: 1px solid #c7d2fe;">
+                    <i class="fa fa-cc-stripe"></i> Live Stripe Gateway Ready
                 </span>
+                @else
+                <span style="font-size: 11px; font-weight: 600; color: #b45309; background: #fef3c7; padding: 4px 10px; border-radius: 9999px; border: 1px solid #fde68a;">
+                    <i class="fa fa-code"></i> Developer Sandbox Active
+                </span>
+                @endif
             </div>
 
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px;">
@@ -311,82 +354,112 @@
                                style="width: 100%; height: 38px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; box-sizing: border-box;">
                     </div>
 
-                    {{-- Developer Sandbox Quick Fill Pills --}}
-                    <div style="background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 10px 14px; margin-bottom: 16px;">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                            <span style="font-size: 11px; font-weight: 700; color: #475569; display: flex; align-items: center; gap: 5px;">
-                                <i class="fa fa-code" style="color: #7c3aed;"></i> Developer Test API Sandbox
-                            </span>
-                            <span style="font-size: 10px; font-weight: 700; color: #059669; background: #ecfdf5; padding: 1px 6px; border-radius: 4px;">ACTIVE</span>
-                        </div>
-                        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                            <button type="button" onclick="window.fillTestCard('success')" style="background: #fff; border: 1px solid #cbd5e1; border-radius: 4px; padding: 4px 8px; font-size: 10px; font-weight: 600; color: #1e293b; cursor: pointer;">
-                                <i class="fa fa-check" style="color: #059669;"></i> Fill Standard Test Card (4242)
-                            </button>
-                            <button type="button" onclick="window.fillTestCard('decline')" style="background: #fff; border: 1px solid #cbd5e1; border-radius: 4px; padding: 4px 8px; font-size: 10px; font-weight: 600; color: #64748b; cursor: pointer;">
-                                <i class="fa fa-times" style="color: #dc2626;"></i> Simulate Decline (0002)
-                            </button>
-                            <button type="button" onclick="window.fillTestCard('expired')" style="background: #fff; border: 1px solid #cbd5e1; border-radius: 4px; padding: 4px 8px; font-size: 10px; font-weight: 600; color: #64748b; cursor: pointer;">
-                                <i class="fa fa-clock-o" style="color: #d97706;"></i> Simulate Expired
-                            </button>
-                        </div>
-                    </div>
-
-                    {{-- Integrated Card Details --}}
-                    <div style="margin-bottom: 20px;">
-                        <div style="margin-bottom: 12px;">
-                            <label style="font-size: 11px; font-weight: 700; color: #334155; display: block; margin-bottom: 4px;">Name on Card:</label>
-                            <input type="text" name="cardholder_name" id="cardholder_name" value="FreightX Developer" placeholder="Full name on card" required
-                                   style="width: 100%; height: 36px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; box-sizing: border-box;">
+                    @if(!empty($stripeConfigured))
+                        {{-- REAL STRIPE CHECKOUT MODE (PCI-DSS LEVEL 1 COMPLIANT) --}}
+                        <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; padding: 16px; margin-bottom: 20px;">
+                            <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 8px;">
+                                <div style="width: 36px; height: 36px; border-radius: 8px; background: #6366f1; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 800;">
+                                    S
+                                </div>
+                                <div>
+                                    <div style="font-size: 13px; font-weight: 700; color: #0f172a;">Official Stripe 256-Bit SSL Checkout</div>
+                                    <div style="font-size: 11px; color: #15803d; font-weight: 600;"><i class="fa fa-shield"></i> PCI-DSS Level 1 Encrypted Payment Gateway</div>
+                                </div>
+                            </div>
+                            <p style="font-size: 12px; color: #475569; margin: 0; line-height: 1.4;">
+                                You will be redirected to Stripe to securely complete checkout using Credit/Debit Card, Apple Pay, or Google Pay. Credits are fulfilled automatically upon verification.
+                            </p>
                         </div>
 
-                        <div style="margin-bottom: 12px;">
+                        {{-- Actions --}}
+                        <div style="display: flex; justify-content: flex-end; gap: 10px;">
+                            <button type="button" onclick="window.closePayModal()" 
+                                    style="height: 38px; padding: 0 16px; background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer;">
+                                Cancel
+                            </button>
+                            <button type="submit" 
+                                    style="height: 38px; padding: 0 24px; background: #6366f1; color: #fff; border: none; border-radius: 6px; font-size: 13px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 2px 4px rgba(99,102,241,0.3); transition: background 0.15s ease;"
+                                    onmouseover="this.style.background='#4f46e5'" onmouseout="this.style.background='#6366f1'">
+                                <i class="fa fa-lock"></i> Proceed to Stripe (<span id="btnPayAmount">$100.00</span>)
+                            </button>
+                        </div>
+                    @else
+                        {{-- DEVELOPER SANDBOX SIMULATION MODE --}}
+                        <div style="background: #fffbeb; border: 1px dashed #f59e0b; border-radius: 8px; padding: 10px 14px; margin-bottom: 16px;">
                             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                                <label style="font-size: 11px; font-weight: 700; color: #334155;">Card Number:</label>
-                                <div style="display: flex; gap: 4px; font-size: 15px;">
-                                    <i class="fa fa-cc-visa" style="color: #1a1f71;"></i>
-                                    <i class="fa fa-cc-mastercard" style="color: #eb001b;"></i>
-                                    <i class="fa fa-cc-amex" style="color: #007bc1;"></i>
-                                </div>
+                                <span style="font-size: 11px; font-weight: 700; color: #92400e; display: flex; align-items: center; gap: 5px;">
+                                    <i class="fa fa-info-circle" style="color: #d97706;"></i> Developer Sandbox Active
+                                </span>
+                                <span style="font-size: 10px; font-weight: 700; color: #b45309; background: #fef3c7; padding: 1px 6px; border-radius: 4px;">TEST MODE</span>
                             </div>
-                            <div style="position: relative;">
-                                <input type="text" name="card_number" id="card_number" value="4242 4242 4242 4242" placeholder="4242 4242 4242 4242" required maxlength="23"
-                                       oninput="window.formatCardNumber(this)"
-                                       style="width: 100%; height: 38px; padding: 0 12px; padding-left: 36px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; font-family: monospace; font-weight: 600; box-sizing: border-box;">
-                                <i class="fa fa-credit-card" style="position: absolute; left: 12px; top: 12px; color: #94a3b8; font-size: 14px;"></i>
+                            <div style="font-size: 11px; color: #78350f;">
+                                Set <code>STRIPE_KEY</code> and <code>STRIPE_SECRET</code> in <code>.env</code> to activate live Stripe Checkout.
                             </div>
                         </div>
 
-                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-                            <div>
-                                <label style="font-size: 11px; font-weight: 700; color: #334155; display: block; margin-bottom: 4px;">Expiry Date (MM/YY):</label>
-                                <input type="text" name="card_expiry" id="card_expiry" value="12/28" placeholder="MM/YY" maxlength="5" required
-                                       oninput="window.formatCardExpiry(this)"
-                                       style="width: 100%; height: 36px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; font-family: monospace; box-sizing: border-box;">
+                        {{-- Developer Sandbox Quick Fill Pills --}}
+                        <div style="background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 10px 14px; margin-bottom: 16px;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                                <span style="font-size: 11px; font-weight: 700; color: #475569; display: flex; align-items: center; gap: 5px;">
+                                    <i class="fa fa-code" style="color: #7c3aed;"></i> Sandbox Simulation Cards
+                                </span>
                             </div>
-                            <div>
-                                <label style="font-size: 11px; font-weight: 700; color: #334155; display: block; margin-bottom: 4px;">CVC / Security Code:</label>
+                            <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                                <button type="button" onclick="window.fillTestCard('success')" style="background: #fff; border: 1px solid #cbd5e1; border-radius: 4px; padding: 4px 8px; font-size: 10px; font-weight: 600; color: #1e293b; cursor: pointer;">
+                                    <i class="fa fa-check" style="color: #059669;"></i> Standard Test Card (4242)
+                                </button>
+                                <button type="button" onclick="window.fillTestCard('decline')" style="background: #fff; border: 1px solid #cbd5e1; border-radius: 4px; padding: 4px 8px; font-size: 10px; font-weight: 600; color: #64748b; cursor: pointer;">
+                                    <i class="fa fa-times" style="color: #dc2626;"></i> Simulate Decline (0002)
+                                </button>
+                            </div>
+                        </div>
+
+                        {{-- Integrated Card Details --}}
+                        <div style="margin-bottom: 20px;">
+                            <div style="margin-bottom: 12px;">
+                                <label style="font-size: 11px; font-weight: 700; color: #334155; display: block; margin-bottom: 4px;">Name on Card:</label>
+                                <input type="text" name="cardholder_name" id="cardholder_name" value="FreightX Developer" placeholder="Full name on card"
+                                       style="width: 100%; height: 36px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; box-sizing: border-box;">
+                            </div>
+
+                            <div style="margin-bottom: 12px;">
+                                <label style="font-size: 11px; font-weight: 700; color: #334155; display: block; margin-bottom: 4px;">Card Number:</label>
                                 <div style="position: relative;">
-                                    <input type="password" name="card_cvc" id="card_cvc" value="123" placeholder="123" maxlength="4" required
+                                    <input type="text" name="card_number" id="card_number" value="4242 4242 4242 4242" placeholder="4242 4242 4242 4242" maxlength="23"
+                                           oninput="window.formatCardNumber(this)"
+                                           style="width: 100%; height: 38px; padding: 0 12px; padding-left: 36px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; font-family: monospace; font-weight: 600; box-sizing: border-box;">
+                                    <i class="fa fa-credit-card" style="position: absolute; left: 12px; top: 12px; color: #94a3b8; font-size: 14px;"></i>
+                                </div>
+                            </div>
+
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                                <div>
+                                    <label style="font-size: 11px; font-weight: 700; color: #334155; display: block; margin-bottom: 4px;">Expiry Date (MM/YY):</label>
+                                    <input type="text" name="card_expiry" id="card_expiry" value="12/28" placeholder="MM/YY" maxlength="5"
+                                           oninput="window.formatCardExpiry(this)"
                                            style="width: 100%; height: 36px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; font-family: monospace; box-sizing: border-box;">
-                                    <i class="fa fa-lock" style="position: absolute; right: 12px; top: 10px; color: #94a3b8;"></i>
+                                </div>
+                                <div>
+                                    <label style="font-size: 11px; font-weight: 700; color: #334155; display: block; margin-bottom: 4px;">CVC / Security Code:</label>
+                                    <input type="password" name="card_cvc" id="card_cvc" value="123" placeholder="123" maxlength="4"
+                                           style="width: 100%; height: 36px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; font-family: monospace; box-sizing: border-box;">
                                 </div>
                             </div>
                         </div>
-                    </div>
 
-                    {{-- Actions --}}
-                    <div style="display: flex; justify-content: flex-end; gap: 10px;">
-                        <button type="button" onclick="window.closePayModal()" 
-                                style="height: 38px; padding: 0 16px; background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer;">
-                            Cancel
-                        </button>
-                        <button type="submit" 
-                                style="height: 38px; padding: 0 22px; background: #059669; color: #fff; border: none; border-radius: 6px; font-size: 13px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 4px rgba(5,150,105,0.3); transition: background 0.15s ease;"
-                                onmouseover="this.style.background='#047857'" onmouseout="this.style.background='#059669'">
-                            <i class="fa fa-lock"></i> Authorize & Pay (<span id="btnPayAmount">$100.00</span>)
-                        </button>
-                    </div>
+                        {{-- Actions --}}
+                        <div style="display: flex; justify-content: flex-end; gap: 10px;">
+                            <button type="button" onclick="window.closePayModal()" 
+                                    style="height: 38px; padding: 0 16px; background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer;">
+                                Cancel
+                            </button>
+                            <button type="submit" 
+                                    style="height: 38px; padding: 0 22px; background: #059669; color: #fff; border: none; border-radius: 6px; font-size: 13px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 4px rgba(5,150,105,0.3); transition: background 0.15s ease;"
+                                    onmouseover="this.style.background='#047857'" onmouseout="this.style.background='#059669'">
+                                <i class="fa fa-play-circle"></i> Simulate Payment (<span id="btnPayAmount">$100.00</span>)
+                            </button>
+                        </div>
+                    @endif
                 </form>
             </div>
         </div>

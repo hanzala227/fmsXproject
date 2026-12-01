@@ -16,7 +16,7 @@ class BankBookBalanceController extends Controller
      */
     public function index()
     {
-        $companyId = auth()->user()?->company_id ?? 1;
+        $companyId = $this->getCompanyId();
         $bankAccounts = DB::table('banks')
             ->where('company_id', $companyId)
             ->where('is_active', 1)
@@ -59,7 +59,7 @@ class BankBookBalanceController extends Controller
             return response()->json(['success' => false, 'message' => $validator->errors()->first()], 422);
         }
 
-        $companyId    = auth()->user()?->company_id ?? 1;
+        $companyId    = $this->getCompanyId();
         $periodFrom   = $request->input('period_from', date('Y-m-01'));
         $periodTo     = $request->input('period_to', date('Y-m-d'));
         $bankId       = $request->input('bank_account_id');
@@ -67,7 +67,7 @@ class BankBookBalanceController extends Controller
         $type         = $request->input('type', 'all');
         $reportType   = $request->input('report_type', 'Summary');
         $hideSubtotal = filter_var($request->input('hide_subtotal', false), FILTER_VALIDATE_BOOLEAN);
-        $currencyMode = $request->input('currency', 'main_currency'); // Default to USD (main_currency)
+        $currencyMode = 'main_currency'; // Single reporting currency: USD only
 
         // Query banks configured in Settings
         $query = DB::table('banks')->where('company_id', $companyId);
@@ -103,14 +103,17 @@ class BankBookBalanceController extends Controller
             if ($exchangeRate <= 0) $exchangeRate = 1.0;
             $bankName = trim($bank->bank_name);
 
-            // Active, non-cancelled payments matching this bank name or GL account
+            // Active, non-cancelled payments matching this bank by bank_id or name
             $paymentRows = AccountingPayment::with('currency')
                 ->where('company_id', $companyId)
                 ->where(function($q) use ($bankName, $bank) {
-                    $q->where('bank_name', $bankName);
-                    if (!empty($bank->gl_no)) {
-                        $q->orWhere('bank_name', $bank->gl_no);
-                    }
+                    $q->where('bank_id', $bank->id)
+                      ->orWhere(function ($sub) use ($bankName, $bank) {
+                          $sub->whereNull('bank_id')->where('bank_name', $bankName);
+                          if (!empty($bank->gl_no)) {
+                              $sub->orWhere('bank_name', $bank->gl_no);
+                          }
+                      });
                 })
                 ->whereNull('deleted_at')
                 ->whereNull('cancelled_at')
@@ -118,14 +121,8 @@ class BankBookBalanceController extends Controller
                 ->where('payment_date', '<=', $periodTo)
                 ->get();
 
-            $toPaymentUSD = function ($p) use ($exchangeRate, $currencyMode): float {
-                $amt = (float) $p->amount;
-                if ($currencyMode === 'bank_currency') {
-                    return round($amt, 2);
-                }
-                $pRate = (float) ($p->exchange_rate ?? $p->currency?->exchange_rate ?? $exchangeRate);
-                if ($pRate <= 0) $pRate = $exchangeRate;
-                return round($amt / $pRate, 2);
+            $toPaymentUSD = function ($p) use ($exchangeRate, $bankCurrencyCode): float {
+                return (float) ($p->amount_usd ?? \App\Services\AccountingLedgerService::toUSD($p->amount, $p->currency?->code ?: $bankCurrencyCode, $p->exchange_rate));
             };
 
             $priorReceiptsUSD = 0.0;
@@ -144,7 +141,7 @@ class BankBookBalanceController extends Controller
                 }
             }
 
-            $openingInitConv = $this->convertAmount((float) $bank->initial_amount, $exchangeRate, $currencyMode);
+            $openingInitConv = \App\Services\AccountingLedgerService::toUSD((float) $bank->initial_amount, $bankCurrencyCode);
             $openingBalanceConv = round($openingInitConv + $priorReceiptsUSD - $priorPaymentsUSD, 2);
             $receiptsConv       = round($receiptsUSD, 2);
             $paymentsConv       = round($paymentsUSD, 2);
@@ -194,9 +191,7 @@ class BankBookBalanceController extends Controller
                 }
             }
 
-            $currDisplay = ($currencyMode === 'main_currency')
-                ? ($bankCurrencyCode !== 'USD' ? 'USD (' . $bankCurrencyCode . ' @ ' . number_format($exchangeRate, 4) . ')' : 'USD')
-                : $bankCurrencyCode;
+            $currDisplay = 'USD';
 
             $reportRows[] = [
                 'is_subtotal'      => false,

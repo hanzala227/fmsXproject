@@ -3,12 +3,24 @@
 @section('content')
 <div style="padding: 16px; max-width: 900px; margin: 0 auto;">
     
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px;">
         <div>
             <h2 style="font-size: 18px; font-weight: 600; color: #1e293b; margin: 0 0 4px 0;">
                 <i class="fa fa-microchip" style="color: #405189; margin-right: 8px;"></i> Truly Universal AI Engine
             </h2>
             <p style="margin: 0; font-size: 13px; color: #64748b;">Configure any AI provider (OpenAI, Grok, Groq, OpenRouter, Gemini) instantly.</p>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 10px;" x-data="aiPingTester()">
+            <span :style="statusStyle" style="font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 9999px; display: inline-flex; align-items: center; gap: 6px;">
+                <i class="fa fa-circle" style="font-size: 7px;"></i>
+                <span x-text="statusText"></span>
+            </span>
+
+            <button type="button" @click="pingAi" :disabled="pinging" style="height: 32px; padding: 0 14px; font-size: 12px; font-weight: 600; color: #fff; background: #405189; border: none; border-radius: 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: background 0.15s ease;" onmouseover="this.style.background='#334155'" onmouseout="this.style.background='#405189'">
+                <i class="fa fa-bolt" :class="pinging ? 'fa-spin' : ''"></i>
+                <span x-text="pinging ? 'Pinging Engine...' : 'Test Connectivity'"></span>
+            </button>
         </div>
     </div>
 
@@ -177,6 +189,20 @@
 
             </div>
 
+            <!-- Quick Test Chips -->
+            <div style="padding: 8px 24px; background: #f8fafc; border-top: 1px solid #f1f5f9; display: flex; gap: 8px; align-items: center; overflow-x: auto;">
+                <span style="font-size: 11px; font-weight: 600; color: #64748b; white-space: nowrap;">Sample Tests:</span>
+                <button type="button" @click="loadSamplePrompt('PING')" style="font-size: 11px; padding: 3px 10px; border-radius: 12px; background: #fff; border: 1px solid #cbd5e1; color: #334155; cursor: pointer; white-space: nowrap;">
+                    <i class="fa fa-bolt" style="color: #f59e0b; margin-right: 4px;"></i> Ping Check
+                </button>
+                <button type="button" @click="loadSamplePrompt('BL')" style="font-size: 11px; padding: 3px 10px; border-radius: 12px; background: #fff; border: 1px solid #cbd5e1; color: #334155; cursor: pointer; white-space: nowrap;">
+                    <i class="fa fa-ship" style="color: #3b82f6; margin-right: 4px;"></i> Ocean B/L Extraction
+                </button>
+                <button type="button" @click="loadSamplePrompt('INVOICE')" style="font-size: 11px; padding: 3px 10px; border-radius: 12px; background: #fff; border: 1px solid #cbd5e1; color: #334155; cursor: pointer; white-space: nowrap;">
+                    <i class="fa fa-file-text-o" style="color: #10b981; margin-right: 4px;"></i> Freight Invoice OCR
+                </button>
+            </div>
+
             <!-- Input Area -->
             <div style="padding: 16px 24px; border-top: 1px solid #e2e8f0; background: #fff; display: flex; gap: 12px;">
                 <input type="text" x-model="inputText" @keydown.enter="sendMessage" :disabled="isLoading" placeholder="Type a message to test..." style="flex: 1; height: 40px; padding: 0 16px; font-size: 13px; border: 1px solid #cbd5e1; border-radius: 20px; outline: none; transition: border-color 0.2s;">
@@ -230,6 +256,48 @@ function toggleFields(type) {
     }
 }
 
+function aiPingTester() {
+    return {
+        pinging: false,
+        statusText: '{{ !empty($settings->api_key) ? "API Key Configured" : "Missing Key" }}',
+        statusStyle: '{{ !empty($settings->api_key) ? "background: #ecfdf5; color: #047857;" : "background: #fee2e2; color: #991b1b;" }}',
+
+        async pingAi() {
+            this.pinging = true;
+            this.statusText = 'Probing API...';
+            this.statusStyle = 'background: #eff6ff; color: #1d4ed8;';
+
+            try {
+                const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+                const response = await fetch("{{ route('super-admin.ai-settings.test') }}", {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': token
+                    },
+                    body: JSON.stringify({ message: 'PING' })
+                });
+                const data = await response.json();
+                if (data.success) {
+                    this.statusText = 'Connected (' + (data.latency_ms || 0) + ' ms)';
+                    this.statusStyle = 'background: #ecfdf5; color: #047857;';
+                } else {
+                    this.statusText = 'Connection Error';
+                    this.statusStyle = 'background: #fee2e2; color: #991b1b;';
+                }
+            } catch (e) {
+                this.statusText = 'Network Unreachable';
+                this.statusStyle = 'background: #fee2e2; color: #991b1b;';
+            } finally {
+                this.pinging = false;
+            }
+        }
+    };
+}
+
+window.aiPingTester = aiPingTester;
+
 // Robust AI Chatbot Alpine.js Component (Works with both initial page load and Turbo soft-nav)
 function aiChatBot() {
     return {
@@ -237,6 +305,16 @@ function aiChatBot() {
         isLoading: false,
         messages: [],
         
+        loadSamplePrompt(type) {
+            if (type === 'PING') {
+                this.inputText = 'Respond with PONG and your configured model name if operational.';
+            } else if (type === 'BL') {
+                this.inputText = 'Extract JSON fields (mbl, vessel, pol, pod, gross_weight, containers) from: "MBL: MSCU9876543, Vessel: MSC MAYA, Port of Loading: CNSHA, Port of Discharge: USLAX, Gross Weight: 21,500 KGS, 1x40HQ Container: MEDU1234567"';
+            } else if (type === 'INVOICE') {
+                this.inputText = 'Parse invoice data from: "Invoice No: INV-2026-889, Shipper: Apex Global, Consignee: Pacific Retailers, Amount Due: USD 4,500.00, Payment Terms: Net 30"';
+            }
+        },
+
         scrollToBottom() {
             setTimeout(() => {
                 const win = document.getElementById('chat-window');
@@ -291,6 +369,7 @@ function bootAiChatBot() {
     if (window.Alpine) {
         if (typeof window.Alpine.data === 'function') {
             window.Alpine.data('aiChatBot', aiChatBot);
+            window.Alpine.data('aiPingTester', aiPingTester);
         }
         var el = document.getElementById('ai-tester-container');
         if (el && !el._x_dataStack) {

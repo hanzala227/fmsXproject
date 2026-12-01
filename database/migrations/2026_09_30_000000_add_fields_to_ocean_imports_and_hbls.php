@@ -15,6 +15,15 @@ return new class extends Migration
             if (!Schema::hasColumn('ocean_imports', 'transportation')) {
                 $table->string('transportation')->nullable();
             }
+            if (!Schema::hasColumn('ocean_imports', 'lfd')) {
+                $table->date('lfd')->nullable();
+            }
+            if (!Schema::hasColumn('ocean_imports', 'is_do_sent')) {
+                $table->boolean('is_do_sent')->default(false);
+            }
+            if (!Schema::hasColumn('ocean_imports', 'do_sent_date')) {
+                $table->date('do_sent_date')->nullable();
+            }
         });
 
         Schema::table('ocean_import_hbls', function (Blueprint $table) {

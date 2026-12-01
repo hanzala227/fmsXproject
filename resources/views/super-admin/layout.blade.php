@@ -11,13 +11,23 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css">
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    <script src="{{ asset('js/safe-toast.js') }}"></script>
     <style>
         [x-cloak] { display: none !important; }
         * { box-sizing: border-box; }
-        html, body { margin: 0; padding: 0; width: 100%; max-width: 100%; overflow-x: hidden; height: 100%; }
+        html {
+            zoom: 90%;
+            -moz-transform: scale(0.9);
+            -moz-transform-origin: top left;
+        }
+        html, body { margin: 0; padding: 0; width: 100%; max-width: 100%; overflow-x: hidden; min-height: 100%; }
         body { font-family: 'Inter', sans-serif; background: #eef1f5; }
         .font-oswald { font-family: 'Oswald', sans-serif; }
-        .app-wrapper { display: flex; width: 100%; height: 100vh; overflow: hidden; }
+        .app-wrapper { display: flex; width: 100%; min-height: calc(100vh / 0.9); height: calc(100vh / 0.9); overflow: hidden; }
+        @media print {
+            html { zoom: 100% !important; -moz-transform: none !important; }
+            .app-wrapper { min-height: auto !important; height: auto !important; }
+        }
         .main-content-wrapper { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow: hidden; }
         main { flex: 1; overflow-y: auto; padding: 0; width: 100%; }
         aside { width: 220px; flex-shrink: 0; }
@@ -96,6 +106,7 @@
     <div id="toast-container" class="toast-container"></div>
     <script>
         function showToast(type, msg) {
+            msg = window.__sanitizeUserMessage ? window.__sanitizeUserMessage(msg, type === 'success' ? 'Success' : 'An error occurred.') : msg;
             var icons = { success: 'check-circle', error: 'times-circle', info: 'info-circle' };
             var container = document.getElementById('toast-container');
             var t = document.createElement('div');

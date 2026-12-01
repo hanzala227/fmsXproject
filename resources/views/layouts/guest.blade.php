@@ -15,17 +15,36 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 
     <style>
+        html {
+            zoom: 90%;
+            -moz-transform: scale(0.9);
+            -moz-transform-origin: top left;
+        }
+        html, body {
+            min-height: 100%;
+        }
         body { 
             font-family: 'Inter', sans-serif; 
             margin: 0;
             padding: 0;
-            height: 100vh;
+            height: calc(100vh / 0.9);
+            min-height: calc(100vh / 0.9);
             overflow: hidden;
         }
         .login-container {
             display: flex;
-            height: 100vh;
+            height: calc(100vh / 0.9);
+            min-height: calc(100vh / 0.9);
             width: 100%;
+        }
+        @media print {
+            html {
+                zoom: 100% !important;
+                -moz-transform: none !important;
+            }
+            body, .login-container {
+                height: auto !important;
+            }
         }
         .login-visual {
             flex: 1.2;

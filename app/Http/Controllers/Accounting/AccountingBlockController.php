@@ -12,11 +12,11 @@ class AccountingBlockController extends Controller
 {
     public function index()
     {
-        $companyId = auth()->user()->company_id ?? null;
+        $companyId = $this->getCompanyId(false);
         $offices = Office::where('is_active', true)->orderBy('name')->get();
 
         // Get latest block/unblock status per office (including global/all offices) scoped to current company
-        $latestRecords = AccountingBlockDate::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
+        $latestRecords = $this->scopeTenant(AccountingBlockDate::query(), $companyId)
             ->with(['office', 'creator'])
             ->orderByDesc('id')
             ->get()
@@ -41,7 +41,10 @@ class AccountingBlockController extends Controller
             'block_date' => 'required|date',
         ]);
 
+        $companyId = $this->getCompanyId();
+
         $blockDate = AccountingBlockDate::create([
+            'company_id' => $companyId,
             'office_id'  => $request->office_id,
             'block_date' => $request->block_date,
             'action'     => $request->action,
@@ -50,6 +53,7 @@ class AccountingBlockController extends Controller
 
         // Audit Trail
         AccountingBlockHistory::create([
+            'company_id'   => $companyId,
             'program'      => 'Accounting Block',
             'is_blocked'   => ($request->action === 'BLOCK'),
             'block_type'   => 'PERIOD',
@@ -65,8 +69,7 @@ class AccountingBlockController extends Controller
         $label = ($request->action === 'BLOCK') ? 'blocked' : 'unblocked';
         $officeName = $request->office_id ? Office::find($request->office_id)?->name : 'All Offices';
 
-        $companyId = auth()->user()->company_id ?? null;
-        $latestRecords = AccountingBlockDate::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
+        $latestRecords = $this->scopeTenant(AccountingBlockDate::query(), $companyId)
             ->with(['office', 'creator'])
             ->orderByDesc('id')
             ->get()

@@ -21,9 +21,9 @@ class AiExtractionController extends Controller
     /**
      * Pre-flight credit check before initiating AI calls.
      */
-    private function checkCompanyAiCredits(?int $companyId): ?\Illuminate\Http\JsonResponse
+    private function checkCompanyAiCredits(?int $companyId, ?float $requiredCredits = null): ?\Illuminate\Http\JsonResponse
     {
-        $check = $this->creditService->checkPreflight($companyId);
+        $check = $this->creditService->checkPreflight($companyId, $requiredCredits);
         if (!$check['allowed']) {
             return response()->json([
                 'success' => false,
@@ -39,14 +39,14 @@ class AiExtractionController extends Controller
     /**
      * Deduct credits atomically after successful extraction.
      */
-    private function postProcessCreditDeduction(?int $companyId, string $module, array $files): array
+    private function postProcessCreditDeduction(?int $companyId, string $module, array $files, ?array $overrideUsage = null): array
     {
         if (!$companyId) {
             return [];
         }
 
         try {
-            $lastUsage = $this->aiService->getLastUsage();
+            $lastUsage = $overrideUsage ?? $this->aiService->getLastUsage();
             $tokensUsed = $lastUsage['total_tokens'] ?? 0;
 
             if ($tokensUsed <= 0) {
@@ -225,7 +225,7 @@ class AiExtractionController extends Controller
         $name = trim($name);
         if ($name === '' || strlen($name) < 2) return null;
 
-        $companyId = auth()->user()->company_id ?? 1;
+        $companyId = $this->getCompanyId();
 
         // 1. Exact match within company
         $tp = \App\Models\TradePartner::where('company_id', $companyId)
@@ -252,38 +252,11 @@ class AiExtractionController extends Controller
             }
         }
 
-        // 3. Fallback check across all partners if not found in company (shared global carriers/airlines)
-        $globalTp = \App\Models\TradePartner::where(function($q) use ($name) {
-                $q->where('name', $name)
-                  ->orWhere('alias', $name);
-            })
-            ->first();
-        if ($globalTp) return $globalTp->id;
-
-        // 4. Create new partner safely under the logged in company
-        $cleanLetters = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $name));
-        $prefix = substr($cleanLetters, 0, 3);
-        if (strlen($prefix) < 2) $prefix = 'TP';
-
-        $code = $prefix . rand(1000, 9999);
-        $attempts = 0;
-        while (\App\Models\TradePartner::withoutGlobalScopes()->withTrashed()->where('code', $code)->exists() && $attempts < 50) {
-            $code = $prefix . rand(1000, 9999);
-            $attempts++;
-        }
-
-        try {
-            $tp = \App\Models\TradePartner::create([
-                'company_id' => $companyId,
-                'name' => $name,
-                'code' => $code,
-                'type' => $preferredType
-            ]);
-            return $tp->id;
-        } catch (\Throwable $e) {
-            $fallback = \App\Models\TradePartner::where('company_id', $companyId)->first() ?? \App\Models\TradePartner::first();
-            return $fallback ? $fallback->id : null;
-        }
+        // 3. Fail closed if not found within the tenant company.
+        // Never query across tenants, never auto-create junk CRM partners on OCR typos,
+        // and never attach an arbitrary partner fallback (TradePartner::first).
+        // Returning null leaves the ID empty while preserving the raw name for operator review.
+        return null;
     }
 
     // Helper to sanitize ISO 6346 Container Numbers (e.g. MSKU1234560)
@@ -307,7 +280,7 @@ class AiExtractionController extends Controller
         $name = trim($name);
         if ($name === '') return null;
 
-        $companyId = auth()->user()->company_id ?? 1;
+        $companyId = $this->getCompanyId();
 
         $user = \App\Models\User::where('company_id', $companyId)->where('name', $name)->first();
         if ($user) return $user->id;
@@ -428,6 +401,68 @@ class AiExtractionController extends Controller
     }
 
     /**
+     * Dispatch extraction asynchronously to background worker if requested or for large multi-document batches.
+     */
+    private function tryDispatchAsync(Request $request, array $files, string $module, ?int $companyId): ?\Illuminate\Http\JsonResponse
+    {
+        // Async if explicitly requested or if more than 2 documents are uploaded
+        $isAsync = $request->boolean('async') || $request->header('X-Frexo-Async') === '1' || count($files) > 2;
+
+        if (!$isAsync || !config('frexo_ai.enabled', false)) {
+            return null;
+        }
+
+        $uuid = (string) \Illuminate\Support\Str::uuid();
+        $userId = auth()->id() ?? 0;
+        $tempDir = storage_path('app/frexo_temp/' . $uuid);
+        if (!is_dir($tempDir)) {
+            @mkdir($tempDir, 0755, true);
+        }
+
+        $meta = [];
+        foreach ($files as $idx => $file) {
+            $name = $file->getClientOriginalName();
+            $storedName = "doc_{$idx}_" . time() . '.' . $file->getClientOriginalExtension();
+            $file->move($tempDir, $storedName);
+            $meta[] = [
+                'path' => $tempDir . '/' . $storedName,
+                'name' => $name,
+                'mime' => $file->getClientMimeType(),
+                'dir'  => $tempDir,
+            ];
+        }
+
+        \App\Models\FrexoAi\ExtractionRun::create([
+            'uuid' => $uuid,
+            'company_id' => $companyId,
+            'user_id' => $userId,
+            'module' => $module,
+            'schema_version' => config('frexo_ai.prompt_version', 'v1'),
+            'status' => 'PENDING',
+            'processing_summary' => [
+                'stage' => 'queued',
+                'progress' => 5,
+                'files_count' => count($meta),
+            ],
+        ]);
+
+        \App\Jobs\FrexoAiExtractionJob::dispatch(
+            $uuid,
+            (int) $companyId,
+            (int) $userId,
+            $module,
+            $meta
+        )->onQueue(config('frexo_ai.queue.name', 'frexo-ai'));
+
+        return response()->json([
+            'success' => true,
+            'async' => true,
+            'run_uuid' => $uuid,
+            'message' => 'Extraction job dispatched to background worker.',
+        ]);
+    }
+
+    /**
      * Normalize extracted source-document data across all bookings:
      * - Collects and assigns actual booking_no across aliases
      * - Cross-maps mbl_no and mawb_no
@@ -517,10 +552,14 @@ class AiExtractionController extends Controller
 
             $files = $this->resolveUploadedFiles($request);
 
+            if ($asyncResp = $this->tryDispatchAsync($request, $files, 'ocean_import', $companyId)) {
+                return $asyncResp;
+            }
+
             if (config('frexo_ai.enabled', false)) {
                 $pipeline = app(\App\Services\FrexoAi\Pipeline\StagedExtractionPipeline::class);
                 $result = $pipeline->execute($files, 'ocean_import');
-                $creditInfo = $this->postProcessCreditDeduction($companyId, 'ocean_import', $files);
+                $creditInfo = $this->postProcessCreditDeduction($companyId, 'ocean_import', $files, $pipeline->getLastUsage());
                 return response()->json([
                     'success' => true,
                     'data' => $result->toArray(),
@@ -613,11 +652,13 @@ class AiExtractionController extends Controller
             \Log::info("AI Extracted Data with IDs:", $data);
 
             $creditInfo = $this->postProcessCreditDeduction($companyId, 'ocean_import', $files);
+            $warnings = $this->aiService->getLastWarnings();
 
             return response()->json([
                 'success' => true,
                 'data' => $data,
-                'message' => 'Document processed successfully.',
+                'message' => !empty($warnings) ? implode(' ', $warnings) : 'Document processed successfully.',
+                'warnings' => $warnings,
                 'credit_info' => $creditInfo,
             ]);
         } catch (\Throwable $e) {
@@ -639,10 +680,14 @@ class AiExtractionController extends Controller
 
             $files = $this->resolveUploadedFiles($request);
 
+            if ($asyncResp = $this->tryDispatchAsync($request, $files, 'ocean_export', $companyId)) {
+                return $asyncResp;
+            }
+
             if (config('frexo_ai.enabled', false)) {
                 $pipeline = app(\App\Services\FrexoAi\Pipeline\StagedExtractionPipeline::class);
                 $result = $pipeline->execute($files, 'ocean_export');
-                $creditInfo = $this->postProcessCreditDeduction($companyId, 'ocean_export', $files);
+                $creditInfo = $this->postProcessCreditDeduction($companyId, 'ocean_export', $files, $pipeline->getLastUsage());
                 return response()->json([
                     'success' => true,
                     'data' => $result->toArray(),
@@ -747,11 +792,13 @@ class AiExtractionController extends Controller
             \Log::info("AI Extracted Ocean Export Data with IDs:", $data);
 
             $creditInfo = $this->postProcessCreditDeduction($companyId, 'ocean_export', $files);
+            $warnings = $this->aiService->getLastWarnings();
 
             return response()->json([
                 'success' => true,
                 'data' => $data,
-                'message' => 'Document processed successfully.',
+                'message' => !empty($warnings) ? implode(' ', $warnings) : 'Document processed successfully.',
+                'warnings' => $warnings,
                 'credit_info' => $creditInfo,
             ]);
         } catch (\Throwable $e) {
@@ -773,10 +820,14 @@ class AiExtractionController extends Controller
 
             $files = $this->resolveUploadedFiles($request);
 
+            if ($asyncResp = $this->tryDispatchAsync($request, $files, 'air_import', $companyId)) {
+                return $asyncResp;
+            }
+
             if (config('frexo_ai.enabled', false)) {
                 $pipeline = app(\App\Services\FrexoAi\Pipeline\StagedExtractionPipeline::class);
                 $result = $pipeline->execute($files, 'air_import');
-                $creditInfo = $this->postProcessCreditDeduction($companyId, 'air_import', $files);
+                $creditInfo = $this->postProcessCreditDeduction($companyId, 'air_import', $files, $pipeline->getLastUsage());
                 return response()->json([
                     'success' => true,
                     'data' => $result->toArray(),
@@ -982,11 +1033,13 @@ class AiExtractionController extends Controller
             }
 
             $creditInfo = $this->postProcessCreditDeduction($companyId, 'air_import', $files);
+            $warnings = $this->aiService->getLastWarnings();
 
             return response()->json([
                 'success' => true,
                 'data' => $data,
-                'message' => 'Document processed successfully.',
+                'message' => !empty($warnings) ? implode(' ', $warnings) : 'Document processed successfully.',
+                'warnings' => $warnings,
                 'credit_info' => $creditInfo,
             ]);
         } catch (\Throwable $e) {
@@ -1008,10 +1061,14 @@ class AiExtractionController extends Controller
 
             $files = $this->resolveUploadedFiles($request);
 
+            if ($asyncResp = $this->tryDispatchAsync($request, $files, 'air_export', $companyId)) {
+                return $asyncResp;
+            }
+
             if (config('frexo_ai.enabled', false)) {
                 $pipeline = app(\App\Services\FrexoAi\Pipeline\StagedExtractionPipeline::class);
                 $result = $pipeline->execute($files, 'air_export');
-                $creditInfo = $this->postProcessCreditDeduction($companyId, 'air_export', $files);
+                $creditInfo = $this->postProcessCreditDeduction($companyId, 'air_export', $files, $pipeline->getLastUsage());
                 return response()->json([
                     'success' => true,
                     'data' => $result->toArray(),
@@ -1219,11 +1276,13 @@ class AiExtractionController extends Controller
             }
 
             $creditInfo = $this->postProcessCreditDeduction($companyId, 'air_export', $files);
+            $warnings = $this->aiService->getLastWarnings();
 
             return response()->json([
                 'success' => true,
                 'data' => $data,
-                'message' => 'Document processed successfully.',
+                'message' => !empty($warnings) ? implode(' ', $warnings) : 'Document processed successfully.',
+                'warnings' => $warnings,
                 'credit_info' => $creditInfo,
             ]);
         } catch (\Throwable $e) {
@@ -1289,5 +1348,37 @@ class AiExtractionController extends Controller
                 'message' => $e->getMessage(),
             ], 422);
         }
+    }
+
+    /**
+     * Poll status of an asynchronous background extraction run.
+     */
+    public function getStatus(Request $request, string $uuid)
+    {
+        $companyId = auth()->user()->company_id ?? null;
+        $run = \App\Models\FrexoAi\ExtractionRun::where('uuid', $uuid)
+            ->when($companyId, fn($q) => $q->where('company_id', $companyId))
+            ->first();
+
+        if (!$run) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Extraction run not found.',
+            ], 404);
+        }
+
+        $summary = $run->processing_summary ?? [];
+        $isCompleted = $run->status === 'COMPLETED';
+        $isFailed = $run->status === 'FAILED';
+
+        return response()->json([
+            'success' => true,
+            'status' => $run->status,
+            'progress' => $summary['progress'] ?? ($isCompleted ? 100 : ($isFailed ? 0 : 25)),
+            'stage' => $summary['stage'] ?? strtolower($run->status),
+            'data' => $isCompleted ? ($summary['result'] ?? null) : null,
+            'credit_info' => $summary['credit_info'] ?? null,
+            'error' => $isFailed ? ($summary['error'] ?? 'Extraction failed.') : null,
+        ]);
     }
 }

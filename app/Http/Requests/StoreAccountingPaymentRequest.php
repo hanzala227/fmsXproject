@@ -28,7 +28,12 @@ class StoreAccountingPaymentRequest extends FormRequest
         $isCash = $cleanMethod === 'CASH';
 
         return [
-            'payment_no' => 'required|string|max:255|unique:payments,payment_no',
+            'payment_no' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('payments', 'payment_no')->where('company_id', $companyId),
+            ],
             'payment_date' => 'required|date',
             'trade_partner_id' => 'required|exists:trade_partners,id',
             'currency_id' => 'required|exists:currencies,id',
@@ -62,7 +67,7 @@ class StoreAccountingPaymentRequest extends FormRequest
                             }
 
                             if (!in_array(strtoupper($inv->status), ['POSTED', 'PARTIAL', 'PARTIALLY_PAID']) || $inv->verification_status !== 'Verified') {
-                                $fail("Invoice {$inv->invoice_no} must be verified and posted before payments can be applied.");
+                                $fail("This document requires verification before payment can be processed.");
                                 return;
                             }
 
@@ -75,16 +80,25 @@ class StoreAccountingPaymentRequest extends FormRequest
                                 return;
                             }
 
-                            if ($this->filled('currency_id') && $inv->currency_id && (int) $this->input('currency_id') !== (int) $inv->currency_id) {
-                                $fail("Payment currency must match invoice currency ({$inv->currency?->code}).");
-                                return;
-                            }
-
                             if ((float) $inv->total_amount > 0) {
                                 $remaining = max(0, round((float) $inv->balance_amount, 2));
-                                $rowTotal = $allocAmt + $allocTds + $allocDisc;
-                                if ($rowTotal > $remaining + 0.001) {
-                                    $fail("Allocation for invoice {$inv->invoice_no} (\${$rowTotal}) exceeds remaining balance (\${$remaining}).");
+                                $payCurrId = (int) ($this->input('currency_id') ?? $inv->currency_id);
+                                $nominal = $allocAmt + $allocTds + $allocDisc;
+
+                                if ($payCurrId === (int) $inv->currency_id) {
+                                    $rowTotal = $nominal;
+                                } else {
+                                    $invCurrCode = $inv->currency?->code ?: \Illuminate\Support\Facades\DB::table('currencies')->where('id', $inv->currency_id)->value('code') ?: 'USD';
+                                    $payCurrCode = \Illuminate\Support\Facades\DB::table('currencies')->where('id', $payCurrId)->value('code') ?: 'USD';
+                                    $effectiveInvRate = ($invCurrCode === 'USD') ? 1.0 : (float) ($inv->exchange_rate ?: 1.0);
+                                    $effectivePayRate = ($payCurrCode === 'USD') ? 1.0 : (float) ($this->input('exchange_rate') ?: 1.0);
+
+                                    $rowUsd = $nominal / max(0.000001, $effectivePayRate);
+                                    $rowTotal = round($rowUsd * $effectiveInvRate, 2);
+                                }
+
+                                if ($rowTotal > $remaining + 0.05) {
+                                    $fail("Allocation for invoice {$inv->invoice_no} ({$rowTotal}) exceeds remaining balance ({$remaining}).");
                                     return;
                                 }
                             }
@@ -106,7 +120,7 @@ class StoreAccountingPaymentRequest extends FormRequest
                         }
 
                         if (!in_array(strtoupper($invoice->status), ['POSTED', 'PARTIAL', 'PARTIALLY_PAID']) || $invoice->verification_status !== 'Verified') {
-                            $fail("Invoice {$invoice->invoice_no} must be verified and posted before payments can be applied.");
+                            $fail("This document requires verification before payment can be processed.");
                             return;
                         }
 
@@ -119,18 +133,28 @@ class StoreAccountingPaymentRequest extends FormRequest
                             return;
                         }
 
-                        if ($this->filled('currency_id') && $invoice->currency_id && (int) $this->input('currency_id') !== (int) $invoice->currency_id) {
-                            $fail("Payment currency must match invoice currency ({$invoice->currency?->code}).");
-                            return;
-                        }
-
                         if ((float) $invoice->total_amount > 0) {
                             $remaining = max(0, round((float) $invoice->balance_amount, 2));
                             $tds = (float) ($firstAlloc['tds_tax'] ?? $this->input('tds_tax', 0));
                             $discount = (float) ($firstAlloc['discount'] ?? $this->input('discount', 0));
-                            $totalSettlement = (float) $value + $tds + $discount;
-                            if ($totalSettlement > $remaining + 0.001) {
-                                $fail("Total settlement (Payment \${$value} + TDS \${$tds} + Discount \${$discount} = \${$totalSettlement}) exceeds remaining invoice balance (\${$remaining}). Overpayments must be logged as Customer Advance.");
+                            $nominalSettlement = (float) $value + $tds + $discount;
+
+                            $payCurrId = (int) ($this->input('currency_id') ?? $invoice->currency_id);
+
+                            if ($payCurrId === (int) $invoice->currency_id) {
+                                $totalSettlement = $nominalSettlement;
+                            } else {
+                                $invCurrCode = $invoice->currency?->code ?: \Illuminate\Support\Facades\DB::table('currencies')->where('id', $invoice->currency_id)->value('code') ?: 'USD';
+                                $payCurrCode = \Illuminate\Support\Facades\DB::table('currencies')->where('id', $payCurrId)->value('code') ?: 'USD';
+                                $effectiveInvRate = ($invCurrCode === 'USD') ? 1.0 : (float) ($invoice->exchange_rate ?: 1.0);
+                                $effectivePayRate = ($payCurrCode === 'USD') ? 1.0 : (float) ($this->input('exchange_rate') ?: 1.0);
+
+                                $currentUsd = $nominalSettlement / max(0.000001, $effectivePayRate);
+                                $totalSettlement = round($currentUsd * $effectiveInvRate, 2);
+                            }
+
+                            if ($totalSettlement > $remaining + 0.05) {
+                                $fail("Total settlement (Payment \${$value} + TDS \${$tds} + Discount \${$discount} = {$totalSettlement} normalized) exceeds remaining invoice balance ({$remaining}). Overpayments must be logged as Customer Advance.");
                             }
                         }
                     }
@@ -161,6 +185,8 @@ class StoreAccountingPaymentRequest extends FormRequest
             'clear_date' => 'nullable|date',
             'void_date' => 'nullable|date',
             'office_id' => 'nullable|exists:offices,id',
+            'bank_id' => ['nullable', 'integer', Rule::exists('banks', 'id')->where('company_id', $companyId)],
+            'is_advance' => 'nullable|boolean',
             'bank_name' => [
                 $isCash ? 'nullable' : 'required',
                 'string',
@@ -179,6 +205,100 @@ class StoreAccountingPaymentRequest extends FormRequest
             'bank_name.required' => 'Bank selection is mandatory from Settings for this payment method.',
             'bank_name.exists' => 'The selected Bank is invalid or not registered in Settings. Please select a valid bank.',
         ];
+    }
+
+    /**
+     * Enforce Chunk 5 & Chunk 6 Validation Rules:
+     * - Chunk 5 Task 6: Non-USD payment requires valid exchange rate and cannot be 1.000000.
+     * - Chunk 6 Task 3: Unallocated payments (no invoice) must have is_advance flag set.
+     * - Chunk 6 Task 4: Block payments that would make bank or cash account negative (measured in USD).
+     */
+    public function withValidator($validator): void
+    {
+        $validator->after(function ($v) {
+            $companyId = auth()->user()?->company_id ?? 1;
+            $currId = (int) $this->input('currency_id');
+            $currCode = \Illuminate\Support\Facades\DB::table('currencies')->where('id', $currId)->value('code') ?: 'USD';
+
+            // 1. Non-USD exchange rate validation (Chunk 5 Task 6)
+            if ($currId && $currId !== 1) {
+                $rate = (float) $this->input('exchange_rate');
+                if (empty($this->input('exchange_rate')) || $rate <= 0 || abs($rate - 1.0) < 0.000001) {
+                    $v->errors()->add(
+                        'exchange_rate',
+                        'Non-USD payments must specify a valid exchange rate and cannot be 1.000000.'
+                    );
+                }
+            }
+
+            // 2. Unallocated payment requires advance flag (Chunk 6 Task 3)
+            $hasInvoices = !empty($this->input('invoice_id')) || collect($this->input('allocations', []))->filter(fn($r) => !empty($r['invoice_id']))->isNotEmpty();
+            $isAdvance = filter_var($this->input('is_advance', false), FILTER_VALIDATE_BOOLEAN);
+            if (!$hasInvoices && !$isAdvance) {
+                $v->errors()->add(
+                    'is_advance',
+                    'Unallocated payments with no invoice must be explicitly marked as an Advance payment (Customer Advance or Vendor Advance).'
+                );
+            }
+
+            // 3. Block negative bank/cash balance for MADE payments (Chunk 6 Task 4)
+            if ($this->input('type') === 'MADE') {
+                $payAmt = (float) $this->input('amount', 0);
+                $rate = (float) ($this->input('exchange_rate') ?: 1.0);
+                $payAmtUSD = \App\Services\AccountingLedgerService::toUSD($payAmt, $currCode, $rate);
+
+                $cleanMethod = strtoupper(str_replace([' ', '_', '-'], '', (string)$this->input('payment_method')));
+                $isCash = $cleanMethod === 'CASH';
+
+                if ($isCash) {
+                    $ledger = app(\App\Services\AccountingLedgerService::class)->getLedgerBalances($companyId, now()->toDateString());
+                    $cashAvail = 0.0;
+                    foreach ($ledger['accounts'] as $acc) {
+                        if ($acc['code'] === '10201') {
+                            $cashAvail = (float) $acc['closing_balance'];
+                            break;
+                        }
+                    }
+                    if ($payAmtUSD > ($cashAvail + 0.005)) {
+                        $v->errors()->add(
+                            'amount',
+                            "Payment of \$" . number_format($payAmtUSD, 2) . " USD exceeds available Cash on Hand (\$" . number_format($cashAvail, 2) . " USD). Negative cash balance is not permitted."
+                        );
+                    }
+                } else {
+                    $bankId = $this->input('bank_id');
+                    $bankName = $this->input('bank_name');
+                    $bank = null;
+                    if ($bankId) {
+                        $bank = \Illuminate\Support\Facades\DB::table('banks')->where('company_id', $companyId)->where('id', $bankId)->first();
+                    } elseif ($bankName) {
+                        $bank = \Illuminate\Support\Facades\DB::table('banks')->where('company_id', $companyId)->where('bank_name', trim($bankName))->first();
+                    }
+
+                    if ($bank) {
+                        $openingUSD = \App\Services\AccountingLedgerService::toUSD($bank->initial_amount, $bank->currency);
+                        $recUSD = (float) \Illuminate\Support\Facades\DB::table('payments')
+                            ->where('bank_id', $bank->id)
+                            ->where('type', 'RECEIVED')
+                            ->whereNull('void_date')->whereNull('cancelled_at')->whereNull('deleted_at')
+                            ->sum('amount_usd');
+                        $priorPayUSD = (float) \Illuminate\Support\Facades\DB::table('payments')
+                            ->where('bank_id', $bank->id)
+                            ->where('type', 'MADE')
+                            ->whereNull('void_date')->whereNull('cancelled_at')->whereNull('deleted_at')
+                            ->sum('amount_usd');
+                        $availUSD = round($openingUSD + $recUSD - $priorPayUSD, 2);
+
+                        if ($payAmtUSD > ($availUSD + 0.005)) {
+                            $v->errors()->add(
+                                'amount',
+                                "Payment of \$" . number_format($payAmtUSD, 2) . " USD exceeds available balance (\$" . number_format($availUSD, 2) . " USD) of bank account '{$bank->bank_name}'. Negative bank balance is not permitted."
+                            );
+                        }
+                    }
+                }
+            }
+        });
     }
 }
 

@@ -131,7 +131,18 @@
                 unmatchedDocs: [],
                 failedDocs: [],
                 extractedData: [],
-                activeTab: 'basic',
+                activeTab: (function() {
+                    const validTabs = ['basic', 'charges', 'history', 'filing'];
+                    const urlTab = new URLSearchParams(window.location.search).get('tab');
+                    if (urlTab && validTabs.includes(urlTab)) return urlTab;
+                    const sessionTab = '{{ session("active_tab", old("active_tab", "")) }}';
+                    if (sessionTab && validTabs.includes(sessionTab)) return sessionTab;
+                    const hash = window.location.hash.replace('#', '');
+                    if (hash && validTabs.includes(hash)) return hash;
+                    const stored = sessionStorage.getItem('air_import_active_tab_{{ $airImport->id ?? "new" }}');
+                    if (stored && validTabs.includes(stored)) return stored;
+                    return 'basic';
+                })(),
                 showConnectingFlight: false,
                 activeChargeFilter: 'All',
                 manifestFilters: {
@@ -611,6 +622,20 @@
                     this.invoiceModalData.loc_amt = localAmt;
                     this.invoiceModalData.currency = firstCurrency;
                     this.invoiceModalData.party_info = partyDisplay;
+
+                    let firstCharge = selectedCharges[0] || {};
+                    let pr = (firstCharge.pr === 'Pay' || firstCharge.type === 'AP') ? 'AP' : 'AR';
+                    let curr = (firstCharge.currency || firstCurrency || 'USD').toUpperCase();
+                    let autoType = 'INV';
+                    if (pr === 'AP') {
+                        autoType = 'CN';
+                    } else if (curr === 'USD') {
+                        autoType = 'DN';
+                    } else {
+                        autoType = 'INV';
+                    }
+                    this.invoiceModalData.type = autoType;
+                    this.invoiceModalData.is_locked = false;
                     this.invoiceModalData.fin_date = new Date().toISOString().split('T')[0];
                     this.invoiceModalData.due_date = new Date(Date.now() + 30*24*60*60*1000).toISOString().split('T')[0];
                     this.invoiceModalData.progress = 0;
@@ -715,7 +740,7 @@
                             this.chargesList = data.charges;
                             if (typeof showToast === 'function') showToast('success', 'Charges prorated successfully.');
                         } else {
-                            if (typeof showToast === 'function') showToast('error', 'Failed to prorate charges: ' + data.message);
+                            if (typeof showToast === 'function') showToast('error', data.message || 'Failed to prorate charges.');
                         }
                     });
                 },
@@ -870,6 +895,7 @@
                     this.aiPreviewMode = true;
                     this.extractedData = []; // Clear old data
                     this.aiError = '';
+                    this.aiWarnings = [];
 
                     fetch('/api/ai/extract/air-import', {
                         method: 'POST',
@@ -894,6 +920,7 @@
                                 this.frexoAiCredits = data.credit_info.balance_after;
                                 this.lastCreditsDeducted = data.credit_info.credits_deducted;
                             }
+                            this.aiWarnings = data.warnings || [];
                             this.extractedData = [];
                             
                             if (data.data.mbl) {
@@ -1585,9 +1612,12 @@
                     subHawbs: [],
                     commodities: []
                 },
+                @php
+                    $defaultAirImportBookingNo = old('file_no') ?: (!empty($airImport?->file_no) ? $airImport->file_no : \App\Services\DocumentSequenceService::generateBookingNo('MAI', \App\Models\AirImport::class));
+                @endphp
                 form: {
                     id: @json(isset($airImport) ? $airImport->id : null),
-                    file_no: '{{ old('file_no', $airImport->file_no ?? \App\Services\DocumentSequenceService::generateBookingNo('MAI', \App\Models\AirImport::class)) }}',
+                    file_no: @json($defaultAirImportBookingNo),
                     mawb_no: '{{ old('mawb_no', $airImport->mawb_no ?? '') }}',
                     oversea_agent_id: '{{ old('oversea_agent_id', $airImport->oversea_agent_id ?? '') }}',
                     freight_term: '{{ old('freight_term', $airImport->freight_term ?? '') }}',
@@ -1924,6 +1954,17 @@
                 init() {
                     console.log('Alpine JS initialized. Route page:', '{{ $page ?? "" }}');
                     console.log('Location href:', window.location.href);
+
+                    this.$watch('activeTab', (newTab) => {
+                        if (newTab) {
+                            sessionStorage.setItem('air_import_active_tab_{{ $airImport->id ?? "new" }}', newTab);
+                            if (window.history && window.history.replaceState) {
+                                const url = new URL(window.location.href);
+                                url.searchParams.set('tab', newTab);
+                                window.history.replaceState({}, '', url.toString());
+                            }
+                        }
+                    });
                     
                     if (this.hawbs.length === 0) {
                         this.addHbl();
@@ -2056,6 +2097,7 @@
         <form action="{{ isset($airImport) ? route('air-import.update', $airImport->id) : route('air-import.store') }}" method="POST" id="air-import-form" style="width: 100%;" novalidate>
             @csrf
             @if(isset($airImport)) @method('PUT') @endif
+            <input type="hidden" name="active_tab" :value="activeTab">
 
         <!-- Breadcrumbs -->
         <div class="page-bar">
@@ -2198,7 +2240,7 @@
                         </div>
                         <div class="form-grid-4">
                             <!-- Row 1: Core Identifiers -->
-                            <div class="form-group-gf"><label class="form-label-gf">Booking no</label><div class="form-input-container"><input type="text" name="file_no" class="form-control-gf" value="{{ $airImport->file_no ?? \App\Services\DocumentSequenceService::generateBookingNo('MAI', \App\Models\AirImport::class) }}" readonly style="background:#f5f5f5;"></div></div>
+                            <div class="form-group-gf"><label class="form-label-gf">Booking no</label><div class="form-input-container"><input type="text" name="file_no" class="form-control-gf" value="{{ $defaultAirImportBookingNo }}" x-model="form.file_no" readonly style="background:#f5f5f5;"></div></div>
                             <div class="form-group-gf"><label class="form-label-gf" style="color:red;">*MAWB No.</label><div class="form-input-container"><input type="text" name="mawb_no" class="form-control-gf" value="{{ $airImport->mawb_no ?? '' }}" x-model="form.mawb_no" required></div></div>
                             <div class="form-group-gf"><label class="form-label-gf" style="color:red;">*Office</label><div class="form-input-container"><select name="office_id" class="form-control-gf" x-model="form.office_id" required><option value="">Select Office...</option>@foreach($offices as $office)<option value="{{ $office->id }}" {{ (old('office_id', isset($airImport) ? $airImport->office_id : (auth()->user()->assigned_office_id ?? '')) == $office->id) ? 'selected' : '' }}>{{ $office->code }} - {{ $office->name }}</option>@endforeach</select></div></div>
                             <div class="form-group-gf"><label class="form-label-gf">AWB Type</label><div class="form-input-container"><select name="awb_type" class="form-control-gf"><option value="NORMAL" {{ (isset($airImport) && $airImport->awb_type == 'NORMAL') ? 'selected' : 'selected' }}>NORMAL</option><option value="DIRECT" {{ (isset($airImport) && $airImport->awb_type == 'DIRECT') ? 'selected' : '' }}>DIRECT</option></select></div></div>
@@ -3054,7 +3096,7 @@
                                         <th style="padding: 4px 3px; width: 22px; text-align: center;">
                                 <input type="checkbox" @change="toggleAllCharges()" style="width: 13px; height: 13px; cursor: pointer; accent-color: #3b82f6;" title="Select All">
                             </th>
-                                        <th style="padding: 4px 3px;">Party</th>
+                                        <th style="padding: 4px 3px;">Party Type</th>
                                         <th style="padding: 4px 3px;">Party Name</th>
                                         <th style="padding: 4px 3px;">SAL</th>
                                         <th style="padding: 4px 3px;">P/R</th>
@@ -3069,7 +3111,6 @@
                                         <th style="padding: 4px 3px;">VAT</th>
                                         <th style="padding: 4px 3px;">L.Amnt</th>
                                         <th style="padding: 4px 3px;">Inv/Dr/Cr/No</th>
-                                        <th style="padding: 4px 3px;">Fin. Dt</th>
                                         <th style="padding: 4px 3px;">Remark</th>
                                         <th style="padding: 4px 3px; width: 22px; text-align: center;">
                                 <button type="button" @click="addNewCharge" class="btn-tool-icon-blue" style="border:none; padding: 2px 4px; border-radius: 2px; cursor: pointer; display: inline-block;" title="Add Row">
@@ -3178,7 +3219,7 @@
                                                 <span x-text="((parseFloat(charge.rate) || 0) * (parseFloat(charge.qty) || 0)).toFixed(2)" style="display: inline-block; min-width: 42px; text-align: right; font-size: 10px;">0.00</span>
                                             </td>
                                             <td style="padding: 3px 2px;">
-                                                <input type="number" class="form-control-gf" style="width: 38px; text-align: right; font-size: 10px; padding: 2px 2px; height: 24px;" x-model="charge.roe" :name="'charges[' + idx + '][roe]'" @input="updateLocalAmount(idx)">
+                                                <input type="number" step="any" class="form-control-gf" style="width: 62px; min-width: 62px; text-align: right; font-size: 10px; padding: 2px 3px; height: 24px;" x-model="charge.roe" :name="'charges[' + idx + '][roe]'" @input="updateLocalAmount(idx)">
                                             </td>
                                             <td style="padding: 3px 2px;">
                                                 <input type="number" class="form-control-gf" style="width: 32px; text-align: right; font-size: 10px; padding: 2px 2px; height: 24px;" x-model="charge.vat" :name="'charges[' + idx + '][vat]'" @input="updateLocalAmount(idx)">
@@ -3187,11 +3228,19 @@
                                                 <span x-text="calculateLocalAmount(charge).toFixed(2)" style="display: inline-block; min-width: 42px; text-align: right; font-size: 10px;">0.00</span>
                                             </td>
                                             <td style="padding: 3px 2px;">
-                                                <span x-text="charge.inv_no || '-'" style="display: inline-block; min-width: 58px; color: #3b82f6; font-weight: bold; font-size: 10px;"></span>
+                                                <template x-if="charge.inv_no && charge.inv_no.trim() !== '' && charge.inv_no !== '-'">
+                                                    <a :href="charge.invoice_id ? ('/accounting/invoice/' + charge.invoice_id + '/print') : ('/accounting/invoice?search=' + encodeURIComponent(charge.inv_no))"
+                                                       target="_blank"
+                                                       style="display: inline-block; min-width: 58px; color: #2563eb; font-weight: bold; font-size: 10px; text-decoration: underline; cursor: pointer;"
+                                                       :title="'Open ' + charge.inv_no + ' in new tab'"
+                                                       x-text="charge.inv_no">
+                                                    </a>
+                                                </template>
+                                                <template x-if="!charge.inv_no || charge.inv_no.trim() === '' || charge.inv_no === '-'">
+                                                    <span style="display: inline-block; min-width: 58px; color: #94a3b8; font-size: 10px;">-</span>
+                                                </template>
                                                 <input type="hidden" :name="'charges[' + idx + '][inv_no]'" :value="charge.inv_no">
-                                            </td>
-                                            <td style="padding: 3px 2px;">
-                                                <input type="date" class="form-control-gf" style="width: 76px; font-size: 10px; padding: 2px 1px; height: 24px;" x-model="charge.financial_date" :name="'charges[' + idx + '][financial_date]'">
+                                                <input type="hidden" :name="'charges[' + idx + '][financial_date]'" :value="charge.financial_date || ''">
                                             </td>
                                     <input type="hidden" :name="'charges[' + idx + '][mbl_no]'" :value="charge.mbl_no">
                                             <td style="padding: 3px 2px;">

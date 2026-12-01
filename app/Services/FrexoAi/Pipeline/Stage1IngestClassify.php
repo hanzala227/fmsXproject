@@ -67,9 +67,10 @@ class Stage1IngestClassify
                 $docRecord['pages_total'] = max(1, $extractedText['pages']);
                 $docRecord['failed_pages'] = $extractedText['failed_pages'];
 
-                // If digital text is empty, attempt pdftoppm image extraction
-                if (empty(trim($extractedText['text'])) && is_executable('/usr/bin/pdftoppm')) {
-                    $docRecord['images'] = $this->renderPdfPagesToImages($file->getPathname(), 2);
+                // If digital text is empty, attempt pdftoppm image extraction (scanned document)
+                if (empty(trim($extractedText['text'])) && ($pdftoppmBin = self::getPdftoppmPath())) {
+                    $maxScanned = (int) config('frexo_ai.max_scanned_pages', 8);
+                    $docRecord['images'] = $this->renderPdfPagesToImages($file->getPathname(), $maxScanned, $pdftoppmBin);
                 }
             } elseif (in_array($ext, ['txt', 'csv'])) {
                 $docRecord['text_layer'] = substr(file_get_contents($file->getPathname()), 0, 40000);
@@ -124,11 +125,28 @@ class Stage1IngestClassify
         ];
     }
 
-    protected function renderPdfPagesToImages(string $path, int $maxPages = 2): array
+    public static function getPdftoppmPath(): ?string
     {
+        $candidates = ['/usr/bin/pdftoppm', '/usr/local/bin/pdftoppm', '/bin/pdftoppm'];
+        foreach ($candidates as $bin) {
+            if (is_executable($bin)) {
+                return $bin;
+            }
+        }
+        $which = trim((string) @shell_exec('which pdftoppm 2>/dev/null'));
+        if (!empty($which) && is_executable($which)) {
+            return $which;
+        }
+        return null;
+    }
+
+    protected function renderPdfPagesToImages(string $path, ?int $maxPages = null, ?string $pdftoppmBin = null): array
+    {
+        $limit = $maxPages ?? (int) config('frexo_ai.max_scanned_pages', 8);
         $images = [];
+        $bin = $pdftoppmBin ?? self::getPdftoppmPath() ?? '/usr/bin/pdftoppm';
         $tempPrefix = sys_get_temp_dir().'/pdf_scan_'.uniqid();
-        $cmd = '/usr/bin/pdftoppm -png -r 150 -f 1 -l '.$maxPages.' '.escapeshellarg($path).' '.escapeshellarg($tempPrefix);
+        $cmd = escapeshellcmd($bin).' -png -r 150 -f 1 -l '.$limit.' '.escapeshellarg($path).' '.escapeshellarg($tempPrefix);
         @exec($cmd);
 
         $rendered = glob($tempPrefix.'-*.png');

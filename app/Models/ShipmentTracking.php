@@ -6,10 +6,11 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use App\Traits\BelongsToTenant;
 
 class ShipmentTracking extends Model
 {
-    use HasFactory;
+    use HasFactory, BelongsToTenant;
 
     protected $table = 'shipment_trackings';
 
@@ -46,6 +47,23 @@ class ShipmentTracking extends Model
         'last_polled_at' => 'datetime',
         'raw_payload' => 'array',
     ];
+
+    protected static function booted()
+    {
+        static::creating(function ($tracking) {
+            if (empty($tracking->company_id) && $tracking->trackable_type && $tracking->trackable_id) {
+                try {
+                    $class = $tracking->trackable_type;
+                    if (class_exists($class) && method_exists($class, 'withoutTenant')) {
+                        $trackable = $class::withoutTenant()->find($tracking->trackable_id);
+                        if ($trackable && !empty($trackable->company_id)) {
+                            $tracking->company_id = $trackable->company_id;
+                        }
+                    }
+                } catch (\Throwable $e) {}
+            }
+        });
+    }
 
     protected $appends = [
         'status_badge',
@@ -96,6 +114,8 @@ class ShipmentTracking extends Model
             'discharged', 'arrived' => ['bg' => '#e0e7ff', 'color' => '#4338ca', 'label' => 'DISCHARGED', 'step' => 4],
             'in_transit', 'loaded' => ['bg' => '#dbeafe', 'color' => '#1d4ed8', 'label' => 'IN TRANSIT', 'step' => 3],
             'gate_in' => ['bg' => '#f3e8ff', 'color' => '#7e22ce', 'label' => 'GATE IN', 'step' => 2],
+            'not_found' => ['bg' => '#fee2e2', 'color' => '#b91c1c', 'label' => 'NOT FOUND ON CARRIER', 'step' => 0],
+            'cancelled' => ['bg' => '#fef2f2', 'color' => '#991b1b', 'label' => 'CANCELLED BY CARRIER', 'step' => 0],
             default => ['bg' => '#f1f5f9', 'color' => '#475569', 'label' => 'BOOKED', 'step' => 1],
         };
     }
@@ -105,24 +125,24 @@ class ShipmentTracking extends Model
      */
     public function getMapDataAttribute(): array
     {
-        $originLoc = $this->origin_locode ?: ($this->trackable?->pol?->code ?? null);
-        $originName = $this->origin_name ?: ($this->trackable?->pol?->name ?? null);
-        $destLoc = $this->destination_locode ?: ($this->trackable?->pod?->code ?? null);
-        $destName = $this->destination_name ?: ($this->trackable?->pod?->name ?? null);
+        $originLoc = $this->origin_locode;
+        $originName = $this->origin_name;
+        $destLoc = $this->destination_locode;
+        $destName = $this->destination_name;
 
         $origin = \App\Services\Tracking\PortCoordinatesResolver::resolve($originLoc, $originName);
         $dest = \App\Services\Tracking\PortCoordinatesResolver::resolve($destLoc, $destName);
 
-        $etdDate = $this->etd ?: ($this->trackable?->etd ?? null);
+        $etdDate = $this->etd;
         if ($etdDate && !($etdDate instanceof \Carbon\CarbonInterface)) {
             $etdDate = \Carbon\Carbon::parse($etdDate);
         }
-        $etaDate = $this->eta ?: ($this->trackable?->eta ?? null);
+        $etaDate = $this->eta;
         if ($etaDate && !($etaDate instanceof \Carbon\CarbonInterface)) {
             $etaDate = \Carbon\Carbon::parse($etaDate);
         }
-        $vesselName = $this->vessel_name ?: ($this->trackable?->vessel?->name ?? ($this->trackable?->vessel_name ?? null));
-        $voyageNo = $this->voyage_no ?: ($this->trackable?->voyage ?? ($this->trackable?->voyage_no ?? null));
+        $vesselName = $this->vessel_name;
+        $voyageNo = $this->voyage_no;
 
         if (!$origin || !$dest) {
             return [
@@ -331,181 +351,101 @@ class ShipmentTracking extends Model
         $cnt = $this->raw_payload['containers'][0] ?? null;
         $locations = $cnt['locations'] ?? [];
 
-        $origLoc = $this->origin_locode ?: ($this->trackable?->pol?->code ?? null);
-        $origName = $this->origin_name ?: ($this->trackable?->pol?->name ?? 'Awaiting Port Scans');
-        $destLoc = $this->destination_locode ?: ($this->trackable?->pod?->code ?? null);
-        $destName = $this->destination_name ?: ($this->trackable?->pod?->name ?? 'Awaiting Port Scans');
-        $vesselName = $this->vessel_name ?: ($this->trackable?->vessel?->name ?? ($this->trackable?->vessel_name ?? null));
+        if (empty($locations) || !is_array($locations)) {
+            return [];
+        }
+
+        $origLoc = $this->origin_locode;
+        $origName = $this->origin_name ?: 'Port of Loading';
+        $destLoc = $this->destination_locode;
+        $destName = $this->destination_name ?: 'Port of Discharge';
+        $vesselName = $this->vessel_name;
         $origFlag = self::getCountryFlagEmoji($origLoc);
         $destFlag = self::getCountryFlagEmoji($destLoc);
 
-        // Clean port city labels
-        $origCity = $origName;
-        $destCity = $destName;
-        if (!empty($this->trackable?->pol?->city)) {
-            $origCity = $this->trackable->pol->city . ', ' . ($this->trackable->pol->country?->name ?? 'Bangladesh');
-        } elseif (str_contains($origName, '(')) {
-            if (preg_match('/\(([^)]+)\)/', $origName, $m)) {
-                $origCity = trim($m[1]) . ', Bangladesh';
-            }
-        }
-        if (!empty($this->trackable?->pod?->city)) {
-            $destCity = $this->trackable->pod->city . ', ' . ($this->trackable->pod->country?->name ?? 'Singapore');
-        }
-
-        $hasPol = false;
         $hasVesselStep = false;
-        $hasPod = false;
-        $hasDel = false;
 
-        if (!empty($locations) && is_array($locations)) {
-            foreach ($locations as $loc) {
-                $type = strtolower((string) ($loc['locationType'] ?? ''));
-                $locPort = strtoupper(trim((string) ($loc['portCode'] ?? '')));
-                $city = ucwords(strtolower($loc['city'] ?? ($loc['locationName'] ?? '')));
-                $cc = $loc['countryCode'] ?? (strlen($locPort) >= 2 ? substr($locPort, 0, 2) : '');
-                $flag = self::getCountryFlagEmoji($cc);
+        foreach ($locations as $loc) {
+            $type = strtolower((string) ($loc['locationType'] ?? ''));
+            $locPort = strtoupper(trim((string) ($loc['portCode'] ?? '')));
+            $city = ucwords(strtolower($loc['city'] ?? ($loc['locationName'] ?? '')));
+            $cc = $loc['countryCode'] ?? (strlen($locPort) >= 2 ? substr($locPort, 0, 2) : '');
+            $flag = self::getCountryFlagEmoji($cc);
 
-                $term = $loc['terminalName'] ?? '';
-                $events = $loc['events'] ?? [];
-                foreach ($events as $ev) {
-                    if (!empty($ev['terminalName']) && empty($term)) $term = $ev['terminalName'];
-                }
+            $term = $loc['terminalName'] ?? '';
+            $events = $loc['events'] ?? [];
+            foreach ($events as $ev) {
+                if (!empty($ev['terminalName']) && empty($term)) $term = $ev['terminalName'];
+            }
 
-                // If type is empty, infer from port or events
-                if (empty($type)) {
-                    if ($locPort && $origLoc && $locPort === strtoupper($origLoc)) {
-                        $type = 'fpol';
-                    } elseif ($locPort && $destLoc && $locPort === strtoupper($destLoc)) {
-                        $type = 'lpod';
-                    } else {
-                        foreach ($events as $ev) {
-                            $st = strtoupper((string) ($ev['status'] ?? ''));
-                            if (in_array($st, ['LOADED', 'GATE_IN', 'DEPARTED'])) {
-                                $type = 'fpol';
-                                break;
-                            } elseif (in_array($st, ['DISCHARGED', 'ARRIVED', 'GATE_OUT'])) {
-                                $type = 'lpod';
-                                break;
-                            }
-                        }
-                    }
-                }
-
-                if ($type === 'por') {
-                    $steps[] = [
-                        'type' => 'por',
-                        'label' => 'Place of Receipt',
-                        'city' => $city ?: $origCity,
-                        'flag' => $flag ?: $origFlag,
-                        'terminal' => $term ?: $origName,
-                        'status' => 'completed',
-                    ];
-                } elseif ($type === 'fpol') {
-                    $hasPol = true;
-                    $steps[] = [
-                        'type' => 'fpol',
-                        'label' => 'POL',
-                        'city' => $city ?: $origCity,
-                        'flag' => $flag ?: $origFlag,
-                        'terminal' => $term ?: $origName,
-                        'status' => 'completed',
-                    ];
-
-                    if (!empty($vesselName)) {
-                        $hasVesselStep = true;
-                        $steps[] = [
-                            'type' => 'vessel',
-                            'label' => 'At sea on ' . $vesselName,
-                            'city' => null,
-                            'flag' => null,
-                            'terminal' => null,
-                            'status' => in_array($this->current_status, ['in_transit', 'loaded']) ? 'active' : 'upcoming',
-                        ];
-                    }
-                } elseif ($type === 'lpod') {
-                    $hasPod = true;
-                    if (!$hasVesselStep && !empty($vesselName)) {
-                        $hasVesselStep = true;
-                        $steps[] = [
-                            'type' => 'vessel',
-                            'label' => 'At sea on ' . $vesselName,
-                            'city' => null,
-                            'flag' => null,
-                            'terminal' => null,
-                            'status' => in_array($this->current_status, ['in_transit', 'loaded']) ? 'active' : 'upcoming',
-                        ];
-                    }
-                    $steps[] = [
-                        'type' => 'lpod',
-                        'label' => 'POD',
-                        'city' => $city ?: $destCity,
-                        'flag' => $flag ?: $destFlag,
-                        'terminal' => $term ?: $destName,
-                        'status' => in_array($this->current_status, ['discharged', 'delivered']) ? 'completed' : 'upcoming',
-                    ];
-                } elseif ($type === 'del' || $type === 'fdel') {
-                    $hasDel = true;
-                    $steps[] = [
-                        'type' => 'del',
-                        'label' => 'Place of Delivery',
-                        'city' => $city ?: $destCity,
-                        'flag' => $flag ?: $destFlag,
-                        'terminal' => $term ?: $destName,
-                        'status' => $this->current_status === 'delivered' ? 'completed' : 'upcoming',
-                    ];
+            if (empty($type)) {
+                if ($locPort && $origLoc && $locPort === strtoupper($origLoc)) {
+                    $type = 'fpol';
+                } elseif ($locPort && $destLoc && $locPort === strtoupper($destLoc)) {
+                    $type = 'lpod';
                 }
             }
-        }
 
-        // Fill any missing stages from shipment booking
-        if (!$hasPol) {
-            array_unshift($steps, [
-                'type' => 'fpol',
-                'label' => 'POL',
-                'city' => $origCity,
-                'flag' => $origFlag,
-                'terminal' => $origName,
-                'status' => in_array($this->current_status, ['loaded', 'in_transit', 'discharged', 'delivered']) ? 'completed' : 'upcoming',
-            ]);
-        }
+            if ($type === 'por') {
+                $steps[] = [
+                    'type' => 'por',
+                    'label' => 'Place of Receipt',
+                    'city' => $city ?: $origName,
+                    'flag' => $flag ?: $origFlag,
+                    'terminal' => $term ?: $origName,
+                    'status' => 'completed',
+                ];
+            } elseif ($type === 'fpol') {
+                $steps[] = [
+                    'type' => 'fpol',
+                    'label' => 'POL',
+                    'city' => $city ?: $origName,
+                    'flag' => $flag ?: $origFlag,
+                    'terminal' => $term ?: $origName,
+                    'status' => in_array($this->current_status, ['loaded', 'in_transit', 'discharged', 'delivered']) ? 'completed' : 'upcoming',
+                ];
 
-        if (!$hasVesselStep && !empty($vesselName)) {
-            // Insert vessel step immediately after POL
-            $polIndex = 0;
-            foreach ($steps as $k => $s) {
-                if ($s['type'] === 'fpol') { $polIndex = $k; break; }
+                if (!empty($vesselName) && !$hasVesselStep) {
+                    $hasVesselStep = true;
+                    $steps[] = [
+                        'type' => 'vessel',
+                        'label' => 'At sea on ' . $vesselName,
+                        'city' => null,
+                        'flag' => null,
+                        'terminal' => null,
+                        'status' => in_array($this->current_status, ['in_transit', 'loaded']) ? 'active' : 'upcoming',
+                    ];
+                }
+            } elseif ($type === 'lpod') {
+                if (!$hasVesselStep && !empty($vesselName)) {
+                    $hasVesselStep = true;
+                    $steps[] = [
+                        'type' => 'vessel',
+                        'label' => 'At sea on ' . $vesselName,
+                        'city' => null,
+                        'flag' => null,
+                        'terminal' => null,
+                        'status' => in_array($this->current_status, ['in_transit', 'loaded']) ? 'active' : 'upcoming',
+                    ];
+                }
+                $steps[] = [
+                    'type' => 'lpod',
+                    'label' => 'POD',
+                    'city' => $city ?: $destName,
+                    'flag' => $flag ?: $destFlag,
+                    'terminal' => $term ?: $destName,
+                    'status' => in_array($this->current_status, ['discharged', 'delivered']) ? 'completed' : 'upcoming',
+                ];
+            } elseif ($type === 'del' || $type === 'fdel') {
+                $steps[] = [
+                    'type' => 'del',
+                    'label' => 'Place of Delivery',
+                    'city' => $city ?: $destName,
+                    'flag' => $flag ?: $destFlag,
+                    'terminal' => $term ?: $destName,
+                    'status' => $this->current_status === 'delivered' ? 'completed' : 'upcoming',
+                ];
             }
-            array_splice($steps, $polIndex + 1, 0, [[
-                'type' => 'vessel',
-                'label' => 'At sea on ' . $vesselName,
-                'city' => null,
-                'flag' => null,
-                'terminal' => null,
-                'status' => in_array($this->current_status, ['in_transit', 'loaded']) ? 'active' : 'upcoming',
-            ]]);
-        }
-
-        if (!$hasPod) {
-            $steps[] = [
-                'type' => 'lpod',
-                'label' => 'POD',
-                'city' => $destCity,
-                'flag' => $destFlag,
-                'terminal' => $destName,
-                'status' => in_array($this->current_status, ['discharged', 'delivered']) ? 'completed' : 'upcoming',
-            ];
-        }
-
-        if (!$hasDel) {
-            $steps[] = [
-                'type' => 'del',
-                'label' => 'Place of Delivery',
-                'city' => $destCity,
-                'flag' => $destFlag,
-                'terminal' => $destName,
-                'status' => $this->current_status === 'delivered' ? 'completed' : 'upcoming',
-            ];
         }
 
         return $steps;
@@ -516,7 +456,7 @@ class ShipmentTracking extends Model
      */
     public function getEtaDisplayAttribute(): array
     {
-        $destCity = 'Destination';
+        $destCity = null;
         if (!empty($this->raw_payload['containers'][0]['locations'])) {
             foreach ($this->raw_payload['containers'][0]['locations'] as $loc) {
                 if (in_array($loc['locationType'] ?? '', ['lpod', 'del', 'fdel']) && !empty($loc['city'])) {
@@ -525,24 +465,20 @@ class ShipmentTracking extends Model
                 }
             }
         }
-        if ($destCity === 'Destination') {
-            if (!empty($this->trackable?->pod?->city)) {
-                $destCity = $this->trackable->pod->city;
-            } elseif (!empty($this->destination_name)) {
-                $parts = explode(',', $this->destination_name);
-                $destCity = trim(str_ireplace('port', '', $parts[0]));
-            }
+        if (!$destCity && !empty($this->destination_name)) {
+            $parts = explode(',', $this->destination_name);
+            $destCity = trim(str_ireplace('port', '', $parts[0]));
         }
 
-        $etaDate = $this->eta ?: ($this->trackable?->eta ?? null);
         $formattedDate = 'ETA TBA';
-        if ($etaDate) {
-            $formattedDate = ($etaDate instanceof \Carbon\CarbonInterface ? $etaDate : \Carbon\Carbon::parse($etaDate))->format('M d, Y') . ' LT';
+        if ($this->eta) {
+            $etaDate = $this->eta instanceof \Carbon\CarbonInterface ? $this->eta : \Carbon\Carbon::parse($this->eta);
+            $formattedDate = $etaDate->format('M d, Y') . ' LT';
         }
 
         return [
-            'city' => $destCity,
-            'label' => "ETA • {$destCity}",
+            'city' => $destCity ?: 'Awaiting Port',
+            'label' => $destCity ? "ETA • {$destCity}" : 'ETA • Awaiting Carrier Schedule',
             'date' => $formattedDate,
         ];
     }
@@ -552,13 +488,13 @@ class ShipmentTracking extends Model
      */
     public function getRouteDisplayAttribute(): array
     {
-        $origLoc = $this->origin_locode ?: ($this->trackable?->pol?->code ?? null);
-        $destLoc = $this->destination_locode ?: ($this->trackable?->pod?->code ?? null);
+        $origLoc = $this->origin_locode;
+        $destLoc = $this->destination_locode;
         $originFlag = self::getCountryFlagEmoji($origLoc);
         $destFlag = self::getCountryFlagEmoji($destLoc);
 
-        $originCity = 'Origin';
-        $destCity = 'Destination';
+        $originCity = null;
+        $destCity = null;
 
         if (!empty($this->raw_payload['containers'][0]['locations'])) {
             foreach ($this->raw_payload['containers'][0]['locations'] as $loc) {
@@ -576,21 +512,23 @@ class ShipmentTracking extends Model
             }
         }
 
-        if ($originCity === 'Origin') {
-            if (!empty($this->trackable?->pol?->city)) {
-                $originCity = $this->trackable->pol->city;
-            } elseif (!empty($this->origin_name)) {
-                $parts = explode(',', $this->origin_name);
-                $originCity = trim(str_ireplace('port', '', $parts[0]));
-            }
+        if (!$originCity && !empty($this->origin_name)) {
+            $parts = explode(',', $this->origin_name);
+            $originCity = trim(str_ireplace('port', '', $parts[0]));
         }
-        if ($destCity === 'Destination') {
-            if (!empty($this->trackable?->pod?->city)) {
-                $destCity = $this->trackable->pod->city;
-            } elseif (!empty($this->destination_name)) {
-                $parts = explode(',', $this->destination_name);
-                $destCity = trim(str_ireplace('port', '', $parts[0]));
-            }
+        if (!$destCity && !empty($this->destination_name)) {
+            $parts = explode(',', $this->destination_name);
+            $destCity = trim(str_ireplace('port', '', $parts[0]));
+        }
+
+        if ($originCity && $destCity) {
+            $label = "{$originFlag} {$originCity} ➔ {$destFlag} {$destCity}";
+        } elseif ($originCity) {
+            $label = "{$originFlag} {$originCity} ➔ Awaiting Destination";
+        } elseif ($destCity) {
+            $label = "Awaiting Origin ➔ {$destFlag} {$destCity}";
+        } else {
+            $label = "Awaiting Carrier Manifest";
         }
 
         return [
@@ -598,47 +536,45 @@ class ShipmentTracking extends Model
             'origin_flag' => $originFlag,
             'dest_city' => $destCity,
             'dest_flag' => $destFlag,
-            'label' => "{$originFlag} {$originCity} ➔ {$destFlag} {$destCity}",
+            'label' => $label,
         ];
     }
 
     /**
-     * Formatted display origin details with UN/LOCODE and fallback resolution.
+     * Formatted display origin details with UN/LOCODE.
      */
     public function getDisplayOriginAttribute(): array
     {
-        $map = $this->map_data;
-        $origLoc = $this->origin_locode ?: ($this->trackable?->pol?->code ?? ($map['origin']['code'] ?? ''));
-        $name = $this->origin_name ?: ($this->trackable?->pol?->name ?? ($map['origin']['label'] ?? 'Awaiting Origin Port'));
-        $etdDate = $this->etd ?: ($this->trackable?->etd ?? null);
+        $origLoc = $this->origin_locode;
+        $name = $this->origin_name ?: ($origLoc ?: 'Awaiting Origin Port');
+        $etdDate = $this->etd;
         if ($etdDate && !($etdDate instanceof \Carbon\CarbonInterface)) {
             $etdDate = \Carbon\Carbon::parse($etdDate);
         }
         return [
             'name' => $name,
-            'code' => $origLoc,
-            'label' => $origLoc ? "{$name} ({$origLoc})" : $name,
-            'date' => $etdDate ? $etdDate->format('M d, Y') : ($map['origin']['date'] ?? 'ETD TBA'),
+            'code' => $origLoc ?: '',
+            'label' => $origLoc && $this->origin_name ? "{$name} ({$origLoc})" : $name,
+            'date' => $etdDate ? $etdDate->format('M d, Y') : 'ETD TBA',
         ];
     }
 
     /**
-     * Formatted display destination details with UN/LOCODE and fallback resolution.
+     * Formatted display destination details with UN/LOCODE.
      */
     public function getDisplayDestinationAttribute(): array
     {
-        $map = $this->map_data;
-        $destLoc = $this->destination_locode ?: ($this->trackable?->pod?->code ?? ($map['destination']['code'] ?? ''));
-        $name = $this->destination_name ?: ($this->trackable?->pod?->name ?? ($map['destination']['label'] ?? 'Awaiting Destination Port'));
-        $etaDate = $this->eta ?: ($this->trackable?->eta ?? null);
+        $destLoc = $this->destination_locode;
+        $name = $this->destination_name ?: ($destLoc ?: 'Awaiting Destination Port');
+        $etaDate = $this->eta;
         if ($etaDate && !($etaDate instanceof \Carbon\CarbonInterface)) {
             $etaDate = \Carbon\Carbon::parse($etaDate);
         }
         return [
             'name' => $name,
-            'code' => $destLoc,
-            'label' => $destLoc ? "{$name} ({$destLoc})" : $name,
-            'date' => $etaDate ? $etaDate->format('M d, Y') : ($map['destination']['date'] ?? 'ETA TBA'),
+            'code' => $destLoc ?: '',
+            'label' => $destLoc && $this->destination_name ? "{$name} ({$destLoc})" : $name,
+            'date' => $etaDate ? $etaDate->format('M d, Y') : 'ETA TBA',
         ];
     }
 }

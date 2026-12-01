@@ -1,5 +1,5 @@
-<aside class="flex-shrink-0 h-screen" style="background: #405189; width: 220px;">
-    <div class="flex flex-col h-screen" style="background: #405189; color: #fff;">
+<aside class="flex-shrink-0 h-full" style="background: #405189; width: 220px;">
+    <div class="flex flex-col h-full" style="background: #405189; color: #fff;">
         {{-- Logo Area --}}
         <div style="height: 50px; display: flex; align-items: center; padding: 0 16px; border-bottom: 1px solid rgba(255,255,255,0.1); justify-content: space-between;">
             <a href="{{ route('super-admin.dashboard') }}" style="color: #fff; text-decoration: none; font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase;">

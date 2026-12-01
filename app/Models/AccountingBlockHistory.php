@@ -3,12 +3,16 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use App\Traits\BelongsToTenant;
 
 class AccountingBlockHistory extends Model
 {
+    use BelongsToTenant;
+
     protected $table = 'accounting_block_history';
 
     protected $fillable = [
+        'company_id',
         'program',
         'is_blocked',
         'block_type',

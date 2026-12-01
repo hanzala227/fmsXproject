@@ -21,8 +21,8 @@ class AccountingPaymentController extends Controller
 {
     public function index()
     {
-        $companyId = auth()->user()->company_id;
-        $payments = AccountingPayment::when($companyId, fn($q) => $q->where('company_id', $companyId))
+        $companyId = $this->getCompanyId(false);
+        $payments = $this->scopeTenant(AccountingPayment::query(), $companyId)
             ->with(['tradePartner', 'currency', 'invoice'])
             ->latest()
             ->paginate(15);
@@ -396,7 +396,8 @@ class AccountingPaymentController extends Controller
     public function create(Request $request)
     {
         $type = $request->segment(3) === 'make' ? 'MADE' : 'RECEIVED';
-        $tradePartners = TradePartner::orderBy('name')->get();
+        $companyId = $this->getCompanyId(false);
+        $tradePartners = $this->scopeTenant(TradePartner::query(), $companyId)->orderBy('name')->get();
         $currencies = Currency::all();
         $offices = Office::where('is_active', true)->orderBy('name')->get();
         
@@ -449,7 +450,7 @@ class AccountingPaymentController extends Controller
         $prefix = $type === 'MADE' ? 'PAY' : 'RCV';
         $paymentNo = $prefix . '-' . date('ymdHis');
 
-        $companyId = auth()->user()?->company_id ?? 1;
+        $companyId = $this->getCompanyId();
         $banks = DB::table('banks')
             ->where('company_id', $companyId)
             ->where('is_active', true)
@@ -482,6 +483,10 @@ class AccountingPaymentController extends Controller
         $data['tds_tax'] = (float) ($request->input('tds_tax', 0));
         $data['discount'] = (float) ($request->input('discount', 0));
         $data['show_party_on_check'] = $request->boolean('show_party_on_check');
+        $data['is_advance'] = $request->boolean('is_advance');
+        if ($request->filled('bank_id')) $data['bank_id'] = (int) $request->input('bank_id');
+        $data['is_advance'] = $request->boolean('is_advance');
+        if ($request->filled('bank_id')) $data['bank_id'] = (int) $request->input('bank_id');
         if (!$request->filled('clear_date')) $data['clear_date'] = null;
         if (!$request->filled('void_date')) $data['void_date'] = null;
 
@@ -491,7 +496,7 @@ class AccountingPaymentController extends Controller
             $data['exchange_rate'] = (float) ($curr?->exchange_rate ?? 1.0);
         }
 
-        $companyId = auth()->user()->company_id ?? 1;
+        $companyId = $this->getCompanyId();
         $data['company_id'] = $companyId;
 
         if (\App\Models\AccountingBlockDate::isDateBlocked($data['payment_date'] ?? null, $data['office_id'] ?? null, $companyId)) {
@@ -524,7 +529,7 @@ class AccountingPaymentController extends Controller
 
                 foreach ($allocations as $idx => $alloc) {
                     $rowNo = $baseNo . '-' . ($idx + 1);
-                    while (AccountingPayment::withoutGlobalScopes()->withTrashed()->where('payment_no', $rowNo)->exists()) {
+                    while (AccountingPayment::withoutGlobalScopes()->withTrashed()->where('company_id', $companyId)->where('payment_no', $rowNo)->exists()) {
                         $rowNo .= '-' . random_int(10, 99);
                     }
 
@@ -547,6 +552,9 @@ class AccountingPaymentController extends Controller
                 foreach ($rowPayloads as $rowPayload) {
                     $created = AccountingPayment::create($rowPayload);
                     self::syncInvoiceBalance($created->invoice_id);
+                    if ($created->invoice_id && $created->invoice) {
+                        \App\Services\AccountingLedgerService::postRealizedFxJournal($created, $created->invoice);
+                    }
                     $createdPayments->push($created);
                 }
 
@@ -561,6 +569,9 @@ class AccountingPaymentController extends Controller
 
             if ($payment->invoice_id) {
                 self::syncInvoiceBalance($payment->invoice_id);
+                if ($payment->invoice) {
+                    \App\Services\AccountingLedgerService::postRealizedFxJournal($payment, $payment->invoice);
+                }
             }
 
             return ['payments' => collect([$payment])];
@@ -606,7 +617,8 @@ class AccountingPaymentController extends Controller
     {
         $payment->load(['tradePartner', 'currency', 'invoice.invoiceable', 'documents', 'memos.user', 'office', 'bankCurrency']);
 
-        $tradePartners = TradePartner::orderBy('name')->get();
+        $companyId = $this->getCompanyId(false);
+        $tradePartners = $this->scopeTenant(TradePartner::query(), $companyId)->orderBy('name')->get();
         $currencies = Currency::all();
         $offices = Office::where('is_active', true)->orderBy('name')->get();
 
@@ -638,7 +650,7 @@ class AccountingPaymentController extends Controller
         $paymentNo = $payment->payment_no;
         $type = $payment->type;
 
-        $companyId = auth()->user()?->company_id ?? 1;
+        $companyId = $this->getCompanyId();
         $banks = DB::table('banks')
             ->where('company_id', $companyId)
             ->where('is_active', true)
@@ -692,7 +704,7 @@ class AccountingPaymentController extends Controller
             abort(403, $msg);
         }
 
-        $companyId = auth()->user()?->company_id ?? 1;
+        $companyId = $this->getCompanyId();
         $cleanMethod = strtoupper(str_replace([' ', '_', '-'], '', (string)$request->input('payment_method')));
         $isCash = $cleanMethod === 'CASH';
 
@@ -704,7 +716,12 @@ class AccountingPaymentController extends Controller
         }
 
         $data = $request->validate([
-            'payment_no' => 'required|string|max:255|unique:payments,payment_no,' . $payment->id,
+            'payment_no' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('payments', 'payment_no')->where('company_id', $companyId)->ignore($payment->id),
+            ],
             'payment_date' => 'required|date',
             'trade_partner_id' => 'required|exists:trade_partners,id',
             'currency_id' => 'required|exists:currencies,id',
@@ -735,6 +752,8 @@ class AccountingPaymentController extends Controller
         $data['tds_tax'] = (float) ($data['tds_tax'] ?? $request->input('tds_tax', 0));
         $data['discount'] = (float) ($data['discount'] ?? $request->input('discount', 0));
         $data['show_party_on_check'] = $request->boolean('show_party_on_check');
+        $data['is_advance'] = $request->boolean('is_advance');
+        if ($request->filled('bank_id')) $data['bank_id'] = (int) $request->input('bank_id');
 
         if (empty($data['exchange_rate'])) {
             $curr = Currency::find($data['currency_id'] ?? $payment->currency_id ?? 1);
@@ -756,6 +775,9 @@ class AccountingPaymentController extends Controller
 
             if ($payment->invoice_id) {
                 self::syncInvoiceBalance($payment->invoice_id);
+                if ($payment->invoice) {
+                    \App\Services\AccountingLedgerService::postRealizedFxJournal($payment, $payment->invoice);
+                }
             }
 
             if ($oldInvoiceId && $oldInvoiceId != $payment->invoice_id) {
@@ -805,7 +827,7 @@ class AccountingPaymentController extends Controller
         }
 
         if (!in_array(strtoupper($invoice->status), ['POSTED', 'PARTIAL', 'PARTIALLY_PAID']) || $invoice->verification_status !== 'Verified') {
-            return ['invoice_id', "Invoice {$invoice->invoice_no} must be verified and posted before payments can be applied."];
+            return ['invoice_id', 'This document requires verification before payment can be processed.'];
         }
 
         if (isset($data['type'])) {
@@ -817,9 +839,8 @@ class AccountingPaymentController extends Controller
             }
         }
 
-        if (!empty($data['currency_id']) && $invoice->currency_id && (int) $data['currency_id'] !== (int) $invoice->currency_id) {
-            return ['currency_id', "Payment currency must match invoice currency ({$invoice->currency?->code})."];
-        }
+        // Cross-currency settlement is fully supported:
+        // Exchange conversion between payment currency and invoice currency is handled via exchange rate.
 
         if (!empty($data['reference_no'])) {
             $duplicate = AccountingPayment::where('company_id', $companyId)
@@ -840,22 +861,71 @@ class AccountingPaymentController extends Controller
         }
 
         if ((float) $invoice->total_amount > 0) {
-            $otherSettled = (float) (DB::table('payments')
+            $targetDocTypes = ($invoice->type === 'AR') ? ['CN'] : ['DN', 'CN'];
+            $linkedAdjustments = (float) DB::table('invoices')
+                ->where('company_id', $companyId)
+                ->where(function($q) use ($invoice) {
+                    $q->where('related_invoice_id', $invoice->id)
+                      ->orWhere(function($sub) use ($invoice) {
+                          $sub->where('invoiceable_type', 'App\\Models\\Invoice')
+                              ->where('invoiceable_id', $invoice->id);
+                      });
+                })
+                ->whereIn(DB::raw('UPPER(document_type)'), $targetDocTypes)
+                ->whereNull('deleted_at')
+                ->whereNotIn('status', ['VOID', 'CANCELLED'])
+                ->where('verification_status', '!=', 'Cancelled')
+                ->where('verification_status', '!=', 'Rejected')
+                ->sum('total_amount');
+
+            $invRate = (float) ($invoice->exchange_rate ?: 1.0);
+            $payRate = (float) ($data['exchange_rate'] ?: 1.0);
+            $payCurrId = (int) ($data['currency_id'] ?? $invoice->currency_id);
+
+            // Compute settled payments from existing DB payments normalized to invoice currency
+            $existingPayments = DB::table('payments')
                 ->where('invoice_id', $invoice->id)
+                ->where('company_id', $invoice->company_id)
                 ->whereNull('deleted_at')
                 ->whereNull('void_date')
                 ->whereNull('cancelled_at')
                 ->when($ignorePaymentId, fn($q) => $q->where('id', '!=', $ignorePaymentId))
-                ->selectRaw('COALESCE(SUM(amount + COALESCE(tds_tax, 0) + COALESCE(discount, 0)), 0) as settled')
-                ->value('settled') ?? 0);
+                ->get();
 
-            $remainingBalance = max(0, round((float) $invoice->total_amount - $otherSettled, 2));
-            $totalSettlement = (float) $data['amount'] + (float) ($data['tds_tax'] ?? 0) + (float) ($data['discount'] ?? 0);
+            $invCurrCode = $invoice->currency?->code ?: DB::table('currencies')->where('id', $invoice->currency_id)->value('code') ?: 'USD';
+            $effectiveInvRate = ($invCurrCode === 'USD') ? 1.0 : (float) ($invoice->exchange_rate ?: 1.0);
 
-            if ($totalSettlement > $remainingBalance + 0.001) {
+            $otherSettled = 0.0;
+            foreach ($existingPayments as $ep) {
+                $eAmt = (float)$ep->amount + (float)($ep->tds_tax ?? 0) + (float)($ep->discount ?? 0);
+                if ($ep->currency_id == $invoice->currency_id) {
+                    $otherSettled += $eAmt;
+                } else {
+                    $epCurrCode = DB::table('currencies')->where('id', $ep->currency_id)->value('code') ?: 'USD';
+                    $epRate = ($epCurrCode === 'USD') ? 1.0 : (float) ($ep->exchange_rate ?: 1.0);
+                    $eUsd = (float)($ep->amount_usd ?: ($eAmt / max(0.000001, $epRate)));
+                    $otherSettled += round($eUsd * $effectiveInvRate, 2);
+                }
+            }
+
+            $effectiveTotal = max(0, (float) $invoice->total_amount - $linkedAdjustments);
+            $remainingBalance = max(0, round($effectiveTotal - $otherSettled, 2));
+
+            // Current payment settlement normalized to invoice currency
+            $currentNominal = (float) $data['amount'] + (float) ($data['tds_tax'] ?? 0) + (float) ($data['discount'] ?? 0);
+            if ($payCurrId === (int) $invoice->currency_id) {
+                $totalSettlement = $currentNominal;
+            } else {
+                $payCurrCode = DB::table('currencies')->where('id', $payCurrId)->value('code') ?: 'USD';
+                $effectivePayRate = ($payCurrCode === 'USD') ? 1.0 : (float) ($payRate ?: 1.0);
+                $currentUsd = $currentNominal / max(0.000001, $effectivePayRate);
+                $totalSettlement = round($currentUsd * $effectiveInvRate, 2);
+            }
+
+            if ($totalSettlement > $remainingBalance + 0.05) {
                 return [
                     'amount',
-                    "Total settlement (\${$totalSettlement}) exceeds remaining invoice balance (\${$remainingBalance}). Overpayments must be logged as Customer Advance.",
+                    "Total settlement exceeds remaining invoice balance ({$invoice->currency?->code} {$remainingBalance}). Overpayments must be logged as Customer Advance.",
                 ];
             }
         }
@@ -894,6 +964,12 @@ class AccountingPaymentController extends Controller
     public function deleteDocument($id)
     {
         $doc = PaymentDocument::findOrFail($id);
+        $user = auth()->user();
+        $payment = AccountingPayment::withoutTenant()->find($doc->payment_id);
+        if ($payment && $user && !$user->isSuperAdmin() && $payment->company_id !== $user->company_id) {
+            abort(403, 'Unauthorized access to document.');
+        }
+
         Storage::disk('public')->delete($doc->file_path);
         $doc->delete();
 
@@ -903,6 +979,12 @@ class AccountingPaymentController extends Controller
     public function downloadDocument($id)
     {
         $doc = PaymentDocument::findOrFail($id);
+        $user = auth()->user();
+        $payment = AccountingPayment::withoutTenant()->find($doc->payment_id);
+        if ($payment && $user && !$user->isSuperAdmin() && $payment->company_id !== $user->company_id) {
+            abort(403, 'Unauthorized access to document.');
+        }
+
         return Storage::disk('public')->download($doc->file_path, $doc->file_name);
     }
 
@@ -936,6 +1018,19 @@ class AccountingPaymentController extends Controller
         ]);
 
         $memo = PaymentMemo::findOrFail($id);
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($memo->company_id && $memo->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to payment memo.');
+            }
+            if ($memo->payment_id && !$memo->payment) {
+                abort(403, 'Unauthorized access to payment memo.');
+            }
+            if ($memo->payment && $memo->payment->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to payment memo.');
+            }
+        }
+
         $memo->update([
             'subject' => $request->subject,
             'content' => $request->content,
@@ -950,6 +1045,19 @@ class AccountingPaymentController extends Controller
     public function deleteMemo($id)
     {
         $memo = PaymentMemo::findOrFail($id);
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($memo->company_id && $memo->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to payment memo.');
+            }
+            if ($memo->payment_id && !$memo->payment) {
+                abort(403, 'Unauthorized access to payment memo.');
+            }
+            if ($memo->payment && $memo->payment->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to payment memo.');
+            }
+        }
+
         $memo->delete();
 
         return response()->json(['success' => true]);
@@ -964,30 +1072,275 @@ class AccountingPaymentController extends Controller
         if (!$invoiceId) return;
 
         $invoice = Invoice::withoutGlobalScopes()->find($invoiceId);
-        if (!$invoice || strtoupper($invoice->status ?? '') === 'VOID') return;
+        if (!$invoice || in_array(strtoupper($invoice->status ?? ''), ['VOID', 'CANCELLED'])) return;
 
-        $paymentsQuery = DB::table('payments')
+        $companyId = (int) ($invoice->company_id ?: $this->getCompanyId());
+        $targetDocTypes = ($invoice->type === 'AR') ? ['CN'] : ['DN', 'CN'];
+        $linkedAdjustments = (float) DB::table('invoices')
+            ->where('company_id', $companyId)
+            ->where(function($q) use ($invoice) {
+                $q->where('related_invoice_id', $invoice->id)
+                  ->orWhere(function($sub) use ($invoice) {
+                      $sub->where('invoiceable_type', 'App\\Models\\Invoice')
+                          ->where('invoiceable_id', $invoice->id);
+                  });
+            })
+            ->whereIn(DB::raw('UPPER(document_type)'), $targetDocTypes)
+            ->whereNull('deleted_at')
+            ->whereNotIn('status', ['VOID', 'CANCELLED'])
+            ->where('verification_status', '!=', 'Cancelled')
+            ->where('verification_status', '!=', 'Rejected')
+            ->sum('total_amount');
+
+        $payments = DB::table('payments')
             ->where('invoice_id', $invoice->id)
+            ->where('company_id', $invoice->company_id)
             ->whereNull('deleted_at')
             ->whereNull('void_date')
-            ->whereNull('cancelled_at');
+            ->whereNull('cancelled_at')
+            ->get();
 
-        $totalPaid = (float) (clone $paymentsQuery)->sum('amount');
-        $totalTds = (float) (clone $paymentsQuery)->sum('tds_tax');
-        $totalDiscount = (float) (clone $paymentsQuery)->sum('discount');
-        $totalSettled = $totalPaid + $totalTds + $totalDiscount;
+        $invCurrCode = $invoice->currency?->code ?: DB::table('currencies')->where('id', $invoice->currency_id)->value('code') ?: 'USD';
+        $effectiveInvRate = ($invCurrCode === 'USD') ? 1.0 : (float) ($invoice->exchange_rate ?: 1.0);
+        $totalPaid = 0.0;
+        $totalSettled = 0.0;
+
+        foreach ($payments as $p) {
+            $pAmt = (float) $p->amount;
+            $pTds = (float) ($p->tds_tax ?? 0);
+            $pDisc = (float) ($p->discount ?? 0);
+            $pRate = (float) ($p->exchange_rate ?: 1.0);
+
+            if ($p->currency_id == $invoice->currency_id) {
+                $totalPaid += $pAmt;
+                $totalSettled += ($pAmt + $pTds + $pDisc);
+            } else {
+                $pCurrCode = DB::table('currencies')->where('id', $p->currency_id)->value('code') ?: 'USD';
+                $effectivePRate = ($pCurrCode === 'USD') ? 1.0 : (float) ($pRate ?: 1.0);
+                $pUsd = (float) ($p->amount_usd ?: ($pAmt / max(0.000001, $effectivePRate)));
+                $tdsUsd = $pTds / max(0.000001, $effectivePRate);
+                $discUsd = $pDisc / max(0.000001, $effectivePRate);
+
+                $totalPaid += round($pUsd * $effectiveInvRate, 2);
+                $totalSettled += round(($pUsd + $tdsUsd + $discUsd) * $effectiveInvRate, 2);
+            }
+        }
 
         $invoice->paid_amount = $totalPaid;
-        $invoice->balance_amount = max(0, round($invoice->total_amount - $totalSettled, 2));
+
+        $isNegative = ((float) $invoice->total_amount < 0);
+        if ($isNegative) {
+            $invoice->balance_amount = min(0, round((float) $invoice->total_amount + $totalSettled, 2));
+        } else {
+            $effectiveTotal = max(0, (float) $invoice->total_amount - $linkedAdjustments);
+            $invoice->balance_amount = max(0, round($effectiveTotal - $totalSettled, 2));
+        }
 
         if ($invoice->balance_amount <= 0 && $invoice->total_amount > 0) {
             $invoice->status = 'PAID';
-        } elseif ($totalSettled > 0) {
+        } elseif ($totalSettled > 0 || $linkedAdjustments > 0) {
             $invoice->status = 'PARTIAL';
         } elseif (strtoupper($invoice->status ?? '') !== 'DRAFT') {
             $invoice->status = 'POSTED';
         }
 
         $invoice->saveQuietly();
+    }
+
+    /**
+     * Print official Money Receipt (MRC) matching corporate standard.
+     */
+    public function printReceipt($id)
+    {
+        $payment = AccountingPayment::with(['tradePartner', 'currency', 'invoice.lines', 'invoice.invoiceable', 'bankCurrency'])->findOrFail($id);
+
+        if ($payment->invoice && $payment->invoice->verification_status !== 'Verified') {
+            abort(403, 'This document requires verification before payment can be processed.');
+        }
+
+        $receiptYear = $payment->payment_date ? $payment->payment_date->format('Y') : date('Y');
+        $receiptNo = 'MRC-SCL-' . $receiptYear . '-' . str_pad($payment->id, 5, '0', STR_PAD_LEFT);
+        $receiptDate = $payment->payment_date ? $payment->payment_date->format('d M Y') : date('d M Y');
+        $paymentMode = $payment->payment_method ?: 'Bank Transfer';
+        $referenceNo = $payment->reference_no ?: ($payment->check_no ?: ('TRX-' . ($payment->payment_date ? $payment->payment_date->format('Ymd') : date('Ymd')) . '-' . str_pad($payment->id, 3, '0', STR_PAD_LEFT)));
+        $hblNo = $payment->invoice?->invoiceable?->hbl_no ?? $payment->invoice?->invoiceable?->hawb_no ?? $payment->reference_no ?? '—';
+        $currCode = $payment->currency?->code ?: 'USD';
+        $jobInvoiceNo = $payment->invoice?->invoice_no ?: ('SCL-INV-' . $receiptYear . '-' . str_pad($payment->invoice_id ?? $payment->id, 6, '0', STR_PAD_LEFT));
+
+        $customer = $payment->tradePartner;
+        $customerInfo = [
+            'name'    => $customer?->name ?: 'ABC Trading Co. Ltd.',
+            'address' => $customer?->local_address ?: ($customer?->billing_address ?: '123 Business Avenue, Gulshan, Dhaka 1212, Bangladesh'),
+            'contact' => $customer?->accountant_name ?: 'Mr. Rahman',
+            'phone'   => $customer?->phone ?: '+880 1711 111111',
+            'email'   => $customer?->email ?: 'rahman@abctrading.com',
+            'tin'     => $customer?->tax_id ?: '123456789012',
+        ];
+
+        $bankInfo = [
+            'bank_name'    => $payment->bank_name ?: 'Dutch-Bangla Bank Limited',
+            'account_name' => 'Silk Container Lines Ltd',
+            'account_no'   => '1234567890123',
+            'branch'       => 'Corporate Branch, Dhaka',
+            'swift_code'   => 'DBBLBDDH',
+            'currency'     => 'USD',
+        ];
+
+        // Sibling payments sharing the same transaction reference / base number
+        $siblingPayments = collect();
+        if (!empty($payment->reference_no)) {
+            $siblingPayments = AccountingPayment::where('trade_partner_id', $payment->trade_partner_id)
+                ->where('reference_no', $payment->reference_no)
+                ->whereNull('void_date')
+                ->whereNull('cancelled_at')
+                ->with(['invoice.lines', 'invoice.invoiceable'])
+                ->get();
+        }
+
+        $allocations = [];
+        $totalAmount = 0.0;
+        $totalDiscount = 0.0;
+        $totalTds = 0.0;
+        $totalReceived = 0.0;
+
+        if ($siblingPayments->count() > 1) {
+            $sl = 1;
+            foreach ($siblingPayments as $sp) {
+                $inv = $sp->invoice;
+                $invNo = $inv?->invoice_no ?: ('INV-' . $sp->invoice_id);
+                $invDate = $inv?->invoice_date?->format('d M Y') ?? ($sp->payment_date?->format('d M Y') ?? '');
+                $jobNo = $inv?->invoiceable?->job_no ?? $inv?->invoiceable?->file_no ?? $inv?->job_id ?? '—';
+                $hblNo = $inv?->invoiceable?->hbl_no ?? $inv?->invoiceable?->hawb_no ?? '—';
+                $desc = $inv?->remark ?: ($inv?->lines?->first()?->charge_name ?: 'Freight Charges · Ocean Freight');
+
+                $amt = (float) ($sp->amount + $sp->discount + $sp->tds_tax);
+                $disc = (float) $sp->discount;
+                $tds = (float) $sp->tds_tax;
+                $recv = (float) $sp->amount;
+
+                $totalAmount += $amt;
+                $totalDiscount += $disc;
+                $totalTds += $tds;
+                $totalReceived += $recv;
+
+                $allocations[] = [
+                    'sl'          => $sl++,
+                    'description' => $desc,
+                    'invoice_no'  => $invNo,
+                    'invoice_date'=> $invDate,
+                    'job_no'      => $jobNo,
+                    'hbl_no'      => $hblNo,
+                    'amount'      => $amt,
+                    'discount'    => $disc,
+                    'tds'         => $tds,
+                    'received'    => $recv,
+                ];
+            }
+        } elseif ($payment->invoice && $payment->invoice->lines->count() > 1) {
+            $inv = $payment->invoice;
+            $invNo = $inv->invoice_no;
+            $invDate = $inv->invoice_date?->format('d M Y') ?? ($payment->payment_date?->format('d M Y') ?? '');
+            $jobNo = $inv->invoiceable?->job_no ?? $inv->invoiceable?->file_no ?? $inv->job_id ?? '—';
+            $hblNo = $inv->invoiceable?->hbl_no ?? $inv->invoiceable?->hawb_no ?? '—';
+
+            $sl = 1;
+            $invTotal = max(0.01, (float) $inv->total_amount);
+            $lines = $payment->invoice->lines->values();
+            $linesCount = $lines->count();
+            $runningRecv = 0.0;
+            $runningDisc = 0.0;
+            $runningTds = 0.0;
+            $runningAmt = 0.0;
+
+            foreach ($lines as $index => $line) {
+                $isLast = ($index === $linesCount - 1);
+                $lineRatio = ((float) $line->amount) / $invTotal;
+                $lineRecv = $isLast ? round($payment->amount - $runningRecv, 2) : round($payment->amount * $lineRatio, 2);
+                $lineDisc = $isLast ? round($payment->discount - $runningDisc, 2) : round($payment->discount * $lineRatio, 2);
+                $lineTds  = $isLast ? round($payment->tds_tax - $runningTds, 2) : round($payment->tds_tax * $lineRatio, 2);
+                $lineAmt  = $isLast ? round((float) $inv->total_amount - $runningAmt, 2) : round((float) $line->amount, 2);
+
+                $runningRecv += $lineRecv;
+                $runningDisc += $lineDisc;
+                $runningTds  += $lineTds;
+                $runningAmt  += $lineAmt;
+
+                $totalAmount += $lineAmt;
+                $totalDiscount += $lineDisc;
+                $totalTds += $lineTds;
+                $totalReceived += $lineRecv;
+
+                $allocations[] = [
+                    'sl'          => $sl++,
+                    'description' => $line->charge_name ?: ($line->description ?: 'Freight Charges'),
+                    'invoice_no'  => $invNo,
+                    'invoice_date'=> $invDate,
+                    'job_no'      => $jobNo,
+                    'hbl_no'      => $hblNo,
+                    'amount'      => $lineAmt,
+                    'discount'    => $lineDisc,
+                    'tds'         => $lineTds,
+                    'received'    => $lineRecv,
+                ];
+            }
+        } else {
+            $inv = $payment->invoice;
+            $invNo = $inv?->invoice_no ?: $jobInvoiceNo;
+            $invDate = $inv?->invoice_date?->format('d M Y') ?? ($payment->payment_date?->format('d M Y') ?? '');
+            $jobNo = $inv?->invoiceable?->job_no ?? $inv?->invoiceable?->file_no ?? $inv?->job_id ?? '—';
+            $hblNo = $inv?->invoiceable?->hbl_no ?? $inv?->invoiceable?->hawb_no ?? '—';
+            $desc = $inv?->remark ?: ($inv?->lines?->first()?->charge_name ?: 'Freight Charges · Ocean Freight');
+
+            $amt = (float) ($payment->amount + $payment->discount + $payment->tds_tax);
+            $disc = (float) $payment->discount;
+            $tds = (float) $payment->tds_tax;
+            $recv = (float) $payment->amount;
+
+            $totalAmount = $amt;
+            $totalDiscount = $disc;
+            $totalTds = $tds;
+            $totalReceived = $recv;
+
+            $allocations[] = [
+                'sl'          => 1,
+                'description' => $desc,
+                'invoice_no'  => $invNo,
+                'invoice_date'=> $invDate,
+                'job_no'      => $jobNo,
+                'hbl_no'      => $hblNo,
+                'amount'      => $amt,
+                'discount'    => $disc,
+                'tds'         => $tds,
+                'received'    => $recv,
+            ];
+        }
+
+        $amountInWords = \App\Services\CurrencyWordsService::toUSDWords($totalReceived);
+
+        $shipmentDesc = $payment->invoice?->invoiceable?->vessel_name ?? 'Garments – MSC ANNA / 0X123A';
+        $remarks = "Payment received against Invoice No. " . $jobInvoiceNo . ".\nShipment: " . $shipmentDesc . ".\nThank you for your payment.";
+        if (!empty($payment->remark)) {
+            $remarks .= "\n" . $payment->remark;
+        }
+
+        return view('accounting.prints.money-receipt', [
+            'payment'        => $payment,
+            'receiptNo'      => $receiptNo,
+            'receiptDate'    => $receiptDate,
+            'paymentMode'    => $paymentMode,
+            'referenceNo'    => $referenceNo,
+            'hblNo'          => $hblNo,
+            'currencyCode'   => $currCode,
+            'jobInvoiceNo'   => $jobInvoiceNo,
+            'customerInfo'   => $customerInfo,
+            'bankInfo'       => $bankInfo,
+            'amountInWords'  => $amountInWords,
+            'allocations'    => $allocations,
+            'totalAmount'    => $totalAmount,
+            'totalDiscount'  => $totalDiscount,
+            'totalTds'       => $totalTds,
+            'totalReceived'  => $totalReceived,
+            'remarks'        => $remarks,
+        ]);
     }
 }

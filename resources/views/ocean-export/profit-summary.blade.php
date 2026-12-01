@@ -314,15 +314,21 @@
                 </tbody>
             </table>
 
+            @php
+                $arUSD = $shipment->charges->where('type', 'AR')->sum(fn($c) => (float)($c->currency?->code === 'USD' || !$c->currency ? $c->amount : ($c->roe > 0 ? $c->amount / $c->roe : $c->amount)));
+                $apUSD = $shipment->charges->where('type', 'AP')->sum(fn($c) => (float)($c->currency?->code === 'USD' || !$c->currency ? $c->amount : ($c->roe > 0 ? $c->amount / $c->roe : $c->amount)));
+                $profitUSD = $arUSD - $apUSD;
+                $profitPct = $arUSD > 0 ? round(($profitUSD / $arUSD) * 100, 2) : ($profitUSD < 0 ? -100.00 : 0.00);
+            @endphp
             <table class="currency-table">
                 <tr>
                     <td class="lbl" rowspan="2" style="vertical-align:middle; font-weight:bold;">TOTAL</td>
                     <td class="lbl">USD</td>
-                    <td class="val">125.00</td>
-                    <td class="lbl">EUR</td>
-                    <td class="val">0.00</td>
-                    <td class="lbl">GBP</td>
-                    <td class="val">0.00</td>
+                    <td class="val">{{ number_format($profitUSD, 2) }}</td>
+                    <td class="lbl">A/R (USD)</td>
+                    <td class="val">{{ number_format($arUSD, 2) }}</td>
+                    <td class="lbl">A/P (USD)</td>
+                    <td class="val">{{ number_format($apUSD, 2) }}</td>
                 </tr>
             </table>
 
@@ -330,11 +336,11 @@
                 <table class="profit-box">
                     <tr>
                         <td class="title">TOTAL PROFIT (USD)</td>
-                        <td class="val">125.00</td>
+                        <td class="val">{{ number_format($profitUSD, 2) }}</td>
                     </tr>
                     <tr>
                         <td class="title">PROFIT PERCENTAGE</td>
-                        <td class="val">100.00%</td>
+                        <td class="val">{{ number_format($profitPct, 2) }}%</td>
                     </tr>
                 </table>
             </div>

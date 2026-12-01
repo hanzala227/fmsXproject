@@ -3,30 +3,37 @@
 namespace App\Http\Controllers\Accounting;
 
 use App\Http\Controllers\Controller;
+use App\Models\AccountingBlockDate;
 use App\Models\YearEndClosing;
 use App\Models\AccountingJournal;
 use App\Models\JournalEntryLine;
 use App\Models\GlAccount;
 use App\Models\Office;
+use App\Services\AccountingLedgerService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class YearEndClosingController extends Controller
 {
     public function index()
     {
-        $companyId = auth()->user()->company_id ?? null;
+        $companyId = $this->getCompanyId();
         $offices = Office::where('is_active', true)->orderBy('name')->get();
-        $changeLog = YearEndClosing::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
+        $changeLog = YearEndClosing::where('company_id', $companyId)
             ->with(['office', 'creator'])
             ->orderByDesc('created_at')
             ->get();
 
-        $lastClosing = YearEndClosing::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
+        $latestAction = YearEndClosing::where('company_id', $companyId)
+            ->orderByDesc('id')
+            ->first();
+
+        $lastClosing = YearEndClosing::where('company_id', $companyId)
             ->where('action', 'CLOSE')
             ->orderByDesc('fiscal_year')
             ->first();
 
-        $lastCancelled = YearEndClosing::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
+        $lastCancelled = YearEndClosing::where('company_id', $companyId)
             ->where('action', 'CANCEL')
             ->orderByDesc('fiscal_year')
             ->first();
@@ -36,10 +43,10 @@ class YearEndClosingController extends Controller
         $nextYear = $lastClosedYear >= $currentYear ? $lastClosedYear + 1 : ($lastClosedYear > 0 ? $lastClosedYear + 1 : $currentYear);
 
         $canPerform = $nextYear <= $currentYear;
-        $canCancel = $lastClosing && (!$lastCancelled || $lastCancelled->fiscal_year < $lastClosing->fiscal_year);
+        $canCancel = $latestAction && $latestAction->action === 'CLOSE';
 
         $performYear = $canPerform ? $nextYear : $currentYear;
-        $cancelYear = $lastClosing?->fiscal_year ?? null;
+        $cancelYear = $canCancel ? $latestAction->fiscal_year : null;
         $closingDate = $cancelYear ? date('Y-m-d', strtotime("{$cancelYear}-12-31")) : date('Y-m-d', strtotime("{$performYear}-12-31"));
 
         return view('accounting.year-end-closing', compact(
@@ -50,14 +57,13 @@ class YearEndClosingController extends Controller
 
     public function status(Request $request)
     {
-        $companyId = auth()->user()->company_id ?? null;
-        $lastClosing = YearEndClosing::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
-            ->where('action', 'CLOSE')
-            ->orderByDesc('fiscal_year')
+        $companyId = $this->getCompanyId();
+        $latestAction = YearEndClosing::where('company_id', $companyId)
+            ->orderByDesc('id')
             ->first();
 
-        $lastCancelled = YearEndClosing::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
-            ->where('action', 'CANCEL')
+        $lastClosing = YearEndClosing::where('company_id', $companyId)
+            ->where('action', 'CLOSE')
             ->orderByDesc('fiscal_year')
             ->first();
 
@@ -66,10 +72,10 @@ class YearEndClosingController extends Controller
         $nextYear = $lastClosedYear >= $currentYear ? $lastClosedYear + 1 : ($lastClosedYear > 0 ? $lastClosedYear + 1 : $currentYear);
 
         $canPerform = $nextYear <= $currentYear;
-        $canCancel = $lastClosing && (!$lastCancelled || $lastCancelled->fiscal_year < $lastClosing->fiscal_year);
+        $canCancel = $latestAction && $latestAction->action === 'CLOSE';
 
         $performYear = $canPerform ? $nextYear : $currentYear;
-        $cancelYear = $lastClosing?->fiscal_year ?? null;
+        $cancelYear = $canCancel ? $latestAction->fiscal_year : null;
 
         return response()->json([
             'success' => true,
@@ -78,7 +84,7 @@ class YearEndClosingController extends Controller
             'perform_year' => $performYear,
             'cancel_year' => $cancelYear,
             'last_closed_year' => $lastClosedYear,
-            'has_closings' => YearEndClosing::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))->where('action', 'CLOSE')->exists(),
+            'has_closings' => YearEndClosing::where('company_id', $companyId)->where('action', 'CLOSE')->exists(),
         ]);
     }
 
@@ -88,15 +94,15 @@ class YearEndClosingController extends Controller
             'fiscal_year' => 'required|integer|min:2000|max:2100',
         ]);
 
-        $companyId = auth()->user()->company_id ?? null;
-        $year = $request->fiscal_year;
+        $companyId = $this->getCompanyId();
+        $year = (int) $request->fiscal_year;
         $startDate = "{$year}-01-01";
         $endDate = "{$year}-12-31";
 
-        $unclearedPayments = \DB::table('payments')
+        $unclearedPayments = DB::table('payments')
             ->leftJoin('trade_partners', 'payments.trade_partner_id', '=', 'trade_partners.id')
             ->leftJoin('offices', 'payments.office_id', '=', 'offices.id')
-            ->when($companyId, fn($q) => $q->where('payments.company_id', $companyId))
+            ->where('payments.company_id', $companyId)
             ->where('payments.payment_date', '>=', $startDate)
             ->where('payments.payment_date', '<=', $endDate)
             ->whereNull('payments.clear_date')
@@ -127,23 +133,53 @@ class YearEndClosingController extends Controller
             'force' => 'nullable|boolean',
         ]);
 
-        $companyId = auth()->user()->company_id ?? null;
-        $year = $request->fiscal_year;
+        $companyId = $this->getCompanyId();
+        $year = (int) $request->fiscal_year;
         $closingDate = "{$year}-12-31";
         $startDate = "{$year}-01-01";
         $endDate = "{$year}-12-31";
 
-        $existing = YearEndClosing::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
-            ->where('fiscal_year', $year)
-            ->where('action', 'CLOSE')
-            ->first();
-        if ($existing) {
-            return response()->json(['success' => false, 'message' => "Year {$year} is already closed."]);
+        // 1. Respect AccountingBlockDate
+        if (AccountingBlockDate::isDateBlocked($closingDate, null, $companyId)) {
+            return response()->json([
+                'success' => false,
+                'message' => "Accounting transactions for {$closingDate} are locked by Accounting Block Date policy.",
+            ], 422);
         }
 
+        // 2. Block closing a year twice
+        $latestClosing = YearEndClosing::where('company_id', $companyId)
+            ->where('fiscal_year', $year)
+            ->orderByDesc('id')
+            ->first();
+
+        if ($latestClosing && $latestClosing->action === 'CLOSE') {
+            return response()->json([
+                'success' => false,
+                'message' => "Fiscal year {$year} is already closed.",
+            ], 422);
+        }
+
+        // 3. Block closing if an earlier year with posted activity is not closed
+        $priorYears = $this->getYearsWithActivityBefore($companyId, $year);
+        foreach ($priorYears as $priorYear) {
+            $priorClosing = YearEndClosing::where('company_id', $companyId)
+                ->where('fiscal_year', $priorYear)
+                ->orderByDesc('id')
+                ->first();
+
+            if (!$priorClosing || $priorClosing->action !== 'CLOSE') {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Cannot close year {$year}: prior fiscal year {$priorYear} has posted transactions and has not been closed.",
+                ], 422);
+            }
+        }
+
+        // 4. Check uncleared payments unless forced
         if (!$request->force) {
-            $unclearedCount = \DB::table('payments')
-                ->when($companyId, fn($q) => $q->where('company_id', $companyId))
+            $unclearedCount = DB::table('payments')
+                ->where('company_id', $companyId)
                 ->where('payment_date', '>=', $startDate)
                 ->where('payment_date', '<=', $endDate)
                 ->whereNull('clear_date')
@@ -160,156 +196,189 @@ class YearEndClosingController extends Controller
             }
         }
 
-        $incomeAccounts = GlAccount::where('type', 'REVENUE')->where('is_active', true)->get();
-        $expenseAccounts = GlAccount::where('type', 'EXPENSE')->where('is_active', true)->get();
-        $retainedEarnings = GlAccount::where('code', '30101')->first();
-
+        $retainedEarnings = GlAccount::where('code', '30102')->first();
         if (!$retainedEarnings) {
-            return response()->json(['success' => false, 'message' => 'Retained Earnings account (30101) not found.']);
+            return response()->json(['success' => false, 'message' => 'Retained Earnings account (30102) not found.'], 422);
         }
 
-        $totalRevenue = 0;
-        $totalExpense = 0;
+        // 5. Compute balances using shared report service (AccountingLedgerService)
+        // Pass $ignoreClosing = true to calculate unclosed operating balances for the year
+        $ledgerService = app(AccountingLedgerService::class);
+        $ledger = $ledgerService->getLedgerBalances($companyId, $endDate, $startDate, null, true);
+
+        $accounts = collect($ledger['accounts']);
+        $glCodes = $accounts->pluck('code')->all();
+        $glIdMap = GlAccount::whereIn('code', $glCodes)->pluck('id', 'code');
+
+        $totalRevenue = 0.0;
+        $totalExpense = 0.0;
         $entriesCreated = 0;
 
-        \DB::beginTransaction();
+        DB::beginTransaction();
 
         try {
-            foreach ($incomeAccounts as $account) {
-                $balance = $this->getAccountBalance($account->id, $startDate, $endDate);
-                if ($balance != 0) {
-                    $entryNo = AccountingJournal::generateEntryNo();
-                    $entry = AccountingJournal::create([
-                        'entry_no' => $entryNo,
-                        'entry_date' => $closingDate,
-                        'description' => "Year-End Closing - {$account->name} ({$year})",
-                        'office_id' => null,
-                        'created_by' => auth()->id(),
-                        'status' => 'POSTED',
-                    ]);
-
-                    if ($balance > 0) {
-                        JournalEntryLine::create([
-                            'journal_entry_id' => $entry->id,
-                            'line_no' => 1,
-                            'gl_account_id' => $account->id,
-                            'description' => "Close {$account->name}",
-                            'local_debit' => $balance,
-                            'local_credit' => 0,
-                        ]);
-                        JournalEntryLine::create([
-                            'journal_entry_id' => $entry->id,
-                            'line_no' => 2,
-                            'gl_account_id' => $retainedEarnings->id,
-                            'description' => "Transfer to Retained Earnings",
-                            'local_debit' => 0,
-                            'local_credit' => $balance,
-                        ]);
-                    } else {
-                        $abs = abs($balance);
-                        JournalEntryLine::create([
-                            'journal_entry_id' => $entry->id,
-                            'line_no' => 1,
-                            'gl_account_id' => $retainedEarnings->id,
-                            'description' => "Transfer from Retained Earnings",
-                            'local_debit' => $abs,
-                            'local_credit' => 0,
-                        ]);
-                        JournalEntryLine::create([
-                            'journal_entry_id' => $entry->id,
-                            'line_no' => 2,
-                            'gl_account_id' => $account->id,
-                            'description' => "Close {$account->name}",
-                            'local_debit' => 0,
-                            'local_credit' => $abs,
-                        ]);
-                    }
-
-                    $totalRevenue += max(0, $balance);
-                    $entriesCreated++;
+            // Close Nominal Revenue Accounts (40101..40110)
+            $revenueAccounts = $accounts->where('group', 'Revenue');
+            foreach ($revenueAccounts as $acc) {
+                $balance = (float) ($acc['closing_balance'] ?? 0);
+                if (abs($balance) < 0.005) {
+                    continue;
                 }
+
+                $glId = $glIdMap[$acc['code']] ?? null;
+                if (!$glId) continue;
+
+                $entryNo = AccountingJournal::generateEntryNo();
+                $entry = AccountingJournal::create([
+                    'company_id'  => $companyId,
+                    'entry_no'    => $entryNo,
+                    'entry_date'  => $closingDate,
+                    'description' => "Year-End Closing - {$acc['name']} ({$year})",
+                    'remark'      => 'YEAR_END_CLOSING',
+                    'entry_type'  => 'CLOSING',
+                    'office_id'   => null,
+                    'created_by'  => auth()->id(),
+                    'status'      => 'POSTED',
+                ]);
+
+                if ($balance > 0) {
+                    // Normal Revenue (net credit): Dr Revenue to zero out, Cr Retained Earnings
+                    JournalEntryLine::create([
+                        'journal_entry_id' => $entry->id,
+                        'line_no'          => 1,
+                        'gl_account_id'    => $glId,
+                        'description'      => "Close {$acc['name']}",
+                        'local_debit'      => $balance,
+                        'local_credit'     => 0,
+                    ]);
+                    JournalEntryLine::create([
+                        'journal_entry_id' => $entry->id,
+                        'line_no'          => 2,
+                        'gl_account_id'    => $retainedEarnings->id,
+                        'description'      => "Transfer Net Profit to Retained Earnings",
+                        'local_debit'      => 0,
+                        'local_credit'     => $balance,
+                    ]);
+                    $totalRevenue += $balance;
+                } else {
+                    // Abnormal Revenue (net debit): Cr Revenue to zero out, Dr Retained Earnings
+                    $abs = abs($balance);
+                    JournalEntryLine::create([
+                        'journal_entry_id' => $entry->id,
+                        'line_no'          => 1,
+                        'gl_account_id'    => $retainedEarnings->id,
+                        'description'      => "Transfer from Retained Earnings",
+                        'local_debit'      => $abs,
+                        'local_credit'     => 0,
+                    ]);
+                    JournalEntryLine::create([
+                        'journal_entry_id' => $entry->id,
+                        'line_no'          => 2,
+                        'gl_account_id'    => $glId,
+                        'description'      => "Close {$acc['name']}",
+                        'local_debit'      => 0,
+                        'local_credit'     => $abs,
+                    ]);
+                    $totalRevenue -= $abs;
+                }
+
+                $entriesCreated++;
             }
 
-            foreach ($expenseAccounts as $account) {
-                $balance = $this->getAccountBalance($account->id, $startDate, $endDate);
-                if ($balance != 0) {
-                    $entryNo = AccountingJournal::generateEntryNo();
-                    $entry = AccountingJournal::create([
-                        'entry_no' => $entryNo,
-                        'entry_date' => $closingDate,
-                        'description' => "Year-End Closing - {$account->name} ({$year})",
-                        'office_id' => null,
-                        'created_by' => auth()->id(),
-                        'status' => 'POSTED',
-                    ]);
-
-                    $abs = abs($balance);
-                    if ($balance > 0) {
-                        JournalEntryLine::create([
-                            'journal_entry_id' => $entry->id,
-                            'line_no' => 1,
-                            'gl_account_id' => $retainedEarnings->id,
-                            'description' => "Transfer from Retained Earnings",
-                            'local_debit' => $abs,
-                            'local_credit' => 0,
-                        ]);
-                        JournalEntryLine::create([
-                            'journal_entry_id' => $entry->id,
-                            'line_no' => 2,
-                            'gl_account_id' => $account->id,
-                            'description' => "Close {$account->name}",
-                            'local_debit' => 0,
-                            'local_credit' => $abs,
-                        ]);
-                    } else {
-                        JournalEntryLine::create([
-                            'journal_entry_id' => $entry->id,
-                            'line_no' => 1,
-                            'gl_account_id' => $account->id,
-                            'description' => "Close {$account->name}",
-                            'local_debit' => $abs,
-                            'local_credit' => 0,
-                        ]);
-                        JournalEntryLine::create([
-                            'journal_entry_id' => $entry->id,
-                            'line_no' => 2,
-                            'gl_account_id' => $retainedEarnings->id,
-                            'description' => "Transfer to Retained Earnings",
-                            'local_debit' => 0,
-                            'local_credit' => $abs,
-                        ]);
-                    }
-
-                    $totalExpense += max(0, $balance);
-                    $entriesCreated++;
+            // Close Nominal Expense Accounts (50101..50116)
+            $expenseAccounts = $accounts->where('group', 'Expenses');
+            foreach ($expenseAccounts as $acc) {
+                $balance = (float) ($acc['closing_balance'] ?? 0);
+                if (abs($balance) < 0.005) {
+                    continue;
                 }
+
+                $glId = $glIdMap[$acc['code']] ?? null;
+                if (!$glId) continue;
+
+                $entryNo = AccountingJournal::generateEntryNo();
+                $entry = AccountingJournal::create([
+                    'company_id'  => $companyId,
+                    'entry_no'    => $entryNo,
+                    'entry_date'  => $closingDate,
+                    'description' => "Year-End Closing - {$acc['name']} ({$year})",
+                    'remark'      => 'YEAR_END_CLOSING',
+                    'entry_type'  => 'CLOSING',
+                    'office_id'   => null,
+                    'created_by'  => auth()->id(),
+                    'status'      => 'POSTED',
+                ]);
+
+                if ($balance > 0) {
+                    // Normal Expense (net debit): Dr Retained Earnings, Cr Expense to zero out
+                    JournalEntryLine::create([
+                        'journal_entry_id' => $entry->id,
+                        'line_no'          => 1,
+                        'gl_account_id'    => $retainedEarnings->id,
+                        'description'      => "Transfer to Retained Earnings",
+                        'local_debit'      => $balance,
+                        'local_credit'     => 0,
+                    ]);
+                    JournalEntryLine::create([
+                        'journal_entry_id' => $entry->id,
+                        'line_no'          => 2,
+                        'gl_account_id'    => $glId,
+                        'description'      => "Close {$acc['name']}",
+                        'local_debit'      => 0,
+                        'local_credit'     => $balance,
+                    ]);
+                    $totalExpense += $balance;
+                } else {
+                    // Abnormal Expense (net credit): Dr Expense to zero out, Cr Retained Earnings
+                    $abs = abs($balance);
+                    JournalEntryLine::create([
+                        'journal_entry_id' => $entry->id,
+                        'line_no'          => 1,
+                        'gl_account_id'    => $glId,
+                        'description'      => "Close {$acc['name']}",
+                        'local_debit'      => $abs,
+                        'local_credit'     => 0,
+                    ]);
+                    JournalEntryLine::create([
+                        'journal_entry_id' => $entry->id,
+                        'line_no'          => 2,
+                        'gl_account_id'    => $retainedEarnings->id,
+                        'description'      => "Transfer from Retained Earnings",
+                        'local_debit'      => 0,
+                        'local_credit'     => $abs,
+                    ]);
+                    $totalExpense -= $abs;
+                }
+
+                $entriesCreated++;
             }
 
             YearEndClosing::create([
-                'fiscal_year' => $year,
-                'closing_date' => $closingDate,
-                'action' => 'CLOSE',
-                'office_id' => null,
-                'created_by' => auth()->id(),
-                'summary' => json_encode([
-                    'total_revenue' => $totalRevenue,
-                    'total_expense' => $totalExpense,
-                    'net_income' => $totalRevenue - $totalExpense,
+                'company_id'      => $companyId,
+                'fiscal_year'     => $year,
+                'closing_date'    => $closingDate,
+                'action'          => 'CLOSE',
+                'office_id'       => null,
+                'created_by'      => auth()->id() ?? 1,
+                'summary'         => json_encode([
+                    'total_revenue'   => round($totalRevenue, 2),
+                    'total_expense'   => round($totalExpense, 2),
+                    'net_income'      => round($totalRevenue - $totalExpense, 2),
                     'entries_created' => $entriesCreated,
                 ]),
                 'entries_created' => $entriesCreated,
             ]);
 
-            \DB::commit();
+            DB::commit();
 
             return response()->json([
-                'success' => true,
-                'message' => "Year-End Closing for {$year} completed. {$entriesCreated} journal entries created.",
+                'success'         => true,
+                'message'         => "Year-End Closing for {$year} completed. {$entriesCreated} journal entries created.",
                 'entries_created' => $entriesCreated,
             ]);
         } catch (\Exception $e) {
-            \DB::rollBack();
-            return response()->json(['success' => false, 'message' => 'Error: ' . $e->getMessage()]);
+            DB::rollBack();
+            return response()->json(['success' => false, 'message' => \App\Services\SafeError::message($e, 'Year-End Closing failed.')], 500);
         }
     }
 
@@ -319,70 +388,111 @@ class YearEndClosingController extends Controller
             'fiscal_year' => 'required|integer|min:2000|max:2100',
         ]);
 
-        $companyId = auth()->user()->company_id ?? null;
-        $year = $request->fiscal_year;
+        $companyId = $this->getCompanyId();
+        $year = (int) $request->fiscal_year;
         $closingDate = "{$year}-12-31";
 
-        $lastClose = YearEndClosing::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
+        // 1. Respect AccountingBlockDate
+        if (AccountingBlockDate::isDateBlocked($closingDate, null, $companyId)) {
+            return response()->json([
+                'success' => false,
+                'message' => "Cannot cancel year-end closing: {$closingDate} is locked by Accounting Block Date policy.",
+            ], 422);
+        }
+
+        // 2. Verify active closing exists
+        $lastClose = YearEndClosing::where('company_id', $companyId)
             ->where('fiscal_year', $year)
+            ->orderByDesc('id')
+            ->first();
+
+        if (!$lastClose || $lastClose->action !== 'CLOSE') {
+            return response()->json(['success' => false, 'message' => "No active closing found for year {$year}."], 422);
+        }
+
+        // 3. Block cancellation if a subsequent fiscal year remains closed
+        $subsequentClosed = YearEndClosing::where('company_id', $companyId)
+            ->where('fiscal_year', '>', $year)
             ->where('action', 'CLOSE')
-            ->orderByDesc('created_at')
-            ->first();
-        if (!$lastClose) {
-            return response()->json(['success' => false, 'message' => "No closing found for year {$year}."]);
+            ->exists();
+
+        if ($subsequentClosed) {
+            return response()->json([
+                'success' => false,
+                'message' => "Cannot cancel closing for {$year} while a subsequent fiscal year remains closed.",
+            ], 422);
         }
 
-        $lastCancel = YearEndClosing::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
-            ->where('fiscal_year', $year)
-            ->where('action', 'CANCEL')
-            ->orderByDesc('created_at')
-            ->first();
-        if ($lastCancel && $lastCancel->created_at->gt($lastClose->created_at)) {
-            return response()->json(['success' => false, 'message' => "Year {$year} closing is already cancelled."]);
-        }
-
-        \DB::beginTransaction();
+        DB::beginTransaction();
 
         try {
-            $closingEntries = AccountingJournal::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
-                ->where('description', 'LIKE', "%Year-End Closing%({$year})%")
+            $closingEntries = AccountingJournal::where('company_id', $companyId)
+                ->where('entry_type', 'CLOSING')
                 ->where('entry_date', $closingDate)
+                ->where('status', 'POSTED')
+                ->with('lines')
                 ->get();
 
+            $reversalsCreated = 0;
             foreach ($closingEntries as $entry) {
-                $entry->update(['status' => 'VOIDED']);
+                $reversalEntry = AccountingJournal::create([
+                    'company_id'  => $entry->company_id,
+                    'entry_no'    => AccountingJournal::generateEntryNo(),
+                    'entry_date'  => $closingDate,
+                    'description' => "Reversal of " . $entry->description,
+                    'remark'      => 'YEAR_END_CLOSING_REVERSAL',
+                    'entry_type'  => 'REVERSAL',
+                    'office_id'   => $entry->office_id,
+                    'created_by'  => auth()->id(),
+                    'status'      => 'POSTED',
+                ]);
+
+                foreach ($entry->lines as $line) {
+                    JournalEntryLine::create([
+                        'journal_entry_id' => $reversalEntry->id,
+                        'line_no'          => $line->line_no,
+                        'gl_account_id'    => $line->gl_account_id,
+                        'description'      => "Reversal: " . $line->description,
+                        'local_debit'      => $line->local_credit,
+                        'local_credit'     => $line->local_debit,
+                    ]);
+                }
+
+                $reversalsCreated++;
             }
 
             YearEndClosing::create([
-                'fiscal_year' => $year,
-                'closing_date' => $closingDate,
-                'action' => 'CANCEL',
-                'office_id' => null,
-                'created_by' => auth()->id(),
-                'summary' => json_encode(['voided_entries' => $closingEntries->count()]),
-                'entries_created' => 0,
+                'company_id'      => $companyId,
+                'fiscal_year'     => $year,
+                'closing_date'    => $closingDate,
+                'action'          => 'CANCEL',
+                'office_id'       => null,
+                'created_by'      => auth()->id() ?? 1,
+                'summary'         => json_encode(['reversals_created' => $reversalsCreated]),
+                'entries_created' => $reversalsCreated,
             ]);
 
-            \DB::commit();
+            DB::commit();
 
             return response()->json([
                 'success' => true,
-                'message' => "Year-End Closing for {$year} has been cancelled. {$closingEntries->count()} entries voided.",
+                'message' => "Year-End Closing for {$year} has been cancelled. {$reversalsCreated} reversing entries posted.",
             ]);
         } catch (\Exception $e) {
-            \DB::rollBack();
-            return response()->json(['success' => false, 'message' => 'Error: ' . $e->getMessage()]);
+            DB::rollBack();
+            return response()->json(['success' => false, 'message' => \App\Services\SafeError::message($e, 'Year-End Closing failed.')], 500);
         }
     }
 
     public function detail(Request $request, $id)
     {
-        $companyId = auth()->user()->company_id ?? null;
-        $closing = YearEndClosing::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
+        $companyId = $this->getCompanyId();
+        $closing = YearEndClosing::where('company_id', $companyId)
             ->with(['office', 'creator'])
             ->findOrFail($id);
-        $entries = AccountingJournal::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
-            ->where('description', 'LIKE', "%Year-End Closing%")
+
+        $entries = AccountingJournal::where('company_id', $companyId)
+            ->whereIn('entry_type', ['CLOSING', 'REVERSAL'])
             ->where('entry_date', $closing->closing_date)
             ->get();
 
@@ -392,7 +502,7 @@ class YearEndClosingController extends Controller
                 'id' => $closing->id,
                 'fiscal_year' => $closing->fiscal_year,
                 'action' => $closing->action,
-                'closing_date' => $closing->closing_date->format('m-d-Y'),
+                'closing_date' => $closing->closing_date?->format('m-d-Y') ?? (string) $closing->closing_date,
                 'entries_created' => $closing->entries_created,
                 'summary' => json_decode($closing->summary, true),
             ],
@@ -400,31 +510,46 @@ class YearEndClosingController extends Controller
                 'entry_no' => $e->entry_no,
                 'description' => $e->description,
                 'status' => $e->status,
+                'entry_type' => $e->entry_type,
             ]),
         ]);
     }
 
-    private function getAccountBalance($accountId, $startDate, $endDate)
+    /**
+     * Find all prior fiscal years that contain posted operational or journal transactions.
+     */
+    protected function getYearsWithActivityBefore($companyId, int $targetYear): array
     {
-        $companyId = auth()->user()->company_id ?? null;
-        $debits = JournalEntryLine::where('gl_account_id', $accountId)
-            ->whereHas('journalEntry', function ($q) use ($startDate, $endDate, $companyId) {
-                $q->where('entry_date', '>=', $startDate)
-                  ->where('entry_date', '<=', $endDate)
-                  ->where('status', 'POSTED')
-                  ->when($companyId, fn($cq) => $cq->whereHas('creator', fn($c) => $c->where('company_id', $companyId)));
-            })
-            ->sum('local_debit');
+        $invYears = DB::table('invoices')
+            ->where('company_id', $companyId)
+            ->whereNull('deleted_at')
+            ->whereNotNull('invoice_date')
+            ->selectRaw('DISTINCT YEAR(invoice_date) as yr')
+            ->pluck('yr')
+            ->all();
 
-        $credits = JournalEntryLine::where('gl_account_id', $accountId)
-            ->whereHas('journalEntry', function ($q) use ($startDate, $endDate, $companyId) {
-                $q->where('entry_date', '>=', $startDate)
-                  ->where('entry_date', '<=', $endDate)
-                  ->where('status', 'POSTED')
-                  ->when($companyId, fn($cq) => $cq->whereHas('creator', fn($c) => $c->where('company_id', $companyId)));
-            })
-            ->sum('local_credit');
+        $payYears = DB::table('payments')
+            ->where('company_id', $companyId)
+            ->whereNull('deleted_at')
+            ->whereNull('void_date')
+            ->whereNull('cancelled_at')
+            ->whereNotNull('payment_date')
+            ->selectRaw('DISTINCT YEAR(payment_date) as yr')
+            ->pluck('yr')
+            ->all();
 
-        return $debits - $credits;
+        $jeYears = DB::table('journal_entries')
+            ->where('company_id', $companyId)
+            ->whereNull('deleted_at')
+            ->where('status', 'POSTED')
+            ->whereNotNull('entry_date')
+            ->selectRaw('DISTINCT YEAR(entry_date) as yr')
+            ->pluck('yr')
+            ->all();
+
+        $allYears = array_unique(array_merge($invYears, $payYears, $jeYears));
+        sort($allYears);
+
+        return array_values(array_filter($allYears, fn($y) => (int) $y < $targetYear && (int) $y > 1900));
     }
 }

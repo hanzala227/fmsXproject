@@ -5,6 +5,7 @@ namespace App\Http\Requests;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Validation\Rule;
 use App\Rules\IataMawbRule;
 use App\Support\AirTactWeight;
 
@@ -52,8 +53,14 @@ class StoreAirExportRequest extends FormRequest
 
     public function rules()
     {
+        $companyId = auth()->user()?->company_id ?? 1;
+
         return [
-            'file_no' => 'required|string|unique:air_exports,file_no',
+            'file_no' => [
+                'required',
+                'string',
+                Rule::unique('air_exports', 'file_no')->where(fn($q) => $q->where('company_id', $companyId)),
+            ],
             'mawb_no' => ['nullable', 'string', new IataMawbRule()],
             'booking_no' => 'nullable|string',
             'post_date' => 'nullable|date',

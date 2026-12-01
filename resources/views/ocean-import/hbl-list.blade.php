@@ -681,11 +681,16 @@
         var ids = getSelectedIds();
         if (!ids.length) { showToast('error', 'Please select at least one HBL'); return; }
         if (ids.length > 1) { showToast('error', 'Please select only one HBL for Arrival Notice'); return; }
-        showToast('info', 'Opening shipment details...');
+        showToast('info', 'Opening Arrival Notice...');
         var checked = document.querySelectorAll('.row-check:checked');
-        var row = checked[0].closest('tr');
-        var shipmentId = row?.dataset?.shipmentId;
-        if (shipmentId) { window.open('/ocean-import/' + shipmentId + '/edit', '_blank'); } else { showToast('error', 'Cannot find shipment ID'); }
+        var row = checked[0].closest('tr[data-shipment-id]');
+        var shipmentId = row ? row.dataset.shipmentId : null;
+        var hblId = ids[0];
+        if (shipmentId) {
+            window.open('/ocean-import/' + shipmentId + '/batch-print-view?hbl_ids=' + hblId, '_blank');
+        } else {
+            showToast('error', 'Cannot find shipment ID for selected HBL');
+        }
     }
 
     /* ================================================================

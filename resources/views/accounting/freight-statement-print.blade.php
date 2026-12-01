@@ -57,6 +57,34 @@
         <span style="margin-left:20px;">STATEMENT PERIOD:</span> {{ $asOfDate }} (As of Today)
     </div>
 
+    @if(count($currencyTotals ?? []) > 1)
+    <div style="margin-bottom:12px;">
+        <div style="font-size:10px;font-weight:700;text-transform:uppercase;margin-bottom:4px;color:#1e293b;">Currency Summary (Original Currency Totals)</div>
+        <table style="width:auto;min-width:440px;margin-bottom:10px;">
+            <thead>
+                <tr>
+                    <th style="padding:4px 8px;">Currency</th>
+                    <th style="padding:4px 8px;text-align:right;">DRI/AR(+)</th>
+                    <th style="padding:4px 8px;text-align:right;">CRI/AP(-)</th>
+                    <th style="padding:4px 8px;text-align:right;">Paid</th>
+                    <th style="padding:4px 8px;text-align:right;">Balance</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($currencyTotals as $ct)
+                <tr>
+                    <td style="padding:4px 8px;font-weight:700;">{{ $ct['currency'] }}</td>
+                    <td class="num" style="padding:4px 8px;">{{ number_format($ct['dr'], 2) }}</td>
+                    <td class="num" style="padding:4px 8px;">{{ number_format($ct['cr'], 2) }}</td>
+                    <td class="num" style="padding:4px 8px;">{{ number_format($ct['paid'], 2) }}</td>
+                    <td class="num" style="padding:4px 8px;font-weight:700;">{{ number_format($ct['balance'], 2) }}</td>
+                </tr>
+                @endforeach
+            </tbody>
+        </table>
+    </div>
+    @endif
+
     <table>
         <thead>
             <tr>
@@ -86,7 +114,7 @@
                     @endif
                     <td>{{ $row['mbl_no'] }}</td>
                     <td>{{ $row['hbl_no'] }}</td>
-                    <td>{{ $row['currency'] }}</td>
+                    <td>{{ $row['currency'] ?? 'USD' }}</td>
                     <td class="num">{{ $row['dr_amount'] ? number_format($row['dr_amount'], 2) : '' }}</td>
                     <td class="num">{{ $row['cr_amount'] ? number_format($row['cr_amount'], 2) : '' }}</td>
                     <td class="num">{{ $row['paid_amount'] ? number_format($row['paid_amount'], 2) : '' }}</td>
@@ -98,8 +126,8 @@
                 </tr>
             @endforelse
             <tr class="grand-total">
-                <td colspan="{{ $showBookingNumber === '1' ? 6 : 5 }}" style="text-align:right;">TOTAL (BALANCE)</td>
-                <td></td>
+                <td colspan="{{ $showBookingNumber === '1' ? 6 : 5 }}" style="text-align:right;">TOTAL ({{ $summary['currency'] ?? 'USD' }})</td>
+                <td>{{ !empty($summary['is_multi_currency']) ? 'USD' : ($summary['currency'] ?? 'USD') }}</td>
                 <td class="num">{{ number_format($summary['total_dr'] ?? 0, 2) }}</td>
                 <td class="num">{{ number_format($summary['total_cr'] ?? 0, 2) }}</td>
                 <td class="num">{{ number_format($summary['total_paid'] ?? 0, 2) }}</td>
@@ -107,27 +135,6 @@
             </tr>
         </tbody>
     </table>
-
-    @if(count($currencyTotals) > 0)
-    <div class="currency-sum">
-        <table>
-            <thead>
-                <tr><th style="text-align:left;">Currency</th><th>DRI/AR(+)</th><th>CRI/AP(-)</th><th>Paid</th><th>Balance</th></tr>
-            </thead>
-            <tbody>
-                @foreach($currencyTotals as $ct)
-                <tr>
-                    <td class="cl">{{ $ct['currency'] }}</td>
-                    <td>{{ number_format($ct['dr'], 2) }}</td>
-                    <td>{{ number_format($ct['cr'], 2) }}</td>
-                    <td>{{ number_format($ct['paid'], 2) }}</td>
-                    <td>{{ number_format($ct['balance'], 2) }}</td>
-                </tr>
-                @endforeach
-            </tbody>
-        </table>
-    </div>
-    @endif
 
     <div class="footer">
         Freight Statement &middot; As of: {{ $asOfDate }} &middot; Generated: {{ now()->format('Y-m-d H:i:s') }}

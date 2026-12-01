@@ -129,9 +129,9 @@
                                     </select>
                                 </div>
                             </div>
-                            <div class="form-group-gf"><label class="form-label-gf"><span style="color:red;">*</span> Invoice No.</label>
+                            <div class="form-group-gf"><label class="form-label-gf">Invoice No.</label>
                                 <div class="form-input-container">
-                                    <input type="text" name="invoice_no" class="form-control-gf" x-model="form.invoice_no" required>
+                                    <div class="form-control-gf" style="background:#f1f5f9;color:#64748b;font-weight:600;display:flex;align-items:center;">{{ $editMode ? ($ga_expense->invoice_no ?? 'DRAFT') : '(Auto-generated on save)' }}</div>
                                 </div>
                             </div>
                             <div class="form-group-gf"><label class="form-label-gf">Payable To Invoice No.</label>
@@ -416,7 +416,7 @@
                 form: {
                     payable_to: '{{ old("payable_to", $editMode ? ($ga_expense->payable_to ?? "") : "") }}',
                     bill_to_id: '{{ old("bill_to_id", $editMode ? ($ga_expense->bill_to_id ?? "") : "") }}',
-                    invoice_no: '{{ old("invoice_no", $editMode ? ($ga_expense->invoice_no ?? "") : "INF-" . date("ymdHis")) }}',
+                    invoice_no: '{{ old("invoice_no", $editMode ? ($ga_expense->invoice_no ?? "") : "") }}',
                     invoice_date: '{{ old("invoice_date", $editMode && $ga_expense->invoice_date ? $ga_expense->invoice_date->format("Y-m-d") : date("Y-m-d")) }}',
                     due_date: '{{ old("due_date", $editMode && $ga_expense->due_date ? $ga_expense->due_date->format("Y-m-d") : date("Y-m-d", strtotime("+30 days"))) }}',
                     office_id: '{{ old("office_id", ($editMode && isset($ga_expense->office_id)) ? $ga_expense->office_id : (auth()->user()->assigned_office_id ?? "")) }}',
@@ -497,7 +497,6 @@
                     let missing = [];
                     if (!this.form.payable_to) { missing.push('Payable To (Type)'); valid = false; }
                     if (!this.form.bill_to_id) { missing.push('Payable To'); valid = false; }
-                    if (!this.form.invoice_no || !this.form.invoice_no.trim()) { missing.push('Invoice No.'); valid = false; }
                     if (!this.form.invoice_date) { missing.push('Post Date'); valid = false; }
                     if (!this.form.total_amount || parseFloat(this.form.total_amount) <= 0) { missing.push('Amount'); valid = false; }
                     if (!this.form.office_id) { missing.push('Office'); valid = false; }

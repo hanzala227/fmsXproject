@@ -264,10 +264,11 @@
                 </button>
 
                 <button type="button" 
-                        @click="openCenterMapModal()"
-                        title="Open fullscreen map"
+                        @click="toggleFullscreen()"
+                        title="Toggle fullscreen tracking view"
                         style="height: 34px; padding: 0 10px; background: #ffffff; border: 1px solid #cbd5e1; color: #475569; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;">
-                    <i class="fa fa-arrows-alt"></i> Fullscreen
+                    <i class="fa" :class="isFullscreen ? 'fa-compress' : 'fa-arrows-alt'"></i>
+                    <span x-text="isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'"></span>
                 </button>
 
                 <button type="button" 
@@ -301,43 +302,57 @@
 
                         <!-- Vertical Stepper List (Flexbox Layout: Zero Text Overlap!) -->
                         <div style="position: relative; padding: 6px 0;">
-                            <!-- Vertical continuous connecting track line -->
-                            <div style="position: absolute; left: 14px; top: 14px; bottom: 22px; width: 2px; background: #e2e8f0; z-index: 1;"></div>
-
-                            <template x-for="(st, sIdx) in getJourneySteps()" :key="sIdx">
-                                <div style="display: flex; align-items: flex-start; gap: 16px; position: relative; z-index: 2; margin-bottom: 24px;">
-                                    
-                                    <!-- Marker Column: 30px width centered on line at 14px -->
-                                    <div style="width: 30px; display: flex; justify-content: center; align-items: center; flex-shrink: 0; padding-top: 2px;">
-                                        <template x-if="st.type === 'vessel'">
-                                            <div style="width: 30px; height: 30px; border-radius: 50%; background: #ea580c; color: #ffffff; display: flex; align-items: center; justify-content: center; font-size: 13px; box-shadow: 0 0 0 5px #ffedd5;">
-                                                <i class="fa fa-ship"></i>
-                                            </div>
-                                        </template>
-                                        <template x-if="st.type !== 'vessel' && st.status === 'completed'">
-                                            <div style="width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid #f97316; background: #ffffff; box-shadow: 0 0 0 3px #ffffff;"></div>
-                                        </template>
-                                        <template x-if="st.type !== 'vessel' && st.status !== 'completed'">
-                                            <div style="width: 16px; height: 16px; border-radius: 50%; border: 2px solid #cbd5e1; background: #ffffff; box-shadow: 0 0 0 3px #ffffff;"></div>
-                                        </template>
+                            <template x-if="getJourneySteps().length === 0">
+                                <div style="padding: 30px 16px; text-align: center; color: #64748b;">
+                                    <div style="width: 44px; height: 44px; border-radius: 50%; background: #f8fafc; border: 1px solid #e2e8f0; color: #94a3b8; display: inline-flex; align-items: center; justify-content: center; font-size: 18px; margin-bottom: 10px;">
+                                        <i class="fa fa-map-marker"></i>
                                     </div>
+                                    <div style="font-size: 13px; font-weight: 700; color: #0f172a;">Awaiting Carrier Milestones</div>
+                                    <div style="font-size: 11px; color: #94a3b8; margin-top: 4px; line-height: 1.4;">Carrier telemetry will appear once container is manifested and processed through port gates.</div>
+                                </div>
+                            </template>
 
-                                    <!-- Text Column: Separated cleanly with no overlap -->
-                                    <div style="flex: 1; min-width: 0;">
-                                        <template x-if="st.type === 'vessel'">
-                                            <div style="font-size: 14px; font-weight: 800; color: #ea580c; line-height: 1.4; padding-top: 5px;" x-text="st.label"></div>
-                                        </template>
+                            <template x-if="getJourneySteps().length > 0">
+                                <div style="position: relative;">
+                                    <!-- Vertical continuous connecting track line -->
+                                    <div style="position: absolute; left: 14px; top: 14px; bottom: 22px; width: 2px; background: #e2e8f0; z-index: 1;"></div>
 
-                                        <template x-if="st.type !== 'vessel'">
-                                            <div>
-                                                <div style="font-size: 11px; font-weight: 600; color: #64748b; line-height: 1.2; text-transform: capitalize;" x-text="st.label"></div>
-                                                <div style="font-size: 14px; font-weight: 700; color: #0f172a; margin-top: 2px; display: flex; align-items: center; gap: 8px;">
-                                                    <span x-text="st.flag" style="font-size: 16px;"></span>
-                                                    <span x-text="st.city"></span>
-                                                </div>
+                                    <template x-for="(st, sIdx) in getJourneySteps()" :key="sIdx">
+                                        <div style="display: flex; align-items: flex-start; gap: 16px; position: relative; z-index: 2; margin-bottom: 24px;">
+                                            
+                                            <!-- Marker Column: 30px width centered on line at 14px -->
+                                            <div style="width: 30px; display: flex; justify-content: center; align-items: center; flex-shrink: 0; padding-top: 2px;">
+                                                <template x-if="st.type === 'vessel'">
+                                                    <div style="width: 30px; height: 30px; border-radius: 50%; background: #ea580c; color: #ffffff; display: flex; align-items: center; justify-content: center; font-size: 13px; box-shadow: 0 0 0 5px #ffedd5;">
+                                                        <i class="fa fa-ship"></i>
+                                                    </div>
+                                                </template>
+                                                <template x-if="st.type !== 'vessel' && st.status === 'completed'">
+                                                    <div style="width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid #f97316; background: #ffffff; box-shadow: 0 0 0 3px #ffffff;"></div>
+                                                </template>
+                                                <template x-if="st.type !== 'vessel' && st.status !== 'completed'">
+                                                    <div style="width: 16px; height: 16px; border-radius: 50%; border: 2px solid #cbd5e1; background: #ffffff; box-shadow: 0 0 0 3px #ffffff;"></div>
+                                                </template>
                                             </div>
-                                        </template>
-                                    </div>
+
+                                            <!-- Text Column: Separated cleanly with no overlap -->
+                                            <div style="flex: 1; min-width: 0;">
+                                                <template x-if="st.type === 'vessel'">
+                                                    <div style="font-size: 14px; font-weight: 800; color: #ea580c; line-height: 1.4; padding-top: 5px;" x-text="st.label"></div>
+                                                </template>
+
+                                                <template x-if="st.type !== 'vessel'">
+                                                    <div>
+                                                        <div style="font-size: 11px; font-weight: 600; color: #64748b; line-height: 1.2; text-transform: capitalize;" x-text="st.label"></div>
+                                                        <div style="font-size: 14px; font-weight: 700; color: #0f172a; margin-top: 2px; display: flex; align-items: center; gap: 8px;">
+                                                            <span x-text="st.flag" style="font-size: 16px;"></span>
+                                                            <span x-text="st.city"></span>
+                                                        </div>
+                                                    </div>
+                                                </template>
+                                            </div>
+                                        </div>
+                                    </template>
                                 </div>
                             </template>
                         </div>
@@ -424,26 +439,38 @@
 
                     <!-- Verified Event Timeline -->
                     <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 18px; max-height: 380px; overflow-y: auto;">
-                        <div style="position: relative; padding-left: 20px;">
-                            <div style="position: absolute; left: 6px; top: 8px; bottom: 8px; width: 2px; background: #e2e8f0;"></div>
-                            <template x-for="(evt, idx) in events" :key="idx">
-                                <div style="position: relative; margin-bottom: 14px;">
-                                    <div style="position: absolute; left: -20px; top: 10px; width: 12px; height: 12px; border-radius: 50%; background: #ffffff; border: 2.5px solid; z-index: 2;"
-                                         :style="'border-color:' + (evt.event_classifier === 'ACT' ? '#10b981' : '#3b82f6') + '; box-shadow: 0 0 0 2px ' + (evt.event_classifier === 'ACT' ? '#dcfce7' : '#dbeafe') + ';'">
-                                    </div>
-                                    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
-                                        <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 4px; gap: 6px;">
-                                            <strong style="font-size: 12px; color: #0f172a;" x-text="evt.title"></strong>
-                                            <span style="font-size: 9px; padding: 1px 6px; border-radius: 4px; font-weight: 800;"
-                                                  :style="evt.event_classifier === 'ACT' ? 'background: #dcfce7; color: #166534;' : 'background: #fef9c3; color: #854d0e;'"
-                                                  x-text="evt.event_classifier === 'ACT' ? 'ACTUAL' : 'ESTIMATED'"></span>
-                                        </div>
-                                        <div style="font-size: 11px; color: #475569; line-height: 1.35; margin-bottom: 4px;" x-text="evt.description || 'Status update logged.'"></div>
-                                        <div style="font-size: 10px; color: #64748b; font-family: monospace;" x-text="formatDateTime(evt.event_date_time)"></div>
-                                    </div>
+                        <template x-if="!events || events.length === 0">
+                            <div style="padding: 30px 16px; text-align: center; color: #64748b;">
+                                <div style="width: 44px; height: 44px; border-radius: 50%; background: #f8fafc; border: 1px solid #e2e8f0; color: #94a3b8; display: inline-flex; align-items: center; justify-content: center; font-size: 18px; margin-bottom: 10px;">
+                                    <i class="fa fa-clock-o"></i>
                                 </div>
-                            </template>
-                        </div>
+                                <div style="font-size: 13px; font-weight: 700; color: #0f172a;">No Carrier Milestones Logged</div>
+                                <div style="font-size: 11px; color: #94a3b8; margin-top: 4px; line-height: 1.4;">Real-time DCSA events will display here once recorded by carrier terminals.</div>
+                            </div>
+                        </template>
+
+                        <template x-if="events && events.length > 0">
+                            <div style="position: relative; padding-left: 20px;">
+                                <div style="position: absolute; left: 6px; top: 8px; bottom: 8px; width: 2px; background: #e2e8f0;"></div>
+                                <template x-for="(evt, idx) in events" :key="idx">
+                                    <div style="position: relative; margin-bottom: 14px;">
+                                        <div style="position: absolute; left: -20px; top: 10px; width: 12px; height: 12px; border-radius: 50%; background: #ffffff; border: 2.5px solid; z-index: 2;"
+                                             :style="'border-color:' + (evt.event_classifier === 'ACT' ? '#10b981' : '#3b82f6') + '; box-shadow: 0 0 0 2px ' + (evt.event_classifier === 'ACT' ? '#dcfce7' : '#dbeafe') + ';'">
+                                        </div>
+                                        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
+                                            <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 4px; gap: 6px;">
+                                                <strong style="font-size: 12px; color: #0f172a;" x-text="evt.title"></strong>
+                                                <span style="font-size: 9px; padding: 1px 6px; border-radius: 4px; font-weight: 800;"
+                                                      :style="evt.event_classifier === 'ACT' ? 'background: #dcfce7; color: #166534;' : 'background: #fef9c3; color: #854d0e;'"
+                                                      x-text="evt.event_classifier === 'ACT' ? 'ACTUAL' : 'ESTIMATED'"></span>
+                                            </div>
+                                            <div style="font-size: 11px; color: #475569; line-height: 1.35; margin-bottom: 4px;" x-text="evt.description || 'Status update logged.'"></div>
+                                            <div style="font-size: 10px; color: #64748b; font-family: monospace;" x-text="formatDateTime(evt.event_date_time)"></div>
+                                        </div>
+                                    </div>
+                                </template>
+                            </div>
+                        </template>
                     </div>
                 </div>
             </div>
@@ -606,7 +633,7 @@
                         </th>
                     </tr>
                 </thead>
-                <tbody>
+                <tbody id="tracking-table-body">
                     @forelse($trackings as $tr)
                         @php
                             $badge = $tr->status_badge;
@@ -828,6 +855,20 @@
                 </div>
 
                 <div style="margin-bottom: 14px;">
+                    <label style="display: block; font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase; margin-bottom: 4px;">Event Date &amp; Time</label>
+                    <input type="datetime-local" x-model="manualForm.event_date_time" style="width: 100%; height: 36px; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; box-sizing: border-box;">
+                </div>
+
+                <div style="margin-bottom: 14px;">
+                    <label style="display: block; font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase; margin-bottom: 4px;">Event Status</label>
+                    <select x-model="manualForm.event_classifier" style="width: 100%; height: 36px; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; box-sizing: border-box; background: #fff;">
+                        <option value="ACT">Actual (Completed)</option>
+                        <option value="EST">Estimated</option>
+                        <option value="PLN">Planned</option>
+                    </select>
+                </div>
+
+                <div style="margin-bottom: 14px;">
                     <label style="display: block; font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase; margin-bottom: 4px;">Description / Remarks</label>
                     <textarea x-model="manualForm.description" rows="3" placeholder="Enter notes or updates regarding this container..." style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; box-sizing: border-box;"></textarea>
                 </div>
@@ -851,6 +892,7 @@ function trackingCenterPage() {
         statusBadge: { bg: '#eff6ff', color: '#1e40af', label: 'BOOKED', step: 0 },
         isSyncing: false,
         isLoadingDetails: false,
+        isFullscreen: false,
         inpageMap: null,
         showCenterMapModal: false,
         centerModalMap: null,
@@ -860,11 +902,17 @@ function trackingCenterPage() {
             location_name: '',
             description: '',
             event_type: 'CUSTOMS',
-            event_classifier: 'ACT'
+            event_classifier: 'ACT',
+            event_date_time: new Date().toISOString().slice(0, 16)
         },
 
         initPage() {
             window.trackingCenterInstance = this;
+            document.addEventListener('fullscreenchange', () => {
+                const sec = document.getElementById('inpage-tracking-section');
+                this.isFullscreen = !!(document.fullscreenElement && sec && document.fullscreenElement === sec);
+                setTimeout(() => { if (this.inpageMap) this.inpageMap.invalidateSize(); }, 150);
+            });
             if (this.activeTrackingNumber) {
                 this.fetchTrackingDetails(this.activeTrackingNumber);
             }
@@ -910,9 +958,19 @@ function trackingCenterPage() {
             if (!number) return;
             this.isLoadingDetails = true;
             try {
-                const res = await fetch(`/api/tracking/details?tracking_number=${encodeURIComponent(number)}`, {
+                // Always pass carrier_code — critical for auto-detection to work on unknown prefixes
+                const params = new URLSearchParams({ tracking_number: number });
+                if (this.selectedCarrier) params.set('carrier_code', this.selectedCarrier);
+
+                const res = await fetch(`/api/tracking/details?${params}`, {
                     headers: { 'Accept': 'application/json' }
                 });
+                if (res.status === 419) {
+                    if (typeof showToast === 'function') {
+                        showToast('error', 'Your session has expired. Please refresh the page to continue.');
+                    }
+                    return;
+                }
                 const data = await res.json();
                 if (data.success && data.tracking) {
                     this.trackingData = data.tracking;
@@ -925,9 +983,17 @@ function trackingCenterPage() {
                         setTimeout(() => { this.initInPageMap(); }, 100);
                         setTimeout(() => { this.initInPageMap(); }, 350);
                     });
+                } else if (!data.success) {
+                    // Show error to user — previously this was silently lost
+                    if (typeof showToast === 'function') {
+                        showToast('error', data.message || 'Could not load tracking data. Please select the carrier and click Sync.');
+                    }
                 }
             } catch(e) {
                 console.error('Failed to load tracking details:', e);
+                if (typeof showToast === 'function') {
+                    showToast('error', 'Network error loading tracking. Please try again.');
+                }
             } finally {
                 this.isLoadingDetails = false;
             }
@@ -949,6 +1015,12 @@ function trackingCenterPage() {
                         carrier_code: this.selectedCarrier || undefined,
                     })
                 });
+                if (res.status === 419) {
+                    if (typeof showToast === 'function') {
+                        showToast('error', 'Your session has expired. Please refresh the page to continue.');
+                    }
+                    return;
+                }
                 const data = await res.json();
                 if (data.success) {
                     if (typeof showToast === 'function') {
@@ -965,9 +1037,9 @@ function trackingCenterPage() {
                             setTimeout(() => { this.initInPageMap(); }, 100);
                             setTimeout(() => { this.initInPageMap(); }, 350);
                         });
-                    } else {
-                        await this.fetchTrackingDetails(this.activeTrackingNumber);
                     }
+                    this.refreshTrackingList();
+                    // No else-branch: sync() always returns tracking — no second API call needed
                 } else {
                     if (typeof showToast === 'function') {
                         showToast('error', data.message || 'Tracking sync failed.');
@@ -983,9 +1055,44 @@ function trackingCenterPage() {
             }
         },
 
+        async refreshTrackingList() {
+            try {
+                const res = await fetch(window.location.href, {
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                });
+                if (!res.ok) return;
+                const html = await res.text();
+                const doc = new DOMParser().parseFromString(html, 'text/html');
+                const freshTbody = doc.getElementById('tracking-table-body');
+                const currentTbody = document.getElementById('tracking-table-body');
+                if (freshTbody && currentTbody) {
+                    currentTbody.innerHTML = freshTbody.innerHTML;
+                }
+            } catch (e) {
+                console.warn('Could not refresh tracking list:', e);
+            }
+        },
+
+        toggleFullscreen() {
+            const sec = document.getElementById('inpage-tracking-section');
+            if (!sec || !sec.requestFullscreen) {
+                this.openCenterMapModal();
+                return;
+            }
+            if (document.fullscreenElement) {
+                document.exitFullscreen().catch(() => {});
+            } else {
+                sec.requestFullscreen().catch(() => this.openCenterMapModal());
+            }
+        },
+
         async submitManualEvent() {
             if (!this.manualForm.title.trim()) {
                 alert('Please enter a milestone title.');
+                return;
+            }
+            if (!this.trackingData?.id && !this.activeTrackingNumber) {
+                if (typeof showToast === 'function') showToast('error', 'Please select or enter a tracking number first.');
                 return;
             }
             try {
@@ -997,18 +1104,40 @@ function trackingCenterPage() {
                         'Accept': 'application/json',
                     },
                     body: JSON.stringify({
-                        tracking_number: this.activeTrackingNumber,
+                        shipment_tracking_id: this.trackingData?.id || undefined,
+                        tracking_number: this.activeTrackingNumber || this.trackingData?.tracking_number || undefined,
+                        carrier_code: this.selectedCarrier || this.trackingData?.carrier_code || undefined,
+                        event_date_time: this.manualForm.event_date_time || new Date().toISOString(),
                         ...this.manualForm
                     })
                 });
+                if (res.status === 419) {
+                    if (typeof showToast === 'function') {
+                        showToast('error', 'Your session has expired. Please refresh the page to continue.');
+                    }
+                    return;
+                }
                 const data = await res.json();
                 if (data.success) {
                     this.showManualModal = false;
-                    this.manualForm = { title: '', location_name: '', description: '', event_type: 'CUSTOMS', event_classifier: 'ACT' };
-                    await this.fetchTrackingDetails(this.activeTrackingNumber);
+                    this.manualForm = { title: '', location_name: '', description: '', event_type: 'CUSTOMS', event_classifier: 'ACT', event_date_time: new Date().toISOString().slice(0, 16) };
+                    if (data.tracking) {
+                        this.trackingData = data.tracking;
+                    }
+                    if (Array.isArray(data.events)) {
+                        this.events = data.events;
+                    }
+                    if (typeof showToast === 'function') showToast('success', 'Event saved successfully.');
+                    this.refreshTrackingList();
+                    if (this.activeTrackingNumber) {
+                        await this.fetchTrackingDetails(this.activeTrackingNumber);
+                    }
+                } else {
+                    if (typeof showToast === 'function') showToast('error', data.message || 'Failed to save event.');
                 }
             } catch(e) {
                 console.error('Error saving manual event:', e);
+                if (typeof showToast === 'function') showToast('error', 'Network error. Please try again.');
             }
         },
 
@@ -1016,7 +1145,8 @@ function trackingCenterPage() {
             if (this.trackingData && this.trackingData.carrier_badge) {
                 return this.trackingData.carrier_badge;
             }
-            const c = (this.selectedCarrier || (this.trackingData ? this.trackingData.carrier_code : '') || 'MSCU').toUpperCase();
+            // No hardcoded default — unknown carrier shows neutral badge with actual code
+            const c = (this.selectedCarrier || (this.trackingData ? this.trackingData.carrier_code : '') || '').toUpperCase();
             const map = {
                 'MSCU': { name: 'MSC', short: 'msc', bg: '#ffcc00', color: '#000000', border: '#eab308' },
                 'MAEU': { name: 'Maersk', short: 'maersk', bg: '#002444', color: '#ffffff', border: '#002444' },
@@ -1030,6 +1160,7 @@ function trackingCenterPage() {
                 'ZIMU': { name: 'ZIM', short: 'zim', bg: '#1e3a8a', color: '#ffffff', border: '#1e3a8a' },
                 'WHLC': { name: 'Wan Hai', short: 'whl', bg: '#0284c7', color: '#ffffff', border: '#0284c7' },
             };
+            if (!c) return { name: 'Unknown', short: '?', bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' };
             return map[c] || { name: c, short: c.toLowerCase().slice(0, 4), bg: '#2563eb', color: '#ffffff', border: '#1d4ed8' };
         },
 
@@ -1045,9 +1176,9 @@ function trackingCenterPage() {
                 return this.trackingData.route_display;
             }
             return {
-                origin_city: this.getOriginLabel(),
-                dest_city: this.getDestinationLabel(),
-                label: this.getOriginLabel() + ' ➔ ' + this.getDestinationLabel()
+                origin_city: '',
+                dest_city: '',
+                label: 'Awaiting Carrier Routing'
             };
         },
 
@@ -1062,15 +1193,10 @@ function trackingCenterPage() {
         },
 
         getJourneySteps() {
-            if (this.trackingData && Array.isArray(this.trackingData.journey_steps) && this.trackingData.journey_steps.length > 0) {
+            if (this.trackingData && Array.isArray(this.trackingData.journey_steps)) {
                 return this.trackingData.journey_steps;
             }
-            return [
-                { type: 'fpol', label: 'POL', city: this.getOriginLabel(), flag: '🌐', status: 'completed' },
-                ...(this.trackingData && this.trackingData.vessel_name ? [{ type: 'vessel', label: 'At sea on ' + this.trackingData.vessel_name, status: 'active' }] : []),
-                { type: 'lpod', label: 'POD', city: this.getDestinationLabel(), flag: '🌐', status: 'upcoming' },
-                { type: 'del', label: 'Place of Delivery', city: this.getDestinationLabel(), flag: '🌐', status: 'upcoming' }
-            ];
+            return [];
         },
 
         initInPageMap() {
@@ -1382,28 +1508,25 @@ function trackingCenterPage() {
             if (this.trackingData && this.trackingData.origin_name) {
                 return this.trackingData.origin_name + (this.trackingData.origin_locode ? ' (' + this.trackingData.origin_locode + ')' : '');
             }
-            if (this.trackingData && this.trackingData.map_data && this.trackingData.map_data.origin) {
-                return this.trackingData.map_data.origin.label;
+            if (this.trackingData && this.trackingData.origin_locode) {
+                return this.trackingData.origin_locode;
             }
-            return (this.trackingData && this.trackingData.origin_locode) || 'Origin Terminal';
+            return 'Awaiting Origin Port';
         },
 
         getDestinationLabel() {
             if (this.trackingData && this.trackingData.destination_name) {
                 return this.trackingData.destination_name + (this.trackingData.destination_locode ? ' (' + this.trackingData.destination_locode + ')' : '');
             }
-            if (this.trackingData && this.trackingData.map_data && this.trackingData.map_data.destination) {
-                return this.trackingData.map_data.destination.label;
+            if (this.trackingData && this.trackingData.destination_locode) {
+                return this.trackingData.destination_locode;
             }
-            return (this.trackingData && this.trackingData.destination_locode) || 'Port of Discharge';
+            return 'Awaiting Destination Port';
         },
 
         getVesselLabel() {
             if (this.trackingData && this.trackingData.vessel_name) return this.trackingData.vessel_name;
-            if (this.trackingData && this.trackingData.map_data && this.trackingData.map_data.vessel && this.trackingData.map_data.vessel.name) {
-                return this.trackingData.map_data.vessel.name;
-            }
-            return this.formatCarrierName() + ' Vessel';
+            return '-';
         },
 
         formatCarrierName() {
@@ -1476,7 +1599,6 @@ function handleQuickTrack() {
 
     if (window.trackingCenterInstance) {
         window.trackingCenterInstance.activeTrackingNumber = val;
-        window.trackingCenterInstance.fetchTrackingDetails(val);
         window.trackingCenterInstance.syncLiveTracking();
         const el = document.getElementById('inpage-tracking-section');
         if (el) {

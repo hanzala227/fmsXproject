@@ -51,15 +51,20 @@ class BillingCodeController extends Controller
         try {
             $codes = $request->input('codes', []);
             $savedCodes = [];
+            $companyId = auth()->user()?->company_id;
 
             foreach ($codes as $codeData) {
                 if (isset($codeData['id']) && $codeData['id']) {
                     $code = BillingCode::find($codeData['id']);
                     if ($code) {
+                        unset($codeData['company_id']);
                         $code->update($codeData);
                         $savedCodes[] = $code;
                     }
                 } else {
+                    if ($companyId) {
+                        $codeData['company_id'] = $companyId;
+                    }
                     $code = BillingCode::create($codeData);
                     $savedCodes[] = $code;
                 }
@@ -70,6 +75,15 @@ class BillingCodeController extends Controller
                 'message' => count($savedCodes) . ' billing code(s) saved successfully',
                 'codes' => $savedCodes
             ]);
+        } catch (\Illuminate\Database\UniqueConstraintViolationException | \Illuminate\Database\QueryException $e) {
+            $msg = 'Failed to save: ' . $e->getMessage();
+            if (str_contains($e->getMessage(), 'Duplicate entry') || $e->getCode() == 23000) {
+                $msg = 'Billing code already exists in your company.';
+            }
+            return response()->json([
+                'success' => false,
+                'message' => $msg
+            ], 422);
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,

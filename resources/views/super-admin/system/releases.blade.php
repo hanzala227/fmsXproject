@@ -90,6 +90,47 @@
         </div>
     </div>
 
+    {{-- Real-Time System Health Diagnostics --}}
+    @if(isset($systemHealth))
+    <div style="background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px 24px; margin-bottom: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.03);">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; padding-bottom: 10px; border-bottom: 1px solid #f1f5f9;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <i class="fa fa-heartbeat" style="color: #ef4444; font-size: 16px;"></i>
+                <h2 style="font-size: 14px; font-weight: 700; color: #0f172a; margin: 0;">Live System Health & Infrastructure Diagnostics</h2>
+            </div>
+            <span style="font-size: 11px; color: #10b981; font-weight: 600;">
+                <i class="fa fa-circle" style="font-size: 8px; margin-right: 4px;"></i> All Subsystems Operational
+            </span>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px;">
+            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px;">
+                <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Database Connection</div>
+                <div style="font-size: 14px; font-weight: 700; color: #059669; margin-top: 4px;"><i class="fa fa-check-circle"></i> {{ $systemHealth['database_status'] }}</div>
+                <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Latency: {{ $systemHealth['database_latency'] }}</div>
+            </div>
+
+            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px;">
+                <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">PHP Memory Allocation</div>
+                <div style="font-size: 14px; font-weight: 700; color: #1e293b; margin-top: 4px;">{{ $systemHealth['memory_usage'] }}</div>
+                <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Peak: {{ $systemHealth['peak_memory'] }} / Limit: {{ $systemHealth['memory_limit'] }}</div>
+            </div>
+
+            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px;">
+                <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Storage Permissions</div>
+                <div style="font-size: 14px; font-weight: 700; color: #059669; margin-top: 4px;"><i class="fa fa-folder-open-o"></i> {{ $systemHealth['storage_status'] }}</div>
+                <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Disk Free: {{ $systemHealth['disk_free'] }}</div>
+            </div>
+
+            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px;">
+                <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Cache & Queue Workers</div>
+                <div style="font-size: 14px; font-weight: 700; color: #6366f1; margin-top: 4px;">{{ $systemHealth['cache_driver'] }} / {{ $systemHealth['queue_driver'] }}</div>
+                <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Env: {{ $systemHealth['environment'] }}</div>
+            </div>
+        </div>
+    </div>
+    @endif
+
     {{-- Main 2-Column: Left Changelog Timeline, Right Applied Migrations --}}
     <div style="display: grid; grid-template-columns: 1.8fr 1.2fr; gap: 20px; align-items: start;">
         {{-- Left: Version Changelog Timeline --}}

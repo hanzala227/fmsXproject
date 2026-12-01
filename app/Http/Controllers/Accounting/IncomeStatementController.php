@@ -16,7 +16,8 @@ class IncomeStatementController extends Controller
 {
     public function index()
     {
-        $offices = Office::where('is_active', true)->orderBy('name')->get();
+        $companyId = $this->getCompanyId(true);
+        $offices   = Office::forCurrentTenant($companyId)->where('is_active', true)->orderBy('name')->get();
 
         return view('accounting.income-statement', compact('offices'));
     }
@@ -38,33 +39,13 @@ class IncomeStatementController extends Controller
         $endDate   = $request->input('end_date');
         $officeId  = $request->input('office_id');
         $type      = $request->input('type', 'standard');
-        $companyId = auth()->user()->company_id ?? 1;
+        $companyId = $this->getCompanyId();
 
         $startCarbon = Carbon::parse($startDate);
         $endCarbon   = Carbon::parse($endDate);
 
-        // Helper currency conversion to functional base USD
-        $toUSD = function ($amount, $currCode, $modelRate = null) {
-            $amount = (float) $amount;
-            if ($modelRate && (float) $modelRate > 0) {
-                return ((float) $modelRate != 1.0) ? round($amount / (float) $modelRate, 2) : $amount;
-            }
-            $currCode = $currCode ? strtoupper(trim($currCode)) : 'USD';
-            if ($currCode === 'USD') return $amount;
-
-            $rateRecord = DB::table('currency_rates')
-                ->where('from_currency', $currCode)
-                ->where('to_currency', 'USD')
-                ->orderByDesc('as_of_date')
-                ->first();
-            if ($rateRecord && (float) $rateRecord->rate_internal > 0) {
-                $rate = (float) $rateRecord->rate_internal;
-            } else {
-                $curr = Currency::where('code', $currCode)->first();
-                $rate = ($curr && (float) $curr->exchange_rate > 0) ? (float) $curr->exchange_rate : 1.0;
-            }
-            return ($rate > 0 && $rate != 1.0) ? round($amount / $rate, 2) : $amount;
-        };
+        // Helper currency conversion to functional base USD via AccountingLedgerService
+        $toUSD = [\App\Services\AccountingLedgerService::class, 'toUSD'];
 
         // Query active & verified invoices scoped to company
         $invoices = Invoice::reportable()
@@ -83,6 +64,8 @@ class IncomeStatementController extends Controller
         foreach ($invoices as $invoice) {
             $totalPaid  = (float) $invoice->payments->whereNull('void_date')->sum('amount');
             $invAmount  = (float) $invoice->total_amount;
+            $taxTotal   = (float) ($invoice->tax_total ?? 0);
+            $subtotal   = ($taxTotal > 0) ? max(0.0, $invAmount - min($taxTotal, abs($invAmount))) : $invAmount;
             $invType    = strtoupper($invoice->type ?? '');
             $docType    = strtoupper($invoice->document_type ?? '');
             $isCN       = $docType === 'CN';
@@ -90,13 +73,18 @@ class IncomeStatementController extends Controller
             $officeName = $invoice->office?->name ?? 'HQ';
             $currCode   = $invoice->currency?->code ?? $invoice->currency?->name ?? 'USD';
 
-            $baseAmount = $toUSD($invAmount, $currCode, $invoice->exchange_rate);
+            // Revenue and Cost strictly exclude tax (Chunk 3)
+            $baseAmount = $toUSD($subtotal, $currCode, $invoice->exchange_rate);
             $basePaid   = $toUSD($totalPaid, $currCode, $invoice->exchange_rate);
 
             if ($invType === 'AR') {
                 $signedAmount = $isCN ? -$baseAmount : $baseAmount;
                 $partnerName = $invoice->billTo?->name ?? 'Customer';
                 $descPrefix = $isCN ? 'Credit Note (Revenue Reduction) - ' : ($isDN ? 'Debit Note - ' : 'Operating Revenue - ');
+                $balance = $isCN ? -(max(0.0, $baseAmount - $basePaid)) : ($baseAmount - $basePaid);
+                if (strtoupper($invoice->status ?? '') === 'PAID' || abs($balance) <= 0.01) {
+                    $balance = 0.0;
+                }
                 $revenueItems[] = [
                     'invoice_no'   => $invoice->invoice_no ?? '',
                     'invoice_date' => $invoice->invoice_date?->format('Y-m-d') ?? '',
@@ -105,7 +93,7 @@ class IncomeStatementController extends Controller
                     'currency'     => $currCode,
                     'total_amount' => $signedAmount,
                     'paid_amount'  => $basePaid,
-                    'balance'      => $signedAmount - $basePaid,
+                    'balance'      => $balance,
                 ];
                 $totalRevenue += $signedAmount;
             } elseif ($invType === 'AP') {
@@ -113,6 +101,10 @@ class IncomeStatementController extends Controller
                 $signedAmount = $isCostReduction ? -$baseAmount : $baseAmount;
                 $partnerName = $invoice->billTo?->name ?? 'Payable To';
                 $descPrefix = $isDN ? 'Debit Note (Cost Recovery) - ' : ($isCN ? 'Credit Note (Cost Reduction) - ' : 'Operating Expense - ');
+                $balance = $isCostReduction ? -(max(0.0, $baseAmount - $basePaid)) : ($baseAmount - $basePaid);
+                if (strtoupper($invoice->status ?? '') === 'PAID' || abs($balance) <= 0.01) {
+                    $balance = 0.0;
+                }
                 $expenseItems[] = [
                     'invoice_no'   => $invoice->invoice_no ?? '',
                     'invoice_date' => $invoice->invoice_date?->format('Y-m-d') ?? '',
@@ -121,7 +113,7 @@ class IncomeStatementController extends Controller
                     'currency'     => $currCode,
                     'total_amount' => $signedAmount,
                     'paid_amount'  => $basePaid,
-                    'balance'      => $signedAmount - $basePaid,
+                    'balance'      => $balance,
                 ];
                 $totalExpenses += $signedAmount;
             }
@@ -182,6 +174,18 @@ class IncomeStatementController extends Controller
             ->whereNull('journal_entries.deleted_at')
             ->where('journal_entries.status', '=', 'POSTED')
             ->whereBetween('journal_entries.entry_date', [$startDate, $endDate])
+            ->where(function ($q) {
+                $q->where(function ($sub) {
+                    $sub->whereNull('journal_entries.entry_type')
+                        ->orWhereNotIn('journal_entries.entry_type', ['CLOSING', 'REVERSAL']);
+                })->where(function ($sub) {
+                    $sub->whereNull('journal_entries.remark')
+                        ->orWhereNotIn('journal_entries.remark', ['YEAR_END_CLOSING', 'YEAR_END_CLOSING_REVERSAL']);
+                })->where(function ($sub) {
+                    $sub->whereNull('journal_entries.description')
+                        ->orWhere('journal_entries.description', 'NOT LIKE', '%Year-End Closing%');
+                });
+            })
             ->when($officeId, fn($q) => $q->where('journal_entries.office_id', $officeId))
             ->select(
                 'journal_entry_lines.*',
@@ -234,9 +238,10 @@ class IncomeStatementController extends Controller
             }
         }
 
-        $totalRevenue  = round($totalRevenue, 2);
-        $totalExpenses = round($totalExpenses, 2);
-        $netIncome     = round($totalRevenue - $totalExpenses, 2);
+        $ledger = app(\App\Services\AccountingLedgerService::class)->getLedgerBalances($companyId, $endDate, $startDate, $officeId, true);
+        $totalRevenue  = $ledger['total_revenue_usd'];
+        $totalExpenses = $ledger['total_expenses_usd'];
+        $netIncome     = $ledger['net_income_usd'];
         $marginPct     = ($totalRevenue != 0) ? round(($netIncome / $totalRevenue) * 100, 2) : 0.0;
 
         $months = [];

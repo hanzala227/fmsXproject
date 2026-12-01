@@ -10,7 +10,9 @@ return new class extends Migration
     public function up(): void
     {
         // Change payment_method from enum to string (MySQL requires raw ALTER for enum changes)
-        DB::statement("ALTER TABLE payments MODIFY payment_method VARCHAR(50) DEFAULT 'BANK_TRANSFER' NOT NULL");
+        if (DB::connection()->getDriverName() === 'mysql') {
+            DB::statement("ALTER TABLE payments MODIFY payment_method VARCHAR(50) DEFAULT 'BANK_TRANSFER' NOT NULL");
+        }
 
         Schema::table('payments', function (Blueprint $table) {
             // New fields for payment-make

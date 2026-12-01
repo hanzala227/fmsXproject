@@ -12,6 +12,8 @@ use App\Models\TradePartner;
 use App\Models\ShipmentStatusLog;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class DashboardController extends Controller
 {
@@ -57,6 +59,7 @@ class DashboardController extends Controller
 
     protected function calculateKpis()
     {
+        $companyId = $this->getCompanyId(false);
         $arTotal = 0; $apTotal = 0;
         $oceanImportCount = 0; $oceanExportCount = 0; $airImportCount = 0; $airExportCount = 0;
         $allClientIds = collect();
@@ -64,80 +67,62 @@ class DashboardController extends Controller
         $activeLastYearIds = collect();
 
         try {
-            $arTotal = (float) Charge::where('type', 'AR')->sum('amount');
-            $apTotal = (float) Charge::where('type', 'AP')->sum('amount');
-
-            // If no charges exist or invoice records exist, use Invoice table sums
-            $invAr = (float) \App\Models\Invoice::where('type', 'AR')->sum('total_amount');
-            $invAp = (float) \App\Models\Invoice::where('type', 'AP')->sum('total_amount');
-            if ($arTotal == 0 && $invAr > 0) {
-                $arTotal = $invAr;
+            // Use reportable Invoice table sums in USD (excluding cancelled/voided), scoped to tenant
+            $invQuery = \App\Models\Invoice::reportable();
+            if ($companyId) {
+                $invQuery->where('company_id', $companyId);
             }
-            if ($apTotal == 0 && $invAp > 0) {
-                $apTotal = $invAp;
-            }
+            $invAr = (float) (clone $invQuery)->where('type', 'AR')->sum('total_amount_usd');
+            $invAp = (float) (clone $invQuery)->where('type', 'AP')->sum('total_amount_usd');
+            $arTotal = $invAr;
+            $apTotal = $invAp;
         } catch (\Exception $e) {}
 
-        try { $oceanImportCount = OceanImport::count(); } catch (\Exception $e) {}
-        try { $oceanExportCount = OceanExport::count(); } catch (\Exception $e) {}
-        try { $airImportCount   = AirImport::count(); }   catch (\Exception $e) {}
-        try { $airExportCount   = AirExport::count(); }   catch (\Exception $e) {}
+        try { $oceanImportCount = $this->scopeTenant(OceanImport::query(), $companyId)->count(); } catch (\Exception $e) {}
+        try { $oceanExportCount = $this->scopeTenant(OceanExport::query(), $companyId)->count(); } catch (\Exception $e) {}
+        try { $airImportCount   = $this->scopeTenant(AirImport::query(), $companyId)->count(); }   catch (\Exception $e) {}
+        try { $airExportCount   = $this->scopeTenant(AirExport::query(), $companyId)->count(); }   catch (\Exception $e) {}
 
         $totalVolume = $oceanImportCount + $oceanExportCount + $airImportCount + $airExportCount;
 
         try {
-            $allClientIds = TradePartner::whereIn('type', ['CS', 'CLIENT'])->pluck('id');
+            $allClientIds = $this->scopeTenant(TradePartner::query(), $companyId)
+                ->whereIn(DB::raw('UPPER(type)'), ['CS', 'CLIENT', 'CUSTOMER'])
+                ->pluck('id');
         } catch (\Exception $e) {}
 
-        $sixMonthsAgo     = now()->subMonths(6);
-        $twelveMonthsAgo  = now()->subMonths(12);
+        $sixMonthsAgo    = now()->subMonths(6);
+        $twelveMonthsAgo = now()->subMonths(12);
 
         if ($allClientIds->isNotEmpty()) {
-            try {
-                $activeIds = OceanImport::where('created_at', '>=', $sixMonthsAgo)
-                    ->whereIn('dm_customer_id', $allClientIds)->pluck('dm_customer_id')
-                    ->merge(OceanExport::where('created_at', '>=', $sixMonthsAgo)
-                        ->whereIn('dm_customer_id', $allClientIds)->pluck('dm_customer_id'))
-                    ->merge(AirImport::where('created_at', '>=', $sixMonthsAgo)
-                        ->whereIn('dm_customer_id', $allClientIds)->pluck('dm_customer_id'))
-                    ->merge(AirExport::where('created_at', '>=', $sixMonthsAgo)
-                        ->whereIn('dm_customer_id', $allClientIds)->pluck('dm_customer_id'))
-                    ->unique()->filter();
-            } catch (\Exception $e) {}
-
-            try {
-                $activeLastYearIds = OceanImport::where('created_at', '>=', $twelveMonthsAgo)
-                    ->whereIn('dm_customer_id', $allClientIds)->pluck('dm_customer_id')
-                    ->merge(OceanExport::where('created_at', '>=', $twelveMonthsAgo)
-                        ->whereIn('dm_customer_id', $allClientIds)->pluck('dm_customer_id'))
-                    ->merge(AirImport::where('created_at', '>=', $twelveMonthsAgo)
-                        ->whereIn('dm_customer_id', $allClientIds)->pluck('dm_customer_id'))
-                    ->merge(AirExport::where('created_at', '>=', $twelveMonthsAgo)
-                        ->whereIn('dm_customer_id', $allClientIds)->pluck('dm_customer_id'))
-                    ->unique()->filter();
-            } catch (\Exception $e) {}
+            $activeIds         = $this->getActiveCustomerIds($companyId, $allClientIds, $sixMonthsAgo);
+            $activeLastYearIds = $this->getActiveCustomerIds($companyId, $allClientIds, $twelveMonthsAgo);
         }
 
-        $activeCustomers = $activeIds->count() ?: $allClientIds->count();
+        $activeCustomers = $activeIds->count();
         $lostCustomers   = $allClientIds->diff($activeLastYearIds)->count();
         $totalProfit     = $arTotal - $apTotal;
 
         $prevArTotal = 0; $prevApTotal = 0; $prevVolume = 0;
         try {
-            $prevArTotal = (float) Charge::where('type', 'AR')->where('created_at', '<', now()->subMonth())->sum('amount');
-            $prevApTotal = (float) Charge::where('type', 'AP')->where('created_at', '<', now()->subMonth())->sum('amount');
+            $prevArTotal = (float) $this->scopeTenant(Charge::query(), $companyId)->where('type', 'AR')->where('created_at', '<', now()->subMonth())->sum('amount');
+            $prevApTotal = (float) $this->scopeTenant(Charge::query(), $companyId)->where('type', 'AP')->where('created_at', '<', now()->subMonth())->sum('amount');
             if ($prevArTotal == 0 && $prevApTotal == 0) {
-                $prevArTotal = (float) \App\Models\Invoice::where('type', 'AR')->where('created_at', '<', now()->subMonth())->sum('total_amount');
-                $prevApTotal = (float) \App\Models\Invoice::where('type', 'AP')->where('created_at', '<', now()->subMonth())->sum('total_amount');
+                $invPrior = \App\Models\Invoice::query();
+                if ($companyId) {
+                    $invPrior->where('company_id', $companyId);
+                }
+                $prevArTotal = (float) (clone $invPrior)->where('type', 'AR')->where('created_at', '<', now()->subMonth())->sum('total_amount');
+                $prevApTotal = (float) (clone $invPrior)->where('type', 'AP')->where('created_at', '<', now()->subMonth())->sum('total_amount');
             }
         } catch (\Exception $e) {}
         $prevProfit = $prevArTotal - $prevApTotal;
 
         try {
-            $prevVolume = OceanImport::where('created_at', '<', now()->subMonths(6))->count()
-                + OceanExport::where('created_at', '<', now()->subMonths(6))->count()
-                + AirImport::where('created_at', '<', now()->subMonths(6))->count()
-                + AirExport::where('created_at', '<', now()->subMonths(6))->count();
+            $prevVolume = $this->scopeTenant(OceanImport::query(), $companyId)->where('created_at', '<', now()->subMonths(6))->count()
+                + $this->scopeTenant(OceanExport::query(), $companyId)->where('created_at', '<', now()->subMonths(6))->count()
+                + $this->scopeTenant(AirImport::query(), $companyId)->where('created_at', '<', now()->subMonths(6))->count()
+                + $this->scopeTenant(AirExport::query(), $companyId)->where('created_at', '<', now()->subMonths(6))->count();
         } catch (\Exception $e) {}
 
         $profitChangePercent = $prevProfit > 0 ? round((($totalProfit - $prevProfit) / $prevProfit) * 100, 1) : 0;
@@ -153,11 +138,13 @@ class DashboardController extends Controller
 
     protected function calculateTodos()
     {
+        $companyId = $this->getCompanyId(false);
         $todos = [];
         $seenBookings = [];
 
         try {
-            $logs = ShipmentStatusLog::with('shipment')
+            $logs = $this->scopeTenant(ShipmentStatusLog::query(), $companyId)
+                ->with('shipment')
                 ->where('created_at', '>=', now()->subDays(60))
                 ->latest()
                 ->take(100)
@@ -249,7 +236,7 @@ class DashboardController extends Controller
             }
         } catch (\Exception $e) {}
 
-        // If fewer than 10, backfill with recent shipments from modules so dashboard has 10 distinct bookings
+        // If fewer than 10, backfill with recent shipments from modules scoped to tenant
         if (count($todos) < 10) {
             try {
                 $shipmentConfigs = [
@@ -262,7 +249,8 @@ class DashboardController extends Controller
                 foreach ($shipmentConfigs as $cfg) {
                     if (count($todos) >= 10) break;
 
-                    $recent = $cfg['model']::with($cfg['relations'])
+                    $recent = $this->scopeTenant($cfg['model']::query(), $companyId)
+                        ->with($cfg['relations'])
                         ->latest()
                         ->take(5)
                         ->get();
@@ -312,11 +300,12 @@ class DashboardController extends Controller
 
     protected function calculateShipmentDistribution()
     {
+        $companyId = $this->getCompanyId(false);
         $oceanImportCount = 0; $oceanExportCount = 0; $airImportCount = 0; $airExportCount = 0;
-        try { $oceanImportCount = OceanImport::count(); } catch (\Exception $e) {}
-        try { $oceanExportCount = OceanExport::count(); } catch (\Exception $e) {}
-        try { $airImportCount   = AirImport::count(); }   catch (\Exception $e) {}
-        try { $airExportCount   = AirExport::count(); }   catch (\Exception $e) {}
+        try { $oceanImportCount = $this->scopeTenant(OceanImport::query(), $companyId)->count(); } catch (\Exception $e) {}
+        try { $oceanExportCount = $this->scopeTenant(OceanExport::query(), $companyId)->count(); } catch (\Exception $e) {}
+        try { $airImportCount   = $this->scopeTenant(AirImport::query(), $companyId)->count(); }   catch (\Exception $e) {}
+        try { $airExportCount   = $this->scopeTenant(AirExport::query(), $companyId)->count(); }   catch (\Exception $e) {}
 
         return [
             'labels' => ['Ocean Import', 'Ocean Export', 'Air Import', 'Air Export'],
@@ -330,6 +319,7 @@ class DashboardController extends Controller
 
     protected function calculateBalanceChart($period = 6)
     {
+        $companyId = $this->getCompanyId(false);
         $months          = [];
         $revenueData     = [];
         $expenseData     = [];
@@ -344,38 +334,32 @@ class DashboardController extends Controller
             $expense = 0;
 
             try {
-                $revenue = (float) Charge::where('type', 'AR')
+                $revenue = (float) $this->scopeTenant(Charge::query(), $companyId)
+                    ->where('type', 'AR')
                     ->whereYear('created_at', $date->year)
                     ->whereMonth('created_at', $date->month)
                     ->sum('amount');
 
-                $expense = (float) Charge::where('type', 'AP')
+                $expense = (float) $this->scopeTenant(Charge::query(), $companyId)
+                    ->where('type', 'AP')
                     ->whereYear('created_at', $date->year)
                     ->whereMonth('created_at', $date->month)
                     ->sum('amount');
 
                 if ($revenue == 0 && $expense == 0) {
-                    $revenue = (float) \App\Models\Invoice::where('type', 'AR')
-                        ->whereYear('created_at', $date->year)
-                        ->whereMonth('created_at', $date->month)
-                        ->sum('total_amount');
-
-                    $expense = (float) \App\Models\Invoice::where('type', 'AP')
-                        ->whereYear('created_at', $date->year)
-                        ->whereMonth('created_at', $date->month)
-                        ->sum('total_amount');
-                }
-
-                if ($revenue == 0 && $expense == 0) {
-                    $shipmentCount = OceanImport::whereYear('created_at', $date->year)->whereMonth('created_at', $date->month)->count()
-                        + OceanExport::whereYear('created_at', $date->year)->whereMonth('created_at', $date->month)->count()
-                        + AirImport::whereYear('created_at', $date->year)->whereMonth('created_at', $date->month)->count()
-                        + AirExport::whereYear('created_at', $date->year)->whereMonth('created_at', $date->month)->count();
-
-                    if ($shipmentCount > 0) {
-                        $revenue = $shipmentCount * 1250;
-                        $expense = $shipmentCount * 750;
+                    $invQ = \App\Models\Invoice::reportable();
+                    if ($companyId) {
+                        $invQ->where('company_id', $companyId);
                     }
+                    $revenue = (float) (clone $invQ)->where('type', 'AR')
+                        ->whereYear('created_at', $date->year)
+                        ->whereMonth('created_at', $date->month)
+                        ->sum('total_amount_usd');
+
+                    $expense = (float) (clone $invQ)->where('type', 'AP')
+                        ->whereYear('created_at', $date->year)
+                        ->whereMonth('created_at', $date->month)
+                        ->sum('total_amount_usd');
                 }
             } catch (\Exception $e) {}
 
@@ -399,48 +383,30 @@ class DashboardController extends Controller
 
     protected function calculateSalesForecast($period = 12)
     {
+        $companyId = $this->getCompanyId(false);
         $goal = 0; $pendingForecast = 0; $revenue = 0;
 
         try {
             $sinceDate = now()->subMonths($period);
+            $quoteQuery = $this->scopeTenant(Quotation::query(), $companyId)->where('created_at', '>=', $sinceDate);
 
-            $goal = (float) Quotation::where('created_at', '>=', $sinceDate)->sum('total_amount');
+            $goal = (float) (clone $quoteQuery)->sum('total_amount');
             if ($goal == 0) {
-                $goal = (float) Quotation::where('created_at', '>=', $sinceDate)->sum('amount');
+                $goal = (float) (clone $quoteQuery)->sum('amount');
             }
 
-            $pendingForecast = (float) Quotation::where('created_at', '>=', $sinceDate)
+            $pendingForecast = (float) (clone $quoteQuery)
                 ->whereNotIn('status', ['approved', 'won', 'closed'])->sum('total_amount');
             if ($pendingForecast == 0) {
-                $pendingForecast = (float) Quotation::where('created_at', '>=', $sinceDate)
+                $pendingForecast = (float) (clone $quoteQuery)
                     ->whereNotIn('status', ['approved', 'won', 'closed'])->sum('amount');
             }
 
-            $revenue = (float) Quotation::where('created_at', '>=', $sinceDate)
+            $revenue = (float) (clone $quoteQuery)
                 ->whereIn('status', ['approved', 'won'])->sum('total_amount');
             if ($revenue == 0) {
-                $revenue = (float) Quotation::where('created_at', '>=', $sinceDate)
+                $revenue = (float) (clone $quoteQuery)
                     ->whereIn('status', ['approved', 'won'])->sum('amount');
-            }
-
-            if ($goal == 0) {
-                $totalQuotesCount = Quotation::where('created_at', '>=', $sinceDate)->count();
-                $pendingCount     = Quotation::where('created_at', '>=', $sinceDate)->whereNotIn('status', ['approved', 'won', 'closed'])->count();
-                $wonCount         = Quotation::where('created_at', '>=', $sinceDate)->whereIn('status', ['approved', 'won'])->count();
-
-                if ($totalQuotesCount > 0) {
-                    $goal            = $totalQuotesCount * 2500;
-                    $pendingForecast = $pendingCount * 2500;
-                    $revenue         = $wonCount * 2500;
-                } else {
-                    $oiCount = OceanImport::count();
-                    $oeCount = OceanExport::count();
-                    $aiCount = AirImport::count();
-                    $aeCount = AirExport::count();
-                    $goal            = ($oiCount + $oeCount + $aiCount + $aeCount) * 1800;
-                    $pendingForecast = ($oiCount + $oeCount) * 1200;
-                    $revenue         = ($aiCount + $aeCount) * 1500;
-                }
             }
         } catch (\Exception $e) {}
 
@@ -453,10 +419,15 @@ class DashboardController extends Controller
 
     protected function calculateTasks()
     {
+        $companyId = $this->getCompanyId(false);
         $tasks = [];
 
         try {
-            $quotations = Quotation::with(['customer', 'salesPerson', 'op'])->latest()->take(10)->get();
+            $quotations = $this->scopeTenant(Quotation::query(), $companyId)
+                ->with(['customer', 'salesPerson', 'op'])
+                ->latest()
+                ->take(10)
+                ->get();
 
             foreach ($quotations as $q) {
                 // OP Representative (Ticket 03)
@@ -469,22 +440,22 @@ class DashboardController extends Controller
                 $connectedShipment = null;
 
                 if (!empty($q->quote_no)) {
-                    if ($h = \App\Models\OceanExportHbl::where('quotation_no', $q->quote_no)->latest('updated_at')->first()) {
+                    if ($h = $this->scopeTenant(\App\Models\OceanExportHbl::query(), $companyId)->where('quotation_no', $q->quote_no)->latest('updated_at')->first()) {
                         if ($h->hbl_no) $hblCandidates->push(['model' => $h, 'no' => $h->hbl_no, 'type' => 'OE_HBL', 'time' => $h->updated_at ?? $h->created_at ?? $h->id]);
                     }
-                    if ($h = \App\Models\AirExportHbl::where('quotation_no', $q->quote_no)->latest('updated_at')->first()) {
+                    if ($h = $this->scopeTenant(\App\Models\AirExportHbl::query(), $companyId)->where('quotation_no', $q->quote_no)->latest('updated_at')->first()) {
                         if ($h->hawb_no) $hblCandidates->push(['model' => $h, 'no' => $h->hawb_no, 'type' => 'AE_HAWB', 'time' => $h->updated_at ?? $h->created_at ?? $h->id]);
                     }
-                    if ($h = \App\Models\OceanImportHbl::where('quotation_no', $q->quote_no)->latest('updated_at')->first()) {
+                    if ($h = $this->scopeTenant(\App\Models\OceanImportHbl::query(), $companyId)->where('quotation_no', $q->quote_no)->latest('updated_at')->first()) {
                         if ($h->hbl_no) $hblCandidates->push(['model' => $h, 'no' => $h->hbl_no, 'type' => 'OI_HBL', 'time' => $h->updated_at ?? $h->created_at ?? $h->id]);
                     }
-                    if ($h = \App\Models\AirImportHbl::where('quotation_id', $q->id)->latest('updated_at')->first()) {
+                    if ($h = $this->scopeTenant(\App\Models\AirImportHbl::query(), $companyId)->where('quotation_id', $q->id)->latest('updated_at')->first()) {
                         if ($h->hawb_no) $hblCandidates->push(['model' => $h, 'no' => $h->hawb_no, 'type' => 'AI_HAWB', 'time' => $h->updated_at ?? $h->created_at ?? $h->id]);
                     }
                 }
 
                 if (!empty($q->booking_no)) {
-                    if ($oe = \App\Models\OceanExport::where('booking_no', $q->booking_no)->with('hbls')->first()) {
+                    if ($oe = $this->scopeTenant(\App\Models\OceanExport::query(), $companyId)->where('booking_no', $q->booking_no)->with('hbls')->first()) {
                         $connectedShipment = $oe;
                         if ($oe->hbls && $oe->hbls->isNotEmpty()) {
                             $latest = $oe->hbls->sortByDesc(fn($x) => $x->updated_at ?? $x->created_at ?? $x->id)->first();
@@ -494,7 +465,7 @@ class DashboardController extends Controller
                         }
                     }
 
-                    if (!$connectedShipment && ($ae = \App\Models\AirExport::where('booking_no', $q->booking_no)->with('hbls')->first())) {
+                    if (!$connectedShipment && ($ae = $this->scopeTenant(\App\Models\AirExport::query(), $companyId)->where('booking_no', $q->booking_no)->with('hbls')->first())) {
                         $connectedShipment = $ae;
                         if ($ae->hbls && $ae->hbls->isNotEmpty()) {
                             $latest = $ae->hbls->sortByDesc(fn($x) => $x->updated_at ?? $x->created_at ?? $x->id)->first();
@@ -504,23 +475,23 @@ class DashboardController extends Controller
                         }
                     }
 
-                    $aeHbl = \App\Models\AirExportHbl::where('booking_no', $q->booking_no)->latest('updated_at')->first();
+                    $aeHbl = $this->scopeTenant(\App\Models\AirExportHbl::query(), $companyId)->where('booking_no', $q->booking_no)->latest('updated_at')->first();
                     if ($aeHbl && $aeHbl->hawb_no) {
                         $hblCandidates->push(['model' => $aeHbl, 'no' => $aeHbl->hawb_no, 'type' => 'AE_HAWB', 'time' => $aeHbl->updated_at ?? $aeHbl->created_at ?? $aeHbl->id]);
                     }
                 }
 
                 if ($hblCandidates->isEmpty() && !empty($q->customer_id)) {
-                    if ($h = \App\Models\OceanExportHbl::where('customer_id', $q->customer_id)->latest('updated_at')->first()) {
+                    if ($h = $this->scopeTenant(\App\Models\OceanExportHbl::query(), $companyId)->where('customer_id', $q->customer_id)->latest('updated_at')->first()) {
                         if ($h->hbl_no) $hblCandidates->push(['model' => $h, 'no' => $h->hbl_no, 'type' => 'OE_HBL', 'time' => $h->updated_at ?? $h->created_at ?? $h->id]);
                     }
-                    if ($h = \App\Models\AirExportHbl::where('customer_id', $q->customer_id)->latest('updated_at')->first()) {
+                    if ($h = $this->scopeTenant(\App\Models\AirExportHbl::query(), $companyId)->where('customer_id', $q->customer_id)->latest('updated_at')->first()) {
                         if ($h->hawb_no) $hblCandidates->push(['model' => $h, 'no' => $h->hawb_no, 'type' => 'AE_HAWB', 'time' => $h->updated_at ?? $h->created_at ?? $h->id]);
                     }
-                    if ($h = \App\Models\OceanImportHbl::where('customer_id', $q->customer_id)->latest('updated_at')->first()) {
+                    if ($h = $this->scopeTenant(\App\Models\OceanImportHbl::query(), $companyId)->where('customer_id', $q->customer_id)->latest('updated_at')->first()) {
                         if ($h->hbl_no) $hblCandidates->push(['model' => $h, 'no' => $h->hbl_no, 'type' => 'OI_HBL', 'time' => $h->updated_at ?? $h->created_at ?? $h->id]);
                     }
-                    if ($h = \App\Models\AirImportHbl::where('customer_id', $q->customer_id)->latest('updated_at')->first()) {
+                    if ($h = $this->scopeTenant(\App\Models\AirImportHbl::query(), $companyId)->where('customer_id', $q->customer_id)->latest('updated_at')->first()) {
                         if ($h->hawb_no) $hblCandidates->push(['model' => $h, 'no' => $h->hawb_no, 'type' => 'AI_HAWB', 'time' => $h->updated_at ?? $h->created_at ?? $h->id]);
                     }
                 }
@@ -584,5 +555,40 @@ class DashboardController extends Controller
         } catch (\Exception $e) {}
 
         return $tasks;
+    }
+
+    /**
+     * Collect distinct active customer IDs across both Master and House shipments since a cutoff date.
+     */
+    private function getActiveCustomerIds($companyId, Collection $allClientIds, $since): Collection
+    {
+        $ids = collect();
+        $sources = [
+            ['table' => 'ocean_imports',     'col' => 'dm_customer_id'],
+            ['table' => 'ocean_exports',     'col' => 'dm_customer_id'],
+            ['table' => 'air_imports',       'col' => 'dm_customer_id'],
+            ['table' => 'air_exports',       'col' => 'dm_customer_id'],
+            ['table' => 'ocean_import_hbls', 'col' => 'customer_id'],
+            ['table' => 'ocean_export_hbls', 'col' => 'customer_id'],
+            ['table' => 'air_import_hbls',   'col' => 'customer_id'],
+            ['table' => 'air_export_hbls',   'col' => 'customer_id'],
+        ];
+
+        foreach ($sources as $src) {
+            try {
+                $q = DB::table($src['table'])
+                    ->whereNull('deleted_at')
+                    ->where('created_at', '>=', $since)
+                    ->whereIn($src['col'], $allClientIds);
+
+                if ($companyId) {
+                    $q->where('company_id', $companyId);
+                }
+
+                $ids = $ids->merge($q->pluck($src['col']));
+            } catch (\Exception $e) {}
+        }
+
+        return $ids->unique()->filter();
     }
 }

@@ -70,7 +70,7 @@
                 @endforeach
                 <tr class="total-row">
                     <td colspan="{{ $groupByOffice ? 2 : 1 }}">GRAND TOTAL</td>
-                    <td></td>
+                    <td><strong>{{ $totals['currency'] ?? '' }}</strong></td>
                     <td class="num">{{ number_format($totals['check_received'] ?? 0, 2) }}</td>
                     <td class="num">{{ number_format($totals['check_paid'] ?? 0, 2) }}</td>
                     @php $gt = $totals['total'] ?? 0; @endphp
@@ -78,6 +78,33 @@
                 </tr>
             </tbody>
         </table>
+
+        @if(isset($currencyTotals) && count($currencyTotals) > 1)
+            <div style="margin-top:20px;">
+                <div style="font-size:11px;font-weight:700;margin-bottom:6px;text-transform:uppercase;">Currency Summary (Original Currency Totals)</div>
+                <table style="width: auto; min-width: 450px;">
+                    <thead>
+                        <tr>
+                            <th>Currency</th>
+                            <th class="num">Check Received</th>
+                            <th class="num">Check Paid</th>
+                            <th class="num">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($currencyTotals as $ct)
+                            <tr>
+                                <td class="fw-600">{{ $ct['currency'] }}</td>
+                                <td class="num received">{{ number_format($ct['check_received'], 2) }}</td>
+                                <td class="num paid">{{ number_format($ct['check_paid'], 2) }}</td>
+                                @php $ctTotal = $ct['total'] ?? 0; @endphp
+                                <td class="num fw-600" style="color: {{ $ctTotal < 0 ? '#dc2626' : ($ctTotal > 0 ? '#16a34a' : '#333') }};">{{ number_format($ctTotal, 2) }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
     @endif
 
     <div class="footer">

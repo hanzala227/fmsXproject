@@ -13,6 +13,7 @@ use App\Models\TruckShipmentContainer;
 use App\Models\TruckShipmentCommodity;
 use App\Models\WarehouseReceipt;
 use App\Models\WarehouseReceiptItem;
+use Illuminate\Support\Facades\DB;
 use App\Services\TruckShipmentService;
 use App\Http\Requests\StoreTruckShipmentRequest;
 use App\Http\Requests\UpdateTruckShipmentRequest;
@@ -202,8 +203,10 @@ class TruckShipmentController extends Controller
     {
         $shipment = $this->truckShipmentService->store($request->validated());
 
-        return redirect()->route('truck.edit', $shipment->id)
-            ->with('success', 'Truck Shipment created successfully.');
+        $tab = $request->input('active_tab', 'basic');
+        return redirect()->route('truck.edit', ['truck_shipment' => $shipment->id, 'tab' => $tab])
+            ->with('success', 'Truck Shipment created successfully.')
+            ->with('active_tab', $tab);
     }
 
     public function edit(TruckShipment $truckShipment)
@@ -232,9 +235,28 @@ class TruckShipmentController extends Controller
 
     public function update(UpdateTruckShipmentRequest $request, TruckShipment $truckShipment)
     {
+        if ($truckShipment->is_financially_locked && !($request->boolean('lock_override') && auth()->user()?->canOverrideFinancialLock())) {
+            $msg = 'Financial Lock Enforced: This truck shipment file is financially locked. Editing rates or operational parameters is prohibited. Controller/CFO override is required.';
+            if ($request->wantsJson() || $request->ajax()) {
+                return response()->json(['success' => false, 'message' => $msg], 403);
+            }
+            abort(403, $msg);
+        }
         $this->truckShipmentService->update($truckShipment, $request->validated());
 
-        return back()->with('success', 'Truck Shipment updated successfully.');
+        $tab = $request->input('active_tab', 'basic');
+        if ($request->wantsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'id' => $truckShipment->id,
+                'tab' => $tab,
+                'message' => 'Truck Shipment updated successfully.'
+            ]);
+        }
+
+        return redirect()->route('truck.edit', ['truck_shipment' => $truckShipment->id, 'tab' => $tab])
+            ->with('success', 'Truck Shipment updated successfully.')
+            ->with('active_tab', $tab);
     }
 
     public function updateColor(Request $request, TruckShipment $truckShipment)
@@ -256,7 +278,7 @@ class TruckShipmentController extends Controller
             $truckShipment->delete();
             return response()->json(['success' => true, 'message' => 'Truck Shipment deleted.']);
         } catch (\Exception $e) {
-            return response()->json(['success' => false, 'message' => 'Failed to delete: ' . $e->getMessage()], 500);
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 403);
         }
     }
 
@@ -273,11 +295,19 @@ class TruckShipmentController extends Controller
             return response()->json(['success' => false, 'message' => 'No items selected.']);
         }
 
+        DB::beginTransaction();
         try {
-            TruckShipment::whereIn('id', $ids)->delete();
-            return response()->json(['success' => true, 'message' => count($ids) . ' shipment(s) deleted successfully.']);
+            $shipments = TruckShipment::whereIn('id', $ids)->get();
+            $count = 0;
+            foreach ($shipments as $shipment) {
+                $shipment->delete();
+                $count++;
+            }
+            DB::commit();
+            return response()->json(['success' => true, 'message' => $count . ' shipment(s) deleted successfully.']);
         } catch (\Exception $e) {
-            return response()->json(['success' => false, 'message' => 'Failed to delete: ' . $e->getMessage()], 500);
+            DB::rollBack();
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 403);
         }
     }
 
@@ -296,7 +326,7 @@ class TruckShipmentController extends Controller
             TruckShipment::whereIn('id', $ids)->update(['is_blocked' => true]);
             return response()->json(['success' => true, 'message' => count($ids) . ' shipment(s) blocked.']);
         } catch (\Exception $e) {
-            return response()->json(['success' => false, 'message' => 'Block failed: ' . $e->getMessage()], 500);
+            return response()->json(['success' => false, 'message' => \App\Services\SafeError::message($e, 'Block failed.')], 500);
         }
     }
 
@@ -315,7 +345,7 @@ class TruckShipmentController extends Controller
             TruckShipment::whereIn('id', $ids)->update(['is_blocked' => false]);
             return response()->json(['success' => true, 'message' => count($ids) . ' shipment(s) unblocked.']);
         } catch (\Exception $e) {
-            return response()->json(['success' => false, 'message' => 'Unblock failed: ' . $e->getMessage()], 500);
+            return response()->json(['success' => false, 'message' => \App\Services\SafeError::message($e, 'Unblock failed.')], 500);
         }
     }
 
@@ -472,7 +502,22 @@ class TruckShipmentController extends Controller
 
     public function deleteDocument($document)
     {
-        $doc = \App\Models\Document::findOrFail($document);
+        $doc = \App\Models\Document::withoutGlobalScopes()->findOrFail($document);
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($doc->company_id && $doc->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+        }
+        $target = $doc->documentable()->withoutGlobalScopes()->first();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($doc->documentable_id && !$target) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($target && isset($target->company_id) && $target->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+        }
         
         \Illuminate\Support\Facades\Storage::disk('public')->delete($doc->file_path);
         $doc->delete();
@@ -482,7 +527,22 @@ class TruckShipmentController extends Controller
 
     public function downloadDocument($document)
     {
-        $doc = \App\Models\Document::findOrFail($document);
+        $doc = \App\Models\Document::withoutGlobalScopes()->findOrFail($document);
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($doc->company_id && $doc->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+        }
+        $target = $doc->documentable()->withoutGlobalScopes()->first();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($doc->documentable_id && !$target) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($target && isset($target->company_id) && $target->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+        }
         
         if (!\Illuminate\Support\Facades\Storage::disk('public')->exists($doc->file_path)) {
             abort(404, 'File not found.');
@@ -516,6 +576,18 @@ class TruckShipmentController extends Controller
     public function updateMemo(Request $request, $truck_shipment, $memo)
     {
         $memo = \App\Models\TruckShipmentMemo::findOrFail($memo);
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($memo->company_id && $memo->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to truck shipment memo.');
+            }
+            if ($memo->truck_shipment_id && !$memo->truckShipment) {
+                abort(403, 'Unauthorized access to truck shipment memo.');
+            }
+            if ($memo->truckShipment && $memo->truckShipment->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to truck shipment memo.');
+            }
+        }
 
         $request->validate([
             'subject' => 'required|string|max:255',
@@ -535,6 +607,19 @@ class TruckShipmentController extends Controller
     public function deleteMemo($truck_shipment, $memo)
     {
         $memo = \App\Models\TruckShipmentMemo::findOrFail($memo);
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($memo->company_id && $memo->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to truck shipment memo.');
+            }
+            if ($memo->truck_shipment_id && !$memo->truckShipment) {
+                abort(403, 'Unauthorized access to truck shipment memo.');
+            }
+            if ($memo->truckShipment && $memo->truckShipment->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to truck shipment memo.');
+            }
+        }
+
         $memo->delete();
 
         return response()->json(['success' => true]);
@@ -648,27 +733,97 @@ class TruckShipmentController extends Controller
         return view('truck.bol-print', compact('truckShipment'));
     }
 
+    public function applyFsc(Request $request, TruckShipment $truckShipment)
+    {
+        $this->authorizeShipmentTenant($truckShipment);
+
+        $request->validate([
+            'base_haul' => 'required|numeric|min:0',
+            'diesel_price' => 'nullable|numeric|min:0',
+            'effective_date' => 'nullable|date',
+        ]);
+
+        $baseHaul = (float) $request->input('base_haul');
+        $dieselPrice = $request->filled('diesel_price') ? (float) $request->input('diesel_price') : 4.10;
+        $date = $request->input('effective_date');
+
+        $service = app(\App\Services\FuelSurchargeService::class);
+        $result = $service->accrueFscCharge($truckShipment, $baseHaul, $dieselPrice, $date);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Fuel Surcharge of {$result['fsc_percent']}% (\${$result['fsc_amount']}) applied successfully.",
+            'data' => $result,
+        ]);
+    }
+
+    public function recordDetention(Request $request, TruckShipment $truckShipment)
+    {
+        $this->authorizeShipmentTenant($truckShipment);
+
+        $request->validate([
+            'arrival_time' => 'required|date',
+            'departure_time' => 'required|date|after_or_equal:arrival_time',
+            'free_hours' => 'nullable|numeric|min:0',
+            'driver_ap_rate' => 'nullable|numeric|min:0',
+            'customer_ar_rate' => 'nullable|numeric|min:0',
+        ]);
+
+        $freeHours = (float) $request->input('free_hours', \App\Services\TruckingDetentionService::DEFAULT_FREE_HOURS);
+        $apRate = (float) $request->input('driver_ap_rate', \App\Services\TruckingDetentionService::DEFAULT_DRIVER_AP_RATE);
+        $arRate = (float) $request->input('customer_ar_rate', \App\Services\TruckingDetentionService::DEFAULT_CUSTOMER_AR_RATE);
+
+        $service = app(\App\Services\TruckingDetentionService::class);
+        $result = $service->calculateAndAccrueDetention(
+            $truckShipment,
+            $request->input('arrival_time'),
+            $request->input('departure_time'),
+            $freeHours,
+            $apRate,
+            $arRate
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => "Detention recorded: {$result['billable_hours']} billable hours. AR: \${$result['customer_ar_amount']}, AP: \${$result['driver_ap_amount']}.",
+            'data' => $result,
+        ]);
+    }
+
+    protected function authorizeShipmentTenant(TruckShipment $truckShipment): void
+    {
+        $companyId = $this->getCompanyId(false);
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin() && $truckShipment->company_id && (int) $truckShipment->company_id !== (int) $companyId) {
+            abort(403, 'Unauthorized access to truck shipment.');
+        }
+    }
+
     public function profitReportSummary(TruckShipment $truckShipment)
     {
+        $this->authorizeShipmentTenant($truckShipment);
         $truckShipment->load(['customer', 'charges']);
         return view('truck.profit-report-summary', compact('truckShipment'));
     }
 
     public function profitReportDetail(TruckShipment $truckShipment)
     {
+        $this->authorizeShipmentTenant($truckShipment);
         $truckShipment->load(['customer', 'charges']);
         return view('truck.profit-report-detail', compact('truckShipment'));
     }
 
     public function cargoManifestStatus(TruckShipment $truckShipment)
     {
+        $this->authorizeShipmentTenant($truckShipment);
         $truckShipment->load(['customer', 'containers']);
         return view('truck.cargo-manifest-status', compact('truckShipment'));
     }
 
     public function show($id)
     {
-        $shipment = TruckShipment::with([
+        $companyId = $this->getCompanyId(false);
+        $shipment = $this->scopeTenant(TruckShipment::query(), $companyId)->with([
             'office', 'operator', 'salesPerson', 'customer', 'shipper', 'consignee', 'trucker',
             'pol', 'pod', 'finalDestination', 'billTo', 'packageUnit', 'quotation',
             'charges', 'documents', 'memos', 'containers.containerType', 'commodities', 'warehouseReceipts'

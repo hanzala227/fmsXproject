@@ -134,8 +134,14 @@ class Stage3Reconciler
             $rawContainers = $src['containers'] ?? [];
             if (is_array($rawContainers)) {
                 foreach ($rawContainers as $c) {
-                    $cNo = strtoupper(trim($c['container_no'] ?? ''));
+                    if (!is_array($c)) continue;
+                    $cRaw = $c['container_no'] ?? '';
+                    if (is_array($cRaw)) {
+                        $cRaw = $cRaw['value'] ?? ($cRaw['number'] ?? reset($cRaw));
+                    }
+                    $cNo = is_string($cRaw) || is_numeric($cRaw) ? strtoupper(trim((string)$cRaw)) : '';
                     if (!empty($cNo)) {
+                        $c['container_no'] = $cNo;
                         $containers[$cNo] = array_merge($containers[$cNo] ?? [], array_filter($c, fn($v) => $v !== null && $v !== ''));
                     }
                 }
@@ -145,7 +151,12 @@ class Stage3Reconciler
             $rawHouses = !empty($src['hawbs']) ? $src['hawbs'] : (!empty($src['hbls']) ? $src['hbls'] : []);
             if (is_array($rawHouses)) {
                 foreach ($rawHouses as $h) {
-                    $hNo = strtoupper(trim($h['hbl_no'] ?? ($h['hawb_no'] ?? '')));
+                    if (!is_array($h)) continue;
+                    $hRaw = $h['hbl_no'] ?? ($h['hawb_no'] ?? '');
+                    if (is_array($hRaw)) {
+                        $hRaw = $hRaw['value'] ?? ($hRaw['number'] ?? reset($hRaw));
+                    }
+                    $hNo = is_string($hRaw) || is_numeric($hRaw) ? strtoupper(trim((string)$hRaw)) : '';
                     if (!empty($hNo)) {
                         $hblMap[$hNo] = array_merge($hblMap[$hNo] ?? [], array_filter($h, fn($v) => $v !== null && $v !== ''));
                     } else {

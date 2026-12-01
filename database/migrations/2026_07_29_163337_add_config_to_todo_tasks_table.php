@@ -11,9 +11,11 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::table('todo_tasks', function (Blueprint $table) {
-            $table->json('config')->nullable()->after('description');
-        });
+        if (!Schema::hasColumn('todo_tasks', 'config')) {
+            Schema::table('todo_tasks', function (Blueprint $table) {
+                $table->json('config')->nullable()->after('description');
+            });
+        }
     }
 
     /**

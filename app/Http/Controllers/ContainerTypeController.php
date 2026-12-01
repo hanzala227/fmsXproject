@@ -3,21 +3,32 @@
 namespace App\Http\Controllers;
 
 use App\Models\ContainerType;
+use App\Services\SafeError;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class ContainerTypeController extends Controller
 {
     public function index()
     {
-        $containerTypes = ContainerType::orderBy('code')->paginate(25);
+        $containerTypes = ContainerType::forCurrentTenant()->orderBy('code')->paginate(25);
         return view('settings.container-types', compact('containerTypes'));
     }
 
     public function store(Request $request)
     {
         try {
+            $companyId = auth()->user()?->company_id;
+
             $validated = $request->validate([
-                'code' => 'required|string|max:20|unique:container_types,code',
+                'code' => [
+                    'required',
+                    'string',
+                    'max:20',
+                    Rule::unique('container_types', 'code')->where(function ($q) use ($companyId) {
+                        return $companyId ? $q->where('company_id', $companyId) : $q->whereNull('company_id');
+                    }),
+                ],
                 'name' => 'nullable|string|max:255',
                 'description' => 'required|string|max:255',
                 'ams_type_code' => 'nullable|string|max:50',
@@ -29,6 +40,7 @@ class ContainerTypeController extends Controller
             $validated['name'] = $validated['name'] ?? $validated['code'];
             $validated['teu'] = $validated['teu'] ?? 1.00;
             $validated['is_active'] = $validated['is_active'] ?? true;
+            $validated['company_id'] = $companyId;
 
             $containerType = ContainerType::create($validated);
 
@@ -40,7 +52,8 @@ class ContainerTypeController extends Controller
         } catch (\Illuminate\Validation\ValidationException $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Validation error: ' . implode(', ', \Illuminate\Support\Arr::flatten($e->errors()))
+                'message' => 'Validation error: ' . implode(', ', \Illuminate\Support\Arr::flatten($e->errors())),
+                'errors' => $e->errors()
             ], 422);
         } catch (\Illuminate\Database\QueryException $e) {
             if (($e->errorInfo[1] ?? 0) == 1062 || str_contains($e->getMessage(), '1062')) {
@@ -56,7 +69,7 @@ class ContainerTypeController extends Controller
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to create container type: ' . $e->getMessage()
+                'message' => SafeError::message($e, 'Failed to create container type.')
             ], 500);
         }
     }
@@ -65,9 +78,35 @@ class ContainerTypeController extends Controller
     {
         try {
             $containerType = ContainerType::findOrFail($id);
-            
+            $user = auth()->user();
+
+            if ($containerType->isSystemDefault() && (!$user || !$user->isSuperAdmin())) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'System default container types cannot be modified.'
+                ], 403);
+            }
+
+            if ($containerType->company_id && (!$user || (!$user->isSuperAdmin() && $containerType->company_id !== $user->company_id))) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Unauthorized access to this container type.'
+                ], 403);
+            }
+
+            $companyId = $containerType->company_id;
+
             $validated = $request->validate([
-                'code' => 'required|string|max:20|unique:container_types,code,' . $id,
+                'code' => [
+                    'required',
+                    'string',
+                    'max:20',
+                    Rule::unique('container_types', 'code')
+                        ->where(function ($q) use ($companyId) {
+                            return $companyId ? $q->where('company_id', $companyId) : $q->whereNull('company_id');
+                        })
+                        ->ignore($id),
+                ],
                 'name' => 'nullable|string|max:255',
                 'description' => 'required|string|max:255',
                 'ams_type_code' => 'nullable|string|max:50',
@@ -88,7 +127,8 @@ class ContainerTypeController extends Controller
         } catch (\Illuminate\Validation\ValidationException $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Validation error: ' . implode(', ', \Illuminate\Support\Arr::flatten($e->errors()))
+                'message' => 'Validation error: ' . implode(', ', \Illuminate\Support\Arr::flatten($e->errors())),
+                'errors' => $e->errors()
             ], 422);
         } catch (\Illuminate\Database\QueryException $e) {
             if (($e->errorInfo[1] ?? 0) == 1062 || str_contains($e->getMessage(), '1062')) {
@@ -104,7 +144,7 @@ class ContainerTypeController extends Controller
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to update container type: ' . $e->getMessage()
+                'message' => SafeError::message($e, 'Failed to update container type.')
             ], 500);
         }
     }
@@ -113,6 +153,22 @@ class ContainerTypeController extends Controller
     {
         try {
             $containerType = ContainerType::findOrFail($id);
+            $user = auth()->user();
+
+            if ($containerType->isSystemDefault() && (!$user || !$user->isSuperAdmin())) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'System default container types cannot be deleted.'
+                ], 403);
+            }
+
+            if ($containerType->company_id && (!$user || (!$user->isSuperAdmin() && $containerType->company_id !== $user->company_id))) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Unauthorized access to this container type.'
+                ], 403);
+            }
+
             $containerType->delete();
 
             return response()->json([
@@ -122,7 +178,7 @@ class ContainerTypeController extends Controller
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to delete container type: ' . $e->getMessage()
+                'message' => SafeError::message($e, 'Failed to delete container type.')
             ], 500);
         }
     }
@@ -132,6 +188,8 @@ class ContainerTypeController extends Controller
         try {
             $types = $request->input('types', []);
             $savedTypes = [];
+            $user = auth()->user();
+            $companyId = $this->getCompanyId();
 
             foreach ($types as $typeData) {
                 $id = $typeData['id'] ?? null;
@@ -142,17 +200,35 @@ class ContainerTypeController extends Controller
                     continue; // Skip invalid entries
                 }
 
-                // Pre-check duplicate code in database
+                // If updating existing, verify tenant ownership
                 if ($id && is_numeric($id) && intval($id) > 0) {
-                    $exists = ContainerType::where('code', $code)->where('id', '!=', $id)->exists();
+                    $existing = ContainerType::find($id);
+                    if ($existing) {
+                        if ($existing->isSystemDefault() && (!$user || !$user->isSuperAdmin())) {
+                            return response()->json([
+                                'success' => false,
+                                'message' => "Cannot modify system default container type: {$code}"
+                            ], 403);
+                        }
+                        if ($existing->company_id && (!$user || (!$user->isSuperAdmin() && $existing->company_id !== $companyId))) {
+                            abort(403, "Unauthorized access to container type: {$code}");
+                        }
+                    }
+
+                    $exists = ContainerType::where('code', $code)
+                        ->where('company_id', $companyId)
+                        ->where('id', '!=', $id)
+                        ->exists();
                 } else {
-                    $exists = ContainerType::where('code', $code)->exists();
+                    $exists = ContainerType::where('code', $code)
+                        ->where('company_id', $companyId)
+                        ->exists();
                 }
 
                 if ($exists) {
                     return response()->json([
                         'success' => false,
-                        'message' => 'Container type code "' . $code . '" already exists in database. Code must be unique.'
+                        'message' => 'Container type code "' . $code . '" already exists for your company.'
                     ], 422);
                 }
 
@@ -164,6 +240,7 @@ class ContainerTypeController extends Controller
                     'type' => !empty($typeData['type']) ? trim($typeData['type']) : null,
                     'teu' => isset($typeData['teu']) ? floatval($typeData['teu']) : 1.00,
                     'is_active' => filter_var($typeData['is_active'] ?? true, FILTER_VALIDATE_BOOLEAN),
+                    'company_id' => $companyId,
                 ];
 
                 if ($id && is_numeric($id) && intval($id) > 0) {
@@ -197,16 +274,15 @@ class ContainerTypeController extends Controller
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to save container types: ' . $e->getMessage()
+                'message' => SafeError::message($e, 'Failed to save container types.')
             ], 500);
         }
     }
 
     public function exportCsv(Request $request)
     {
-        $query = ContainerType::orderBy('code');
+        $query = ContainerType::forCurrentTenant()->orderBy('code');
         
-        // Apply filters if provided
         if ($request->has('filter_code')) {
             $query->where('code', 'like', '%' . $request->filter_code . '%');
         }
@@ -218,33 +294,32 @@ class ContainerTypeController extends Controller
         }
         
         $types = $query->get();
-        
+
         $filename = 'container-types-' . date('Y-m-d') . '.csv';
-        
         $headers = [
             'Content-Type' => 'text/csv',
-            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
         ];
-        
-        $callback = function() use ($types) {
+
+        $callback = function () use ($types) {
             $file = fopen('php://output', 'w');
-            
-            fputcsv($file, ['Code', 'Description', 'AMS Type Code', 'Type', 'TEU', 'Active']);
-            
+            fputcsv($file, ['Code', 'Name', 'Description', 'AMS Type Code', 'Type', 'TEU', 'Active']);
+
             foreach ($types as $type) {
                 fputcsv($file, [
                     $type->code,
+                    $type->name,
                     $type->description,
-                    $type->ams_type_code ?? '',
-                    $type->type ?? '',
+                    $type->ams_type_code,
+                    $type->type,
                     $type->teu,
-                    $type->is_active ? 'Yes' : 'No'
+                    $type->is_active ? 'Yes' : 'No',
                 ]);
             }
-            
+
             fclose($file);
         };
-        
+
         return response()->stream($callback, 200, $headers);
     }
 }

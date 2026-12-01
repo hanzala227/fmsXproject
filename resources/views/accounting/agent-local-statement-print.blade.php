@@ -57,7 +57,7 @@
                     <td>{{ $row['due_date'] }}</td>
                     <td>{{ $row['partner_name'] }}</td>
                     <td>{{ $row['office'] }}</td>
-                    <td>{{ $row['currency'] }}</td>
+                    <td>USD</td>
                     <td>{{ $row['type'] }}</td>
                     <td class="num">{{ number_format($row['dr_amount'], 2) }}</td>
                     <td class="num">{{ number_format($row['cr_amount'], 2) }}</td>

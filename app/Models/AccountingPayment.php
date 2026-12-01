@@ -23,6 +23,7 @@ class AccountingPayment extends Model
         'currency_id',
         'exchange_rate',
         'amount',
+        'amount_usd',
         'tds_tax',
         'discount',
         'payment_method',
@@ -30,6 +31,8 @@ class AccountingPayment extends Model
         'remark',
         'type',
         'invoice_id',
+        'bank_id',
+        'is_advance',
         'payment_level',
         'show_party_on_check',
         'check_no',
@@ -67,6 +70,47 @@ class AccountingPayment extends Model
     public function invoice()
     {
         return $this->belongsTo(Invoice::class, 'invoice_id');
+    }
+
+    public function bank()
+    {
+        return $this->belongsTo(Bank::class, 'bank_id');
+    }
+
+    protected static function booted(): void
+    {
+        static::saving(function ($payment) {
+            if ($payment->isDirty(['amount', 'currency_id', 'exchange_rate']) || is_null($payment->amount_usd)) {
+                $currCode = $payment->currency?->code ?: \Illuminate\Support\Facades\DB::table('currencies')->where('id', $payment->currency_id)->value('code');
+                $payment->amount_usd = \App\Services\AccountingLedgerService::toUSD($payment->amount, $currCode, $payment->exchange_rate);
+            }
+
+            // Auto-resolve bank_id strictly within the payment's company
+            if (!empty($payment->bank_name) && empty($payment->bank_id)) {
+                $name = trim($payment->bank_name);
+                $companyId = $payment->company_id ?: auth()->user()?->company_id;
+
+                if ($companyId) {
+                    $bId = \Illuminate\Support\Facades\DB::table('banks')
+                        ->where('company_id', $companyId)
+                        ->where(function($q) use ($name) {
+                            $q->where('bank_name', $name)->orWhere('gl_no', $name);
+                        })->value('id');
+
+                    if (!$bId) {
+                        $bId = \Illuminate\Support\Facades\DB::table('banks')
+                            ->where('company_id', $companyId)
+                            ->where(function($q) use ($name) {
+                                $q->where('bank_name', 'like', "%{$name}%")->orWhere('gl_no', 'like', "%{$name}%");
+                            })->value('id');
+                    }
+
+                    if ($bId) {
+                        $payment->bank_id = $bId;
+                    }
+                }
+            }
+        });
     }
 
     public function documents()

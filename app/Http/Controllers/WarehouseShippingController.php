@@ -17,7 +17,8 @@ class WarehouseShippingController extends Controller
 {
     public function index(Request $request)
     {
-        $query = WarehouseShipping::with(['warehouse', 'customer', 'office', 'operator', 'billTo', 'shipTo', 'trucker']);
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(WarehouseShipping::query(), $companyId)->with(['warehouse', 'customer', 'office', 'operator', 'billTo', 'shipTo', 'trucker']);
 
         $this->applyFiltersToQuery($query, $request);
 
@@ -33,9 +34,9 @@ class WarehouseShippingController extends Controller
             return view('warehouse.shipping.list', compact('shippings'));
         }
 
-        $users = User::all();
-        $offices = Office::where('is_active', true)->get();
-        $tradePartners = TradePartner::all();
+        $users = User::when($companyId, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
+        $offices = Office::forCurrentTenant($companyId)->where('is_active', true)->get();
+        $tradePartners = $this->scopeTenant(TradePartner::query(), $companyId)->get();
 
         return view('warehouse.shipping.list', compact('shippings', 'users', 'offices', 'tradePartners'));
     }
@@ -100,7 +101,7 @@ class WarehouseShippingController extends Controller
         $warehouses = TradePartner::whereIn('type', ['WH', 'WAREHOUSE'])->orderBy('name')->get();
         $tradePartners = TradePartner::all();
         $offices = Office::where('is_active', true)->get();
-        $users = User::all();
+        $users = User::when(auth()->user()?->company_id, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
         return view('warehouse.shipping.create', compact('warehouses', 'tradePartners', 'offices', 'users'));
     }
 
@@ -108,7 +109,9 @@ class WarehouseShippingController extends Controller
     {
         DB::beginTransaction();
         try {
+            $companyId = $this->getCompanyId(true);
             $data = $request->validated();
+            $data['company_id'] = $companyId;
 
             if ($request->filled('memos_json')) {
                 $data['memos_data'] = json_decode($request->input('memos_json'), true);
@@ -138,23 +141,26 @@ class WarehouseShippingController extends Controller
                 ->with('success', 'Shipping record created successfully.');
         } catch (\Exception $e) {
             DB::rollBack();
+            $safeMsg = \App\Services\SafeError::message($e, 'Failed to create shipping record.');
             if ($request->ajax()) {
-                return response()->json(['success' => false, 'message' => 'Failed to create: ' . $e->getMessage()], 422);
+                return response()->json(['success' => false, 'message' => $safeMsg], 422);
             }
             return redirect()->back()->withInput()
-                ->withErrors(['error' => 'Failed to create shipping record: ' . $e->getMessage()]);
+                ->withErrors(['error' => $safeMsg]);
         }
     }
 
     public function show($id)
     {
-        $shipping = WarehouseShipping::with(['warehouse', 'customer', 'office', 'operator'])->findOrFail($id);
+        $companyId = $this->getCompanyId(false);
+        $shipping = $this->scopeTenant(WarehouseShipping::query(), $companyId)->with(['warehouse', 'customer', 'office', 'operator'])->findOrFail($id);
         return view('warehouse.shipping.show', compact('shipping'));
     }
 
     public function edit($id)
     {
-        $shipping = WarehouseShipping::with(['documents.uploader'])->findOrFail($id);
+        $companyId = $this->getCompanyId(false);
+        $shipping = $this->scopeTenant(WarehouseShipping::query(), $companyId)->with(['documents.uploader'])->findOrFail($id);
         $docData = $shipping->documents->map(fn($d) => [
             'id' => $d->id,
             'file_name' => $d->file_name,
@@ -164,10 +170,10 @@ class WarehouseShippingController extends Controller
             'created_at' => $d->created_at?->format('Y-m-d') ?? '',
         ])->values()->toArray();
         $memoData = $shipping->memos_data ?? [];
-        $warehouses = TradePartner::whereIn('type', ['WH', 'WAREHOUSE'])->orderBy('name')->get();
-        $tradePartners = TradePartner::all();
-        $offices = Office::where('is_active', true)->get();
-        $users = User::all();
+        $warehouses = $this->scopeTenant(TradePartner::query(), $companyId)->whereIn('type', ['WH', 'WAREHOUSE'])->orderBy('name')->get();
+        $tradePartners = $this->scopeTenant(TradePartner::query(), $companyId)->get();
+        $offices = Office::forCurrentTenant($companyId)->where('is_active', true)->get();
+        $users = User::when($companyId, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
         return view('warehouse.shipping.create', compact(
             'shipping', 'warehouses', 'tradePartners', 'offices', 'users', 'docData', 'memoData'
         ));
@@ -177,8 +183,10 @@ class WarehouseShippingController extends Controller
     {
         DB::beginTransaction();
         try {
-            $shipping = WarehouseShipping::findOrFail($id);
+            $companyId = $this->getCompanyId(true);
+            $shipping = $this->scopeTenant(WarehouseShipping::query(), $companyId)->findOrFail($id);
             $data = $request->validated();
+            unset($data['company_id']);
 
             if ($request->filled('memos_json')) {
                 $data['memos_data'] = json_decode($request->input('memos_json'), true);
@@ -203,21 +211,23 @@ class WarehouseShippingController extends Controller
                 return redirect()->route('shipping.create')
                     ->with('success', 'Shipping record updated successfully.');
             }
-            return redirect()->route('shipping.index')
+            return redirect()->route('shipping.edit', $shipping->id)
                 ->with('success', 'Shipping record updated successfully.');
         } catch (\Exception $e) {
             DB::rollBack();
+            $safeMsg = \App\Services\SafeError::message($e, 'Failed to update shipping record.');
             if ($request->ajax()) {
-                return response()->json(['success' => false, 'message' => 'Failed to update: ' . $e->getMessage()], 422);
+                return response()->json(['success' => false, 'message' => $safeMsg], 422);
             }
             return redirect()->back()->withInput()
-                ->withErrors(['error' => 'Failed to update shipping record: ' . $e->getMessage()]);
+                ->withErrors(['error' => $safeMsg]);
         }
     }
 
     public function destroy(Request $request, $id)
     {
-        $shipping = WarehouseShipping::findOrFail($id);
+        $companyId = $this->getCompanyId(true);
+        $shipping = $this->scopeTenant(WarehouseShipping::query(), $companyId)->findOrFail($id);
         $shipping->delete();
         if ($request->wantsJson() || $request->ajax()) {
             return response()->json(['success' => true, 'message' => 'Shipping record deleted successfully.']);
@@ -228,6 +238,10 @@ class WarehouseShippingController extends Controller
 
     public function updateColor(Request $request, WarehouseShipping $shipping)
     {
+        $companyId = $this->getCompanyId(true);
+        if ($shipping->company_id && $shipping->company_id !== $companyId && !auth()->user()->isSuperAdmin()) {
+            abort(403);
+        }
         $request->validate(['color' => 'nullable|string|max:20']);
         $shipping->update(['color' => $request->color]);
         return response()->json(['success' => true, 'color' => $shipping->color]);
@@ -235,7 +249,8 @@ class WarehouseShippingController extends Controller
 
     public function exportCsv(Request $request)
     {
-        $query = WarehouseShipping::with(['warehouse', 'customer', 'office', 'operator', 'trucker']);
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(WarehouseShipping::query(), $companyId)->with(['warehouse', 'customer', 'office', 'operator', 'trucker']);
         $this->applyFiltersToQuery($query, $request);
 
         $headers = [
@@ -329,6 +344,20 @@ class WarehouseShippingController extends Controller
 
     public function deleteDocument(Document $document)
     {
+        $parent = $document->documentable;
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($document->company_id && $document->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($document->documentable_id && !$parent) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($parent && isset($parent->company_id) && $parent->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+        }
+
         Storage::disk('public')->delete($document->file_path);
         $document->delete();
         return response()->json(['success' => true, 'message' => 'Document deleted.']);
@@ -336,9 +365,66 @@ class WarehouseShippingController extends Controller
 
     public function downloadDocument(Document $document)
     {
+        $parent = $document->documentable;
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($document->company_id && $document->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($document->documentable_id && !$parent) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($parent && isset($parent->company_id) && $parent->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+        }
+
         if (!Storage::disk('public')->exists($document->file_path)) {
             return redirect()->back()->withErrors(['error' => 'File not found.']);
         }
         return Storage::disk('public')->download($document->file_path, $document->file_name);
+    }
+
+    public function generateStorageInvoice(Request $request, $id)
+    {
+        $companyId = $this->getCompanyId(true);
+        $shipping = $this->scopeTenant(WarehouseShipping::query(), $companyId)->findOrFail($id);
+
+        $freeDays = (int) $request->input('free_days', \App\Services\WarehouseStorageBillingService::DEFAULT_FREE_DAYS);
+        $dailyPalletRate = (float) $request->input('daily_pallet_rate', \App\Services\WarehouseStorageBillingService::DEFAULT_DAILY_PALLET_RATE);
+        $palletCount = $request->filled('pallet_count') ? (float) $request->input('pallet_count') : null;
+        $receiveDate = $request->input('receive_date');
+        $inclusive = (bool) $request->input('inclusive', false);
+        $explicitDays = $request->filled('storage_days') ? (int) $request->input('storage_days') : null;
+
+        $receiving = null;
+        if ($request->filled('receiving_id')) {
+            $receiving = \App\Models\WarehouseReceiving::where('company_id', $companyId)->find($request->input('receiving_id'));
+        }
+
+        $service = app(\App\Services\WarehouseStorageBillingService::class);
+        $invoice = $service->generateStorageInvoice(
+            $shipping,
+            $receiving,
+            $freeDays,
+            $dailyPalletRate,
+            $palletCount,
+            $receiveDate,
+            $inclusive,
+            $explicitDays
+        );
+
+        if (!$invoice) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No billable storage charges computed (e.g. within free days or zero pallets).',
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Draft AR storage invoice generated successfully.',
+            'invoice' => $invoice->load('lines'),
+        ]);
     }
 }

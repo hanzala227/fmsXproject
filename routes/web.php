@@ -70,6 +70,9 @@ use App\Http\Controllers\SuperAdmin\CompanyController as SuperAdminCompanyContro
 use App\Models\Port;
 use Illuminate\Http\Request;
 
+// Public System Diagnostics & Uptime Health Probe
+Route::get('/sys/health-check', [\App\Http\Controllers\SuperAdmin\ReleaseManagementController::class, 'healthCheck'])->name('sys.health-check');
+
 // Views routing - purely rendering blade templates.
 // All data fetching must be done on the client side via the /api routes.
 Route::middleware(['auth', 'verified'])->group(function () {
@@ -97,6 +100,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/{project}/execute-scan', [\App\Http\Controllers\DataMigrationController::class, 'executeScan'])->name('execute-scan');
     });
     // Support Tickets (Tenant)
+    // Tenant Support & Bug Reporting Portal
+    Route::get('/support', fn() => redirect()->route('support.tickets.index'))->name('support');
     Route::get('/support/tickets', [\App\Http\Controllers\Tenant\TicketController::class, 'index'])->name('support.tickets.index');
     Route::post('/support/tickets', [\App\Http\Controllers\Tenant\TicketController::class, 'store'])->name('support.tickets.store');
     Route::get('/support/tickets/{ticket}', [\App\Http\Controllers\Tenant\TicketController::class, 'show'])->name('support.tickets.show');
@@ -116,6 +121,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/api/ai/extract/apply', [\App\Http\Controllers\AiExtractionController::class, 'apply'])->name('ai.extract.apply');
     Route::post('/api/ai/extract/match-entity', [\App\Http\Controllers\AiExtractionController::class, 'matchEntity'])->name('ai.extract.match-entity');
     Route::get('/api/ai/credits/balance', [\App\Http\Controllers\AiExtractionController::class, 'getCreditBalance'])->name('ai.credits.balance');
+    Route::get('/api/ai/extract/status/{uuid}', [\App\Http\Controllers\AiExtractionController::class, 'getStatus'])->name('ai.extract.status');
 
     Route::get('/ocean-import/list', [OceanImportController::class, 'index'])->name('ocean-import.index');
     Route::get('/ocean-import/create', [OceanImportController::class, 'create'])->name('ocean-import.create');
@@ -230,6 +236,20 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/ocean-export/{id}/mbl-print', [OceanExportController::class, 'batchPrintView'])->name('ocean-export.mbl-print');
     Route::get('/ocean-export/{id}/dev-seg', [OceanExportController::class, 'devSegView'])->name('ocean-export.dev-seg');
     Route::get('/ocean-export/{id}/hbl-print/{hblIndex?}', [OceanExportController::class, 'hblPrint'])->name('ocean-export.hbl-print');
+
+    // EDI Standard Maritime & Air Export Services (UN/EDIFACT IFTMIN, VERMAS & IATA Cargo-IMP)
+    Route::get('/edi/hub', [\App\Http\Controllers\EdiController::class, 'hub'])->name('edi.hub');
+    Route::get('/edi/ocean-export/{id}/iftmin/preview', [\App\Http\Controllers\EdiController::class, 'previewIftmin'])->name('edi.ocean-export.iftmin.preview');
+    Route::get('/edi/ocean-export/{id}/iftmin/download', [\App\Http\Controllers\EdiController::class, 'downloadIftmin'])->name('edi.ocean-export.iftmin.download');
+    Route::post('/edi/ocean-export/{id}/iftmin/transmit', [\App\Http\Controllers\EdiController::class, 'transmitIftmin'])->name('edi.ocean-export.iftmin.transmit');
+    Route::get('/edi/ocean-export/{id}/vermas/preview', [\App\Http\Controllers\EdiController::class, 'previewVermas'])->name('edi.ocean-export.vermas.preview');
+    Route::get('/edi/ocean-export/{id}/vermas/download', [\App\Http\Controllers\EdiController::class, 'downloadVermas'])->name('edi.ocean-export.vermas.download');
+    Route::post('/edi/ocean-export/{id}/vermas/transmit', [\App\Http\Controllers\EdiController::class, 'transmitVermas'])->name('edi.ocean-export.vermas.transmit');
+    Route::get('/edi/air-export/{id}/fwb/download', [\App\Http\Controllers\EdiController::class, 'downloadFwb'])->name('edi.air-export.fwb.download');
+    Route::post('/edi/air-export/{id}/fwb/transmit', [\App\Http\Controllers\EdiController::class, 'transmitFwb'])->name('edi.air-export.fwb.transmit');
+    Route::get('/edi/air-export/{id}/fhl/download', [\App\Http\Controllers\EdiController::class, 'downloadFhl'])->name('edi.air-export.fhl.download');
+    Route::post('/edi/air-export/{id}/fhl/transmit', [\App\Http\Controllers\EdiController::class, 'transmitFhl'])->name('edi.air-export.fhl.transmit');
+    Route::get('/edi/transmissions', [\App\Http\Controllers\EdiController::class, 'transmissions'])->name('edi.transmissions');
 
 
     // Alias for /ocean/export pattern
@@ -440,6 +460,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('/air-export/memos/{memo}', [AirExportController::class, 'deleteMemo'])->name('air-export.memos.destroy');
     
     // Email charge
+    Route::get('/air-export/{id}/dgd-print', [AirExportController::class, 'dgdPrint'])->name('air-export.dgd-print');
     Route::post('/air-export/{air_export}/email-charge', [AirExportController::class, 'emailCharge'])->name('air-export.email-charge');
     
     Route::get('/air-export/booking/list', [AirBookingController::class, 'index'])->name('air-bookings.index');
@@ -577,6 +598,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/api/gl-codes/bulk-delete', [App\Http\Controllers\GLCodeController::class, 'bulkDelete'])->name('api.gl-codes.bulk-delete');
     Route::get('/api/gl-codes/export', [App\Http\Controllers\GLCodeController::class, 'export'])->name('api.gl-codes.export');
 
+    // Settings - General Configuration & Timezone
+    Route::middleware(['role:Admin,SuperAdmin'])->group(function () {
+        Route::get('/settings/general', [\App\Http\Controllers\GeneralSettingsController::class, 'index'])->name('settings.general');
+        Route::post('/settings/general', [\App\Http\Controllers\GeneralSettingsController::class, 'update'])->name('settings.general.update');
+        Route::get('/settings/company', [\App\Http\Controllers\GeneralSettingsController::class, 'index'])->name('settings.company');
+        Route::post('/settings/company', [\App\Http\Controllers\GeneralSettingsController::class, 'update'])->name('settings.company.update');
+    });
+
     // Settings - To Do List
     Route::get('/settings/todo-list', [App\Http\Controllers\TodoTaskController::class, 'index'])->name('settings.todo-list');
     Route::get('/settings/todo-list-print', [App\Http\Controllers\TodoTaskController::class, 'print'])->name('settings.todo-list-print');
@@ -614,6 +643,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/api/users/{id}/reset-password', [App\Http\Controllers\UserManagementController::class, 'resetPassword'])->name('api.users.reset-password');
     Route::post('/api/users/{id}/module-access', [App\Http\Controllers\UserManagementController::class, 'updateModuleAccess'])->name('api.users.module-access');
 
+    // Settings - Roles & Permissions (Tenant Access Control)
+    Route::get('/settings/roles', [\App\Http\Controllers\Tenant\RolePermissionController::class, 'index'])->name('settings.roles.index');
+    Route::get('/settings/roles/matrix', [\App\Http\Controllers\Tenant\RolePermissionController::class, 'matrix'])->name('settings.roles.matrix');
+    Route::post('/settings/roles/matrix', [\App\Http\Controllers\Tenant\RolePermissionController::class, 'updateMatrix'])->name('settings.roles.matrix.update');
+
     // Settings - AWB No. Management
     Route::get('/settings/awb-management', [App\Http\Controllers\AwbManagementController::class, 'index'])->name('settings.awb-management');
     Route::get('/settings/awb-management-print', [App\Http\Controllers\AwbManagementController::class, 'print'])->name('settings.awb-management.print');
@@ -644,6 +678,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/settings/ai-credits/checkout', [App\Http\Controllers\AiCreditBillingController::class, 'createCheckout'])->name('settings.ai-credits.checkout');
     Route::get('/settings/ai-credits/callback', [App\Http\Controllers\AiCreditBillingController::class, 'callback'])->name('settings.ai-credits.callback');
     Route::post('/settings/ai-credits/bank-transfer', [App\Http\Controllers\AiCreditBillingController::class, 'submitBankTransfer'])->name('settings.ai-credits.bank-transfer');
+
+    // Settings - Tenant Integrations & API Keys
+    Route::get('/settings/integrations', [App\Http\Controllers\Tenant\IntegrationController::class, 'index'])->name('settings.integrations');
+    Route::post('/settings/integrations/test-ping', [App\Http\Controllers\Tenant\IntegrationController::class, 'testPing'])->name('settings.integrations.test-ping');
+    Route::post('/settings/integrations/regenerate-key', [App\Http\Controllers\Tenant\IntegrationController::class, 'regenerateKey'])->name('settings.integrations.regenerate-key');
 
     // Supply Chain & Warehouse
     Route::get('/warehouse/receipt', [WarehouseReceiptController::class, 'index'])->name('warehouse.receipts.index');
@@ -687,6 +726,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::put('/warehouse/shipping/{id}', [WarehouseShippingController::class, 'update'])->name('shipping.update');
     Route::delete('/warehouse/shipping/{id}', [WarehouseShippingController::class, 'destroy'])->name('shipping.destroy');
     Route::patch('/warehouse/shipping/{shipping}/color', [WarehouseShippingController::class, 'updateColor'])->name('shipping.update-color');
+    Route::post('/warehouse/shipping/{id}/storage-invoice', [WarehouseShippingController::class, 'generateStorageInvoice'])->name('shipping.storage-invoice');
     Route::post('/warehouse/shipping/{shipping}/documents', [WarehouseShippingController::class, 'uploadDocument'])->name('shipping.documents.store');
     Route::delete('/warehouse/shipping/documents/{document}', [WarehouseShippingController::class, 'deleteDocument'])->name('shipping.documents.destroy');
     Route::get('/warehouse/shipping/documents/{document}/download', [WarehouseShippingController::class, 'downloadDocument'])->name('shipping.documents.download');
@@ -869,6 +909,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/accounting/journal/entry/store', [JournalEntryController::class, 'store'])->name('accounting.journal.entry.store');
     Route::put('/accounting/journal/entry/{id}', [JournalEntryController::class, 'update'])->name('accounting.journal.entry.update');
     Route::delete('/accounting/journal/entry/{id}', [JournalEntryController::class, 'destroy'])->name('accounting.journal.entry.destroy');
+    Route::post('/accounting/journal/{id}/approve', [JournalEntryController::class, 'approve'])->name('accounting.journal.approve');
     Route::get('/accounting/journal/list', [JournalEntryController::class, 'list'])->name('accounting.journal.list');
     Route::get('/accounting/journal/export-excel', [JournalEntryController::class, 'exportExcel'])->name('accounting.journal.export-excel');
 
@@ -907,6 +948,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // Accounting — specific literal routes BEFORE {invoice} wildcard
     Route::get('/accounting/invoice', [InvoiceController::class, 'index'])->name('accounting.invoices.index');
+    Route::get('/accounting/credit-note', [InvoiceController::class, 'creditNotesIndex'])->name('accounting.credit-notes.index');
+    Route::get('/accounting/credit-note/create', [InvoiceController::class, 'creditNoteCreate'])->name('accounting.credit-notes.create');
+    Route::get('/accounting/debit-note', [InvoiceController::class, 'debitNotesIndex'])->name('accounting.debit-notes.index');
+    Route::get('/accounting/debit-note/create', [InvoiceController::class, 'debitNoteCreate'])->name('accounting.debit-notes.create');
     Route::get('/accounting/invoice/create', [InvoiceController::class, 'create'])->name('accounting.invoices.create');
     Route::post('/accounting/invoice', [InvoiceController::class, 'store'])->name('accounting.invoices.store');
     Route::get('/accounting/invoice/export-csv', [InvoiceController::class, 'exportCsv'])->name('accounting.invoices.export-csv');
@@ -919,6 +964,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('/accounting/invoice/documents/{document}', [InvoiceController::class, 'deleteDocument'])->name('accounting.invoices.documents.destroy');
     Route::get('/accounting/invoice/documents/{document}/download', [InvoiceController::class, 'downloadDocument'])->name('accounting.invoices.documents.download');
     Route::get('/accounting/invoice/verify-queue', [InvoiceController::class, 'verifyQueue'])->name('accounting.invoices.verify-queue');
+    Route::post('/accounting/invoice/bulk-verify', [InvoiceController::class, 'bulkVerify'])->name('accounting.invoices.bulk-verify');
     Route::get('/accounting/invoices/booking/{booking_no}', [InvoiceController::class, 'byBooking'])->name('accounting.invoices.by-booking');
     Route::get('/accounting/invoice/{invoice}/print', [InvoiceController::class, 'printDocument'])->name('accounting.invoices.print');
     // Wildcard {invoice} routes — must come AFTER literal routes
@@ -929,6 +975,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/accounting/invoice/{invoice}/reject', [InvoiceController::class, 'reject'])->name('accounting.invoices.reject');
     Route::post('/accounting/invoice/{invoice}/cancel', [InvoiceController::class, 'cancel'])->name('accounting.invoices.cancel');
     Route::delete('/accounting/invoice/{invoice}', [InvoiceController::class, 'destroy'])->name('accounting.invoices.destroy');
+    // Carrier AP 3-Way Reconciliation Engine
+    Route::get('/accounting/carrier-recon', [\App\Http\Controllers\CarrierReconciliationController::class, 'index'])->name('accounting.carrier-recon.index');
+    Route::post('/accounting/carrier-recon/reconcile', [\App\Http\Controllers\CarrierReconciliationController::class, 'reconcile'])->name('accounting.carrier-recon.reconcile');
+    Route::post('/shipments/financial-lock', [\App\Http\Controllers\ShipmentFinancialLockController::class, 'toggle'])->name('shipments.financial-lock.toggle');
+
     // Accounting — G&A Expense (AP Invoices)
     Route::get('/accounting/ga-expense-list', [GaExpenseController::class, 'index'])->name('accounting.ga-expense.index');
     Route::get('/accounting/ga-expense/create', [GaExpenseController::class, 'create'])->name('accounting.ga-expense.create');
@@ -941,6 +992,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/accounting/ga-expense/{ga_expense}', [GaExpenseController::class, 'show'])->name('accounting.ga-expense.show');
     Route::get('/accounting/ga-expense/{ga_expense}/edit', [GaExpenseController::class, 'edit'])->name('accounting.ga-expense.edit');
     Route::put('/accounting/ga-expense/{ga_expense}', [GaExpenseController::class, 'update'])->name('accounting.ga-expense.update');
+    Route::post('/accounting/ga-expense/{ga_expense}/approve', [GaExpenseController::class, 'approve'])->name('accounting.ga-expense.approve');
     Route::delete('/accounting/ga-expense/{ga_expense}', [GaExpenseController::class, 'destroy'])->name('accounting.ga-expense.destroy');
 
     Route::get('/accounting/payment/received-list', [AccountingPaymentController::class, 'receivedList'])->name('accounting.payment-received-list');
@@ -956,6 +1008,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/accounting/payment/receive', [AccountingPaymentController::class, 'create'])->name('accounting.payment-receive');
     Route::get('/accounting/payment/make', [AccountingPaymentController::class, 'create'])->name('accounting.payment-make');
     Route::post('/accounting/payment', [AccountingPaymentController::class, 'store'])->name('accounting.payment.store');
+    Route::get('/accounting/payment/{payment}/print', [AccountingPaymentController::class, 'printReceipt'])->name('accounting.payment.print');
     Route::get('/accounting/payment/{payment}/edit', [AccountingPaymentController::class, 'edit'])->name('accounting.payment.edit');
     Route::put('/accounting/payment/{payment}', [AccountingPaymentController::class, 'update'])->name('accounting.payment.update');
     Route::post('/accounting/payment/{payment}/cancel', [AccountingPaymentController::class, 'cancel'])->name('accounting.payment.cancel');
@@ -1015,8 +1068,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/shipment', [\App\Http\Controllers\ReportController::class, 'shipmentReport'])->name('report.shipment');
         Route::get('/shipment/data', [\App\Http\Controllers\ReportController::class, 'shipmentReportData'])->name('report.shipment.data');
         Route::get('/shipment/download', [\App\Http\Controllers\ReportController::class, 'shipmentReportDownload'])->name('report.shipment.download');
-        Route::get('/container-storage', [\App\Http\Controllers\ReportController::class, 'containerStorage']);
-        Route::get('/container-storage/print', [\App\Http\Controllers\ReportController::class, 'containerStoragePrint']);
+        Route::get('/container-storage', [\App\Http\Controllers\ReportController::class, 'containerStorage'])->name('report.container-storage');
+        Route::get('/container-storage/print', [\App\Http\Controllers\ReportController::class, 'containerStoragePrint'])->name('report.container-storage.print');
 
         Route::get('/{page?}', function ($page = 'advanced') {
             return view('generic.index', ['title' => 'Report: ' . ucfirst($page), 'api_endpoint' => '/api/shipments']);
@@ -1024,7 +1077,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     // System Settings & Configs
-    Route::get('/settings/{page?}', function ($page = 'accounting') {
+    Route::get('/settings', function () {
+        return redirect()->route('settings.general');
+    })->name('settings');
+
+    Route::get('/settings/{page}', function ($page = 'accounting') {
         return view('generic.index', ['title' => 'Settings: ' . ucfirst($page), 'api_endpoint' => '/api/offices']);
     });
     Route::get('/useful-links/{page?}', function ($page = 'pier-pass') {
@@ -1045,7 +1102,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // Business Management
     Route::get('/action-center', function () {
-        return view('generic.index', ['title' => 'Action Center Tasks', 'api_endpoint' => '/api/action-center']);
+        return redirect()->route('dashboard');
     });
 
     Route::prefix('sales')->group(function () {
@@ -1071,6 +1128,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/quotations/{id}/documents', [QuotationController::class, 'uploadDocument']);
         Route::delete('/quotations/documents/{document}', [QuotationController::class, 'deleteDocument']);
         Route::get('/quotations/documents/{document}/download', [QuotationController::class, 'downloadDocument']);
+
+        Route::post('/quotations/{id}/convert-to-booking', [QuotationController::class, 'convertToBooking'])->name('quotations.convert-to-booking');
+        Route::post('/quotations/{id}/convert-to-shipment', [QuotationController::class, 'convertToShipment'])->name('quotations.convert-to-shipment');
     });
 
     Route::get('/vessel/create', function() {
@@ -1138,13 +1198,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Financials & Admin
     Route::get('/accounting', function () { return view('generic.index', ['title' => 'Accounting & Finance', 'api_endpoint' => '/api/accounting']); });
     Route::get('/reports', function () { return view('generic.index', ['title' => 'System Reports', 'api_endpoint' => '/api/reports']); });
-    Route::get('/settings', function () { return view('generic.index', ['title' => 'Global Settings', 'api_endpoint' => '/api/settings']); });
     Route::get('/Tools', function () { return view('generic.index', ['title' => 'System Tools & EDI', 'api_endpoint' => '/api/Tools']); });
 
     // Quotation bulk & inline operations
     Route::post('/quotations/bulk-delete', [QuotationController::class, 'bulkDelete'])->name('quotations.bulk-delete');
     Route::post('/quotations/bulk-status', [QuotationController::class, 'bulkUpdateStatus'])->name('quotations.bulk-status');
     Route::patch('/quotations/{id}/status', [QuotationController::class, 'updateSingleStatus'])->name('quotations.update-status');
+    Route::post('/quotations/{id}/convert-to-booking', [QuotationController::class, 'convertToBooking'])->name('quotations.convert-to-booking');
+    Route::post('/quotations/{id}/convert-to-shipment', [QuotationController::class, 'convertToShipment'])->name('quotations.convert-to-shipment');
 });
 
 // ============================================
@@ -1156,6 +1217,10 @@ Route::middleware(['auth', 'verified', 'super-admin'])->prefix('super-admin')->n
     Route::get('/reports', [\App\Http\Controllers\SuperAdmin\DashboardController::class, 'reports'])->name('dashboard.reports');
     Route::get('/system-status', [\App\Http\Controllers\SuperAdmin\DashboardController::class, 'systemStatus'])->name('dashboard.system-status');
     Route::get('/export-metrics', [\App\Http\Controllers\SuperAdmin\DashboardController::class, 'export'])->name('dashboard.export');
+
+    // HBL Stationery Alignment Presets (Super Admin Only)
+    Route::post('/hbl-alignment', [\App\Http\Controllers\SuperAdmin\HblAlignmentController::class, 'store'])->name('hbl-alignment.store');
+    Route::delete('/hbl-alignment/{preset}', [\App\Http\Controllers\SuperAdmin\HblAlignmentController::class, 'destroy'])->name('hbl-alignment.destroy');
     
     // Company Management
     Route::get('/companies', [SuperAdminCompanyController::class, 'index'])->name('companies.index');
@@ -1297,10 +1362,12 @@ Route::prefix('client-portal')
         Route::get('/tracking', [ClientController::class, 'tracking'])->name('client.tracking');
 
         Route::get('/bookings', [ClientController::class, 'bookings'])->name('client.bookings');
+        Route::post('/bookings', [ClientController::class, 'storeBooking'])->name('client.bookings.store');
 
         Route::get('/documents', [ClientController::class, 'documents'])->name('client.documents');
 
         Route::get('/requests', [ClientController::class, 'requests'])->name('client.requests');
+        Route::post('/requests', [ClientController::class, 'storeRequest'])->name('client.requests.store');
 
         Route::get('/messages', [ClientController::class, 'messages'])->name('client.messages') ;
 
@@ -1333,24 +1400,27 @@ Route::middleware(['auth', 'client'])->prefix('client-portal')->group(function (
 // ============================================
 Route::middleware(['auth'])->group(function () {
     Route::get('/tracking', [\App\Http\Controllers\TrackingController::class, 'adminIndex'])->name('admin.tracking');
-    Route::post('/api/tracking/sync', [\App\Http\Controllers\TrackingController::class, 'sync'])->name('api.tracking.sync');
-    Route::get('/api/tracking/details', [\App\Http\Controllers\TrackingController::class, 'getDetails'])->name('api.tracking.details');
+
+    // Rate-limited: both endpoints hit the paid ShipmentBeat API on every call
+    Route::post('/api/tracking/sync', [\App\Http\Controllers\TrackingController::class, 'sync'])
+        ->middleware('throttle:10,1')   // 10 syncs per minute per user — prevents quota burning
+        ->name('api.tracking.sync');
+    Route::get('/api/tracking/details', [\App\Http\Controllers\TrackingController::class, 'getDetails'])
+        ->middleware('throttle:20,1')   // 20 detail fetches per minute per user
+        ->name('api.tracking.details');
+
     Route::post('/api/tracking/manual-event', [\App\Http\Controllers\TrackingController::class, 'addManualEvent'])->name('api.tracking.manual-event');
 
     // Ocean Import documents & summaries
     Route::post('/ocean-import/{ocean_import}/send-batch-email', [App\Http\Controllers\OceanImportController::class, 'sendBatchEmail'])->name('ocean-import.send-batch-email');
     Route::post('/ocean-import/{ocean_import}/send-manifest-email', [App\Http\Controllers\OceanImportController::class, 'sendManifestEmail'])->name('ocean-import.send-manifest-email');
     Route::get('/ocean-import/{id}/batch-print-view', [App\Http\Controllers\OceanImportController::class, 'batchPrintView'])->name('ocean-import.batch-print-view');
+    Route::get('/ocean-import/{id}/arrival-notice', [App\Http\Controllers\OceanImportController::class, 'batchPrintView'])->name('ocean-import.arrival-notice');
     Route::get('/ocean-import/{id}/dev-seg', [App\Http\Controllers\OceanImportController::class, 'devSegView'])->name('ocean-import.dev-seg');
     Route::get('/ocean-import/{id}/delivery-order', [App\Http\Controllers\OceanImportController::class, 'deliveryOrderView'])->name('ocean-import.delivery-order');
     Route::get('/ocean-import/{id}/profit-summary', [App\Http\Controllers\OceanImportController::class, 'profitSummaryView'])->name('ocean-import.profit-summary');
     Route::get('/ocean-import/{id}/profit-detail', [App\Http\Controllers\OceanImportController::class, 'profitDetailView'])->name('ocean-import.profit-detail');
 });
 
-
-
-    
-
-
-// system health check
-Route::get('/sys/health-check', [\App\Http\Controllers\SystemHealthController::class, 'runDiagnostics']);
+// Public Stripe Webhook (No CSRF & No Session Auth)
+Route::post('/stripe/webhook', [\App\Http\Controllers\Api\StripeWebhookController::class, 'handleWebhook'])->name('stripe.webhook');

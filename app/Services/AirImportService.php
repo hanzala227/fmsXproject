@@ -165,6 +165,9 @@ class AirImportService
     {
         return DB::transaction(function () use ($data) {
             $data = $this->prepareAirImportData($data);
+            if (empty($data['file_no'])) {
+                $data['file_no'] = \App\Services\DocumentSequenceService::generateBookingNo('MAI', AirImport::class, $data['company_id'] ?? null);
+            }
             $airImport = AirImport::create($data);
 
             // Handle HBLs

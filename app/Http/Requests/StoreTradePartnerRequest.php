@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreTradePartnerRequest extends FormRequest
 {
@@ -35,7 +36,15 @@ class StoreTradePartnerRequest extends FormRequest
 
     public function rules(): array
     {
+        $companyId = auth()->user()?->company_id ?? 1;
+
         return [
+            'code' => [
+                'nullable',
+                'string',
+                'max:50',
+                Rule::unique('trade_partners', 'code')->where(fn($q) => $q->where('company_id', $companyId)),
+            ],
             'type' => 'required|string',
             'name' => 'required|string|max:255',
             'print_name' => 'required|string|max:255',

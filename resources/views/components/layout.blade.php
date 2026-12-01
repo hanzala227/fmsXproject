@@ -20,24 +20,41 @@
     <style>
         * { box-sizing: border-box; }
         .turbo-progress-bar, #nprogress, .pace { display: none !important; opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; height: 0 !important; width: 0 !important; }
+        html {
+            zoom: 90%;
+            -moz-transform: scale(0.9);
+            -moz-transform-origin: top left;
+        }
         html, body { 
             margin: 0; 
             padding: 0; 
             width: 100%; 
             max-width: 100%; 
             overflow-x: auto; 
-            height: 100%; 
+            min-height: 100%; 
             position: relative;
         }
         body { font-family: 'Inter', sans-serif; background: #eef1f5; }
         .font-oswald { font-family: 'Oswald', sans-serif; }
+
+        @media print {
+            html {
+                zoom: 100% !important;
+                -moz-transform: none !important;
+            }
+            .app-wrapper {
+                min-height: auto !important;
+                height: auto !important;
+            }
+        }
         
         /* CONTENT CONTAINER REINFORCEMENT */
         .app-wrapper { 
             display: flex; 
             width: 100%; 
             max-width: 100%; 
-            height: 100vh; 
+            min-height: calc(100vh / 0.9);
+            height: calc(100vh / 0.9); 
             overflow: hidden; 
         }
         .main-content-wrapper { 
@@ -58,8 +75,7 @@
         }
 
         /* Sidebar Visibility Fix */
-        .app-wrapper { display: flex; width: 100%; height: 100vh; overflow: hidden; }
-        aside { width: 200px !important; flex-shrink: 0 !important; display: flex !important; transition: width 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important; }
+        aside { width: 200px !important; height: 100% !important; flex-shrink: 0 !important; display: flex !important; transition: width 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important; }
         .main-content-wrapper { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
         
         /* Smooth Transitions */
@@ -147,6 +163,25 @@
             position: relative !important;
             left: 0 !important;
             right: 0 !important;
+        }
+
+        /* Strictly hide all dropdown chevrons on the collapsed rail */
+        body.sidebar-collapsed aside nav button > i.sidebar-dropdown-icon,
+        body.sidebar-collapsed aside nav button > i.fa-angle-right,
+        body.sidebar-collapsed aside nav button > i.fa-angle-down,
+        body.sidebar-collapsed aside nav .sidebar-nav-item > i.sidebar-dropdown-icon,
+        body.sidebar-collapsed aside nav .sidebar-nav-item > i.fa-angle-right,
+        body.sidebar-collapsed aside nav .sidebar-nav-item > i.fa-angle-down {
+            display: none !important;
+            visibility: hidden !important;
+            width: 0 !important;
+            height: 0 !important;
+            min-width: 0 !important;
+            min-height: 0 !important;
+            max-width: 0 !important;
+            max-height: 0 !important;
+            opacity: 0 !important;
+            pointer-events: none !important;
         }
 
         /* 5. Center logo area */
@@ -298,6 +333,13 @@
     <x-searchable-select-global />
     <script src="{{ asset('js/iso6346-validator.js') }}"></script>
     <x-form-usability-nav />
+    
+    <script>
+        document.addEventListener('turbo:load', function() {
+            var sb = document.querySelector('.custom-sidebar-scrollbar');
+            if (sb) sb.scrollTop = 0;
+        });
+    </script>
     
     @stack('scripts')
 </body>

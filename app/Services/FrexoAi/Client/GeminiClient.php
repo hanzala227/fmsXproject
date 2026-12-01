@@ -11,9 +11,21 @@ class GeminiClient implements GeminiClientInterface
 {
     protected ?AiSetting $settings;
 
+    /** @var array{prompt_tokens: int, completion_tokens: int, total_tokens: int} */
+    protected array $lastUsage = [
+        'prompt_tokens' => 0,
+        'completion_tokens' => 0,
+        'total_tokens' => 0,
+    ];
+
     public function __construct(?AiSetting $settings = null)
     {
         $this->settings = $settings ?? (class_exists(AiSetting::class) ? AiSetting::current() : null);
+    }
+
+    public function getLastUsage(): array
+    {
+        return $this->lastUsage;
     }
 
     public function generateStructuredContent(
@@ -91,6 +103,18 @@ class GeminiClient implements GeminiClientInterface
                 }
 
                 $data = $response->json();
+
+                // Capture provider usage tokens directly from OpenAI-compatible JSON response body
+                if (isset($data['usage']) && is_array($data['usage'])) {
+                    $prompt = (int) ($data['usage']['prompt_tokens'] ?? 0);
+                    $completion = (int) ($data['usage']['completion_tokens'] ?? 0);
+                    $total = (int) ($data['usage']['total_tokens'] ?? ($prompt + $completion));
+                    $this->lastUsage = [
+                        'prompt_tokens' => $prompt,
+                        'completion_tokens' => $completion,
+                        'total_tokens' => $total,
+                    ];
+                }
 
                 // Check safety blocks
                 if (isset($data['promptFeedback']['blockReason'])) {

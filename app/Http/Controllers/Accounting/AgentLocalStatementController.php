@@ -17,12 +17,12 @@ class AgentLocalStatementController extends Controller
 {
     public function index()
     {
-        $companyId     = auth()->user()?->company_id;
-        $offices       = Office::where('is_active', true)->orderBy('name')->get();
-        $users         = User::when($companyId, fn($q) => $q->where('company_id', $companyId))->orderBy('name')->get();
-        $tradePartners = TradePartner::when($companyId, fn($q) => $q->where('company_id', $companyId))->orderBy('name')->get();
+        $companyId     = $this->getCompanyId(true);
+        $offices       = Office::forCurrentTenant($companyId)->where('is_active', true)->orderBy('name')->get();
+        $users         = $this->scopeTenant(User::query(), $companyId)->orderBy('name')->get();
+        $tradePartners = $this->scopeTenant(TradePartner::query(), $companyId)->orderBy('name')->get();
         $currencies    = Currency::orderBy('name')->get();
-        $accountGroups = TradePartner::when($companyId, fn($q) => $q->where('company_id', $companyId))
+        $accountGroups = $this->scopeTenant(TradePartner::query(), $companyId)
             ->whereNotNull('credit_limit_group_name')
             ->where('credit_limit_group_name', '!=', '')
             ->distinct()
@@ -97,12 +97,9 @@ class AgentLocalStatementController extends Controller
         $filterOffice         = $request->input('filter_office', '');
 
         $asOfCarbon = Carbon::parse($asOfDate);
-        $companyId  = auth()->user()?->company_id;
+        $companyId  = $this->getCompanyId(true);
 
-        $query = Invoice::where('invoice_date', '<=', $asOfDate)
-            ->when($companyId, fn($q) => $q->where('company_id', $companyId))
-            ->where('status', '!=', 'VOID')
-            ->whereNotIn('verification_status', ['Cancelled', 'Rejected'])
+        $query = $this->scopeTenant(Invoice::reportable()->where('invoice_date', '<=', $asOfDate), $companyId)
             ->when($officeId, fn($q) => $q->where('office_id', $officeId))
             ->when($salesPersonId, fn($q) => $q->where('issued_by', $salesPersonId))
             ->with([
@@ -196,7 +193,7 @@ class AgentLocalStatementController extends Controller
                 || ($invType === 'AP' && in_array($docType, ['DN', 'CN']));
 
             $signedTotal = $isCreditReduction ? -$rawTotal : $rawTotal;
-            $balance     = $signedTotal - $totalPaid;
+            $balance     = $isCreditReduction ? -(max(0.0, $rawTotal - $totalPaid)) : ($rawTotal - $totalPaid);
             if (strtoupper($invoice->status ?? '') === 'PAID' || abs($balance) <= 0.001) {
                 $balance = 0.0;
             }
@@ -250,7 +247,7 @@ class AgentLocalStatementController extends Controller
             $over61_90 = 0;
             $over90 = 0;
 
-            if ($balance > 0) {
+            if (abs($balance) > 0.001) {
                 if ($daysOverdue <= 0) {
                     $current = $balance;
                 } elseif ($daysOverdue <= 30) {
@@ -290,6 +287,7 @@ class AgentLocalStatementController extends Controller
                 'cr_amount'      => $crAmount,
                 'paid_amount'    => $totalPaid,
                 'balance'        => $balance,
+                'exchange_rate'  => (float) ($invoice->exchange_rate ?? 1.0),
                 'last_paid_date' => $lastPaidDate,
                 'current'        => $current,
                 'over1_30'       => $over1_30,
@@ -310,15 +308,67 @@ class AgentLocalStatementController extends Controller
         }
         $results = array_values($results);
 
-        $totalDR        = array_sum(array_column($results, 'dr_amount'));
-        $totalCR        = array_sum(array_column($results, 'cr_amount'));
-        $totalPaid      = array_sum(array_column($results, 'paid_amount'));
-        $totalBalance   = array_sum(array_column($results, 'balance'));
-        $totalCurrent   = array_sum(array_column($results, 'current'));
-        $totalOver1_30  = array_sum(array_column($results, 'over1_30'));
-        $totalOver31_60 = array_sum(array_column($results, 'over31_60'));
-        $totalOver61_90 = array_sum(array_column($results, 'over61_90'));
-        $totalOver90    = array_sum(array_column($results, 'over90'));
+        $currencyTotals = [];
+        $totalDR_USD      = 0.0;
+        $totalCR_USD      = 0.0;
+        $totalPaid_USD    = 0.0;
+        $totalBalance_USD = 0.0;
+        $totalCurrent_USD = 0.0;
+        $totalOver1_30_USD  = 0.0;
+        $totalOver31_60_USD = 0.0;
+        $totalOver61_90_USD = 0.0;
+        $totalOver90_USD    = 0.0;
+
+        foreach ($results as $r) {
+            $cur = $r['currency'] ?: 'USD';
+            $rate = (float) ($r['exchange_rate'] ?? 1.0);
+            if ($rate <= 0) $rate = 1.0;
+
+            if (!isset($currencyTotals[$cur])) {
+                $currencyTotals[$cur] = [
+                    'currency'      => $cur,
+                    'dr'            => 0.0,
+                    'cr'            => 0.0,
+                    'paid'          => 0.0,
+                    'balance'       => 0.0,
+                    'current'       => 0.0,
+                    'over1_30'      => 0.0,
+                    'over31_60'     => 0.0,
+                    'over61_90'     => 0.0,
+                    'over90'        => 0.0,
+                ];
+            }
+            $currencyTotals[$cur]['dr'] += $r['dr_amount'];
+            $currencyTotals[$cur]['cr'] += $r['cr_amount'];
+            $currencyTotals[$cur]['paid'] += $r['paid_amount'];
+            $currencyTotals[$cur]['balance'] += $r['balance'];
+            $currencyTotals[$cur]['current'] += $r['current'];
+            $currencyTotals[$cur]['over1_30'] += $r['over1_30'];
+            $currencyTotals[$cur]['over31_60'] += $r['over31_60'];
+            $currencyTotals[$cur]['over61_90'] += $r['over61_90'];
+            $currencyTotals[$cur]['over90'] += $r['over90'];
+
+            $totalDR_USD += round($r['dr_amount'] / $rate, 2);
+            $totalCR_USD += round($r['cr_amount'] / $rate, 2);
+            $totalPaid_USD += round($r['paid_amount'] / $rate, 2);
+            $totalBalance_USD += round($r['balance'] / $rate, 2);
+            $totalCurrent_USD += round($r['current'] / $rate, 2);
+            $totalOver1_30_USD += round($r['over1_30'] / $rate, 2);
+            $totalOver31_60_USD += round($r['over31_60'] / $rate, 2);
+            $totalOver61_90_USD += round($r['over61_90'] / $rate, 2);
+            $totalOver90_USD += round($r['over90'] / $rate, 2);
+        }
+
+        $isAllCurrencies = ($displayCurrency === 'all');
+        $totalDR        = $isAllCurrencies ? $totalDR_USD : array_sum(array_column($results, 'dr_amount'));
+        $totalCR        = $isAllCurrencies ? $totalCR_USD : array_sum(array_column($results, 'cr_amount'));
+        $totalPaid      = $isAllCurrencies ? $totalPaid_USD : array_sum(array_column($results, 'paid_amount'));
+        $totalBalance   = $isAllCurrencies ? $totalBalance_USD : array_sum(array_column($results, 'balance'));
+        $totalCurrent   = $isAllCurrencies ? $totalCurrent_USD : array_sum(array_column($results, 'current'));
+        $totalOver1_30  = $isAllCurrencies ? $totalOver1_30_USD : array_sum(array_column($results, 'over1_30'));
+        $totalOver31_60 = $isAllCurrencies ? $totalOver31_60_USD : array_sum(array_column($results, 'over31_60'));
+        $totalOver61_90 = $isAllCurrencies ? $totalOver61_90_USD : array_sum(array_column($results, 'over61_90'));
+        $totalOver90    = $isAllCurrencies ? $totalOver90_USD : array_sum(array_column($results, 'over90'));
 
         $generatedList = $this->buildGeneratedDocumentList($results, $request);
 
@@ -326,6 +376,7 @@ class AgentLocalStatementController extends Controller
             'success'        => true,
             'as_of_date'     => $asOfDate,
             'results'        => $results,
+            'currency_totals'=> array_values($currencyTotals),
             'generated_list' => $generatedList,
             'options'        => [
                 'show_aging'         => $showAging,

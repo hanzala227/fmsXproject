@@ -1,7 +1,7 @@
 <x-layout>
     @php
         $editMode = isset($invoice);
-        $invoiceNo = $editMode ? $invoice->invoice_no : 'INV-' . date('ymdHis');
+        $invoiceNo = $editMode ? $invoice->invoice_no : '';
         $docData = [];
         if ($editMode) {
             $docData = $invoice->documents->map(fn($d) => [
@@ -138,7 +138,7 @@
                             <div>
                                 <div class="form-group-gf"><label class="form-label-gf">Invoice No.</label>
                                     <div class="form-input-container">
-                                        <input type="text" name="invoice_no" class="form-control-gf" x-model="form.invoice_no" placeholder="(Auto Generated on Save)" readonly style="background:#f1f5f9;color:#64748b;font-weight:600;">
+                                        <div class="form-control-gf" style="background:#f1f5f9;color:#64748b;font-weight:600;display:flex;align-items:center;">{{ $editMode ? ($invoice->invoice_no ?? 'DRAFT') : '(Auto-generated on save)' }}</div>
                                     </div>
                                 </div>
                                 <div class="form-group-gf"><label class="form-label-gf"><span style="color:red;">*</span> Invoice Date</label>
@@ -695,7 +695,6 @@
 
                 validateForm() {
                     document.querySelectorAll('.is-invalid').forEach(e => e.classList.remove('is-invalid'));
-                    if (!this.form.invoice_no || !this.form.invoice_no.trim()) { showToast('error', 'Invoice No. is required.'); return false; }
                     if (!this.form.invoice_date) { showToast('error', 'Invoice Date is required.'); return false; }
                     if (!this.form.bill_to_id) { showToast('error', 'Bill To is required.'); return false; }
                     if (!this.form.currency_id) { showToast('error', 'Currency is required.'); return false; }

@@ -45,6 +45,8 @@ class SuperAdminEndToEndAuditTest extends TestCase
         $response->assertStatus(200);
         $response->assertSee('Freight SaaS 2.0');
         $response->assertSee('Total Companies');
+        $response->assertSee('superAdminDashboard');
+        $response->assertSee('/api/dashboard/stats');
     }
 
     public function test_superadmin_dashboard_handles_date_snapshots()
@@ -59,6 +61,19 @@ class SuperAdminEndToEndAuditTest extends TestCase
         $invalidDate = 'not-a-valid-date-xyz';
         $badResponse = $this->actingAs($this->superAdmin)->get(route('super-admin.dashboard', ['date' => $invalidDate]));
         $badResponse->assertStatus(200);
+    }
+
+    public function test_superadmin_api_dashboard_stats_endpoint()
+    {
+        $response = $this->actingAs($this->superAdmin)->get('/api/dashboard/stats');
+        $response->assertStatus(200);
+        $response->assertJson([
+            'success' => true,
+        ]);
+        $data = $response->json('stats');
+        $this->assertArrayHasKey('total_companies', $data);
+        $this->assertArrayHasKey('monthly_revenue', $data);
+        $this->assertArrayHasKey('ocean_shipments', $data);
     }
 
     public function test_superadmin_reports_and_csv_export()

@@ -5,6 +5,7 @@ namespace App\Http\Requests;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Validation\Rule;
 use App\Rules\Iso6346ContainerRule;
 
 class StoreOceanExportRequest extends FormRequest
@@ -134,9 +135,19 @@ class StoreOceanExportRequest extends FormRequest
 
     public function rules()
     {
+        $companyId = auth()->user()?->company_id ?? 1;
+
         return [
-            'file_no' => 'required|string|unique:ocean_exports,file_no',
-            'mbl_no' => 'nullable|string|unique:ocean_exports,mbl_no',
+            'file_no' => [
+                'required',
+                'string',
+                Rule::unique('ocean_exports', 'file_no')->where(fn($q) => $q->where('company_id', $companyId)),
+            ],
+            'mbl_no' => [
+                'nullable',
+                'string',
+                Rule::unique('ocean_exports', 'mbl_no')->where(fn($q) => $q->where('company_id', $companyId)),
+            ],
             'booking_no' => 'nullable|string',
             'post_date' => 'nullable|date',
             'office_id' => 'nullable|exists:offices,id',
@@ -274,7 +285,11 @@ class StoreOceanExportRequest extends FormRequest
             'containers.*.internal_remarks' => 'nullable|string',
             
             'hbls' => 'nullable|array',
-            'hbls.*.hbl_no' => 'required_with:hbls|string|unique:ocean_export_hbls,hbl_no',
+            'hbls.*.hbl_no' => [
+                'required_with:hbls',
+                'string',
+                Rule::unique('ocean_export_hbls', 'hbl_no')->where('company_id', $this->user()?->company_id ?? 1),
+            ],
             'hbls.*.quotation_no' => 'nullable|string',
             'hbls.*.customer_id' => 'nullable|exists:trade_partners,id',
             'hbls.*.shipper_id' => 'nullable|exists:trade_partners,id',

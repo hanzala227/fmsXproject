@@ -7,10 +7,12 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 use App\Traits\BelongsToTenant;
+use App\Traits\GuardsShipmentDeletion;
+use App\Traits\LogsShipmentActivity;
 
 class AirImport extends Model
 {
-    use HasFactory, SoftDeletes, BelongsToTenant;
+    use HasFactory, SoftDeletes, BelongsToTenant, GuardsShipmentDeletion, LogsShipmentActivity;
 
     protected $fillable = [
         'company_id', 'file_no', 'mawb_no', 'post_date', 'office_id', 'op_id',
@@ -41,6 +43,7 @@ class AirImport extends Model
         'volume_weight_kg', 'volume_cbm', 'incoterm_id', 'svc_term_from_id', 'svc_term_to_id',
         'service_term_from', 'service_term_to', 'cargo_type', 'stackable',
         'available_date', 'display_unit',
+        'is_financially_locked', 'financially_locked_at', 'financially_locked_by', 'financial_lock_override_reason',
     ];
 
     protected $casts = [

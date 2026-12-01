@@ -39,7 +39,8 @@ x-init="if(activeMenu) { openMenus.push(activeMenu); if(activeMenu === 'settings
                     </div>
                 </a>
 
-                @if($type === 'admin')
+                {{-- Hidden for now per user request --}}
+                @if(false && $type === 'admin')
                 <a href="/action-center" class="sidebar-nav-item flex items-center transition-all duration-200 {{ request()->is('action-center') ? 'active-link' : 'nav-link' }}" style="text-decoration: none;" :class="isCollapsed ? 'justify-center px-0' : 'px-5'">
                     <div class="flex items-center" :class="isCollapsed ? 'justify-center w-full' : ''">
                         <i class="fa fa-rocket text-center text-[12px]" :class="isCollapsed ? '!mr-0 !w-auto' : 'mr-3 w-5'"></i>

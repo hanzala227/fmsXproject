@@ -211,12 +211,10 @@
             <!-- Header Title -->
             <div class="header-section">
                 <div class="company-title">
-                    <h1>FREIGHTX</h1>
-                    <p>9149 WILKERSON MEWS SUITE 546</p>
-                    <p>NEW VALERIEVIEW, VI 34553-1977</p>
-                    <p>TEL: 045-085-5813x845 FAX: 045-085-5813x845</p>
-                    <p>EMAIL: shawon@silk-container.com</p>
-                    <p style="margin-top:4px; font-weight:bold;">Prepared by DEMO_925 {{ date('m-d-Y H:i') }} (PDT)</p>
+                    <h1>{{ $shipment->office->name ?? auth()->user()->company->name ?? config('app.name', 'FREIGHT ENTERPRISE') }}</h1>
+                    <p>{{ $shipment->office->address ?? auth()->user()->company->address ?? 'Global Ocean Freight Station' }}</p>
+                    <p>TEL: {{ $shipment->office->phone ?? 'Operations Desk' }} | EMAIL: {{ $shipment->office->email ?? 'import@freightx.com' }}</p>
+                    <p style="margin-top:4px; font-weight:bold; color:#64748b;">Prepared by {{ auth()->user()->name ?? 'Operations' }} {{ date('m-d-Y H:i') }} (PDT)</p>
                 </div>
                 
                 <div class="doc-title-box">
@@ -307,33 +305,33 @@
                     <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px;">
                         <div class="box-cell">
                             <div class="box-label">PORT OF LOADING</div>
-                            <input type="text" class="box-input" value="CHITTAGONG (BANGLADESH)">
+                            <input type="text" class="box-input" value="{{ $shipment->portOfLoading->name ?? 'POL' }}">
                         </div>
                         <div class="box-cell">
                             <div class="box-label">ETD</div>
-                            <input type="text" class="box-input" value="10-01-2025">
+                            <input type="text" class="box-input" value="{{ $shipment->etd ? $shipment->etd->format('m-d-Y') : '' }}">
                         </div>
                     </div>
 
                     <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px;">
                         <div class="box-cell">
                             <div class="box-label">PORT OF DISCHARGE</div>
-                            <input type="text" class="box-input" value="HAMBURG (GERMANY)">
+                            <input type="text" class="box-input" value="{{ $shipment->portOfDischarge->name ?? 'POD' }}">
                         </div>
                         <div class="box-cell">
                             <div class="box-label">ETA</div>
-                            <input type="text" class="box-input" value="10-07-2025">
+                            <input type="text" class="box-input" value="{{ $shipment->eta ? $shipment->eta->format('m-d-Y') : '' }}">
                         </div>
                     </div>
 
                     <div class="box-cell">
                         <div class="box-label">CY LOCATION</div>
-                        <input type="text" class="box-input">
+                        <input type="text" class="box-input" value="{{ $shipment->cyLocation->name ?? '' }}">
                     </div>
 
                     <div class="box-cell">
                         <div class="box-label">FREIGHT PICKUP LOCATION</div>
-                        <input type="text" class="box-input">
+                        <input type="text" class="box-input" value="{{ $shipment->cfsLocation->name ?? '' }}">
                     </div>
                 </div>
             </div>
@@ -350,20 +348,19 @@
                     </tr>
                 </thead>
                 <tbody>
+                    @forelse($shipment->containers as $c)
                     <tr>
-                        <td>MSDU758988 / TSD45672345 //</td>
-                        <td>34 CARTON(S)</td>
-                        <td>GENERAL CARGO</td>
-                        <td>12,590.00 KGS</td>
-                        <td>128.00 CBM</td>
+                        <td>{{ $c->container_no ?? '--' }} / {{ $c->seal_no ?? '--' }}</td>
+                        <td>{{ $c->pkg_qty ? ($c->pkg_qty . ' PKGS') : '--' }}</td>
+                        <td>{{ $c->remarks ?? 'GENERAL CARGO' }}</td>
+                        <td>{{ $c->weight_kg ? (number_format($c->weight_kg, 2) . ' KGS') : '--' }}</td>
+                        <td>{{ $c->measure_cbm ? (number_format($c->measure_cbm, 2) . ' CBM') : '--' }}</td>
                     </tr>
+                    @empty
                     <tr>
-                        <td>MSDU758989 / TSD45672345 //</td>
-                        <td>40GHC X 2</td>
-                        <td>GENERAL CARGO</td>
-                        <td>27,756.20 LBS</td>
-                        <td>4,520.27 CFT</td>
+                        <td colspan="5" style="text-align:center;color:#94a3b8;padding:12px;">No container equipment attached to this shipment.</td>
                     </tr>
+                    @endforelse
                 </tbody>
             </table>
 

@@ -9,15 +9,18 @@ class TodoTaskController extends Controller
 {
     public function index()
     {
-        $tasks = TodoTask::orderBy('order')->orderBy('created_at', 'desc')->get();
+        $companyId = $this->getCompanyId(false);
+        $tasks = $this->scopeTenant(TodoTask::query(), $companyId)->orderBy('order')->orderBy('created_at', 'desc')->get();
         return view('settings.todo-list', compact('tasks'));
     }
 
     public function print(Request $request)
     {
         $module = $request->input('module', 'ocean-import');
+        $companyId = $this->getCompanyId(false);
         
-        $tasks = TodoTask::where('module', $module)
+        $tasks = $this->scopeTenant(TodoTask::query(), $companyId)
+                        ->where('module', $module)
                         ->where('is_active', true)
                         ->orderBy('order')
                         ->get();
@@ -28,8 +31,9 @@ class TodoTaskController extends Controller
     public function getTasks(Request $request)
     {
         $module = $request->input('module');
+        $companyId = $this->getCompanyId(false);
         
-        $query = TodoTask::orderBy('order')->orderBy('created_at', 'desc');
+        $query = $this->scopeTenant(TodoTask::query(), $companyId)->orderBy('order')->orderBy('created_at', 'desc');
         
         if ($module) {
             $query->where('module', $module);
@@ -42,6 +46,7 @@ class TodoTaskController extends Controller
     public function store(Request $request)
     {
         try {
+            $companyId = $this->getCompanyId(true);
             $validated = $request->validate([
                 'module' => 'required|string',
                 'title' => 'required|string|max:255',
@@ -51,6 +56,7 @@ class TodoTaskController extends Controller
                 'is_active' => 'nullable|boolean'
             ]);
 
+            $validated['company_id'] = $companyId;
             $task = TodoTask::create($validated);
 
             return response()->json([
@@ -70,7 +76,8 @@ class TodoTaskController extends Controller
     public function update(Request $request, $id)
     {
         try {
-            $task = TodoTask::findOrFail($id);
+            $companyId = $this->getCompanyId(true);
+            $task = $this->scopeTenant(TodoTask::query(), $companyId)->findOrFail($id);
             
             $validated = $request->validate([
                 'title' => 'required|string|max:255',
@@ -98,7 +105,8 @@ class TodoTaskController extends Controller
     public function destroy($id)
     {
         try {
-            $task = TodoTask::findOrFail($id);
+            $companyId = $this->getCompanyId(true);
+            $task = $this->scopeTenant(TodoTask::query(), $companyId)->findOrFail($id);
             $task->delete();
 
             return response()->json([
@@ -116,17 +124,20 @@ class TodoTaskController extends Controller
     public function bulkSave(Request $request)
     {
         try {
+            $companyId = $this->getCompanyId(true);
             $tasks = $request->input('tasks', []);
             $savedTasks = [];
 
             foreach ($tasks as $taskData) {
                 if (isset($taskData['id']) && $taskData['id']) {
-                    $task = TodoTask::find($taskData['id']);
+                    $task = $this->scopeTenant(TodoTask::query(), $companyId)->find($taskData['id']);
                     if ($task) {
+                        unset($taskData['company_id']);
                         $task->update($taskData);
                         $savedTasks[] = $task;
                     }
                 } else {
+                    $taskData['company_id'] = $companyId;
                     $task = TodoTask::create($taskData);
                     $savedTasks[] = $task;
                 }
@@ -148,8 +159,9 @@ class TodoTaskController extends Controller
     public function bulkDelete(Request $request)
     {
         try {
+            $companyId = $this->getCompanyId(true);
             $ids = $request->input('ids', []);
-            TodoTask::whereIn('id', $ids)->delete();
+            $this->scopeTenant(TodoTask::query(), $companyId)->whereIn('id', $ids)->delete();
 
             return response()->json([
                 'success' => true,

@@ -17,10 +17,16 @@ use Illuminate\Http\Request;
 
 class DropdownOptionsController extends Controller
 {
+    protected function scopeTenant($query, ?int $companyId = null, string $column = 'company_id')
+    {
+        return parent::scopeTenant($query, $companyId, $column);
+    }
+
     public function agents(Request $request)
     {
         try {
-            $agents = TradePartner::orderBy('name')
+            $agents = $this->scopeTenant(TradePartner::query())
+                ->orderBy('name')
                 ->select('id', 'name', 'type')
                 ->get()
                 ->map(function ($agent) {
@@ -65,7 +71,8 @@ class DropdownOptionsController extends Controller
 
     public function offices(Request $request)
     {
-        $offices = Office::where('is_active', true)
+        $offices = Office::forCurrentTenant()
+            ->where('is_active', true)
             ->orderBy('name')
             ->select('id', 'name', 'code')
             ->get();
@@ -75,8 +82,7 @@ class DropdownOptionsController extends Controller
 
     public function users(Request $request)
     {
-        $companyId = auth()->user()?->company_id;
-        $users = User::when($companyId, fn($q) => $q->where('company_id', $companyId))
+        $users = User::forCurrentTenant()
             ->orderBy('name')
             ->select('id', 'name', 'email')
             ->get();
@@ -104,7 +110,8 @@ class DropdownOptionsController extends Controller
 
     public function containerTypes(Request $request)
     {
-        $types = ContainerType::orderBy('code')
+        $types = ContainerType::forCurrentTenant()
+            ->orderBy('code')
             ->select('id', 'code', 'name', 'description')
             ->get();
 
@@ -113,7 +120,8 @@ class DropdownOptionsController extends Controller
 
     public function warehouses(Request $request)
     {
-        $warehouses = TradePartner::whereIn('type', ['WAREHOUSE', 'WH'])
+        $warehouses = $this->scopeTenant(TradePartner::query())
+            ->whereIn('type', ['WAREHOUSE', 'WH'])
             ->orderBy('name')
             ->select('id', 'name', 'code', 'local_address as address')
             ->get();
@@ -201,7 +209,8 @@ class DropdownOptionsController extends Controller
 
     public function truckers(Request $request)
     {
-        $truckers = TradePartner::whereIn('type', ['TK', 'TRUCKER', 'TR'])
+        $truckers = $this->scopeTenant(TradePartner::query())
+            ->whereIn('type', ['TK', 'TRUCKER', 'TR'])
             ->orderBy('name')
             ->select('id', 'name')
             ->get()
@@ -217,7 +226,8 @@ class DropdownOptionsController extends Controller
 
     public function vendors(Request $request)
     {
-        $vendors = TradePartner::whereIn('type', ['VR', 'VENDOR', 'CARRIER'])
+        $vendors = $this->scopeTenant(TradePartner::query())
+            ->whereIn('type', ['VR', 'VENDOR', 'CARRIER'])
             ->orderBy('name')
             ->select('id', 'name')
             ->get()

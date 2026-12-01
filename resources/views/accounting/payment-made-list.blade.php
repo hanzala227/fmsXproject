@@ -134,6 +134,9 @@
                         <a class="btn-tool green" href="{{ route('accounting.payment-make') }}" title="New Payment">
                             <i class="fa fa-plus"></i>
                         </a>
+                        <button type="button" class="btn-tool" id="btn-print-payment" disabled title="Print Payment Voucher" onclick="printSelectedPayment()" style="color:#2563eb;">
+                            <i class="fa fa-print"></i> Print Voucher
+                        </button>
                         @if($isAdminUser)
                         <button class="btn-tool" id="btn-cancel-payment" disabled title="Cancel Payment (Admin Only)" onclick="openCancelPaymentModal()" style="color:#ef4444;">
                             <i class="fa fa-ban"></i> Cancel Payment
@@ -212,9 +215,14 @@
                                         <i class="fa {{ $payment->deleted_at ? 'fa-lock' : 'fa-unlock-alt' }}" style="color:{{ $payment->deleted_at ? '#94a3b8' : '#22c55e' }};font-size:10px;"></i>
                                     </td>
                                     <td class="sticky-col" style="width:80px;left:50px;" onclick="event.stopPropagation()">
-                                        <a href="{{ route('accounting.payment.edit', $payment->id) }}" class="col-link">
-                                            {{ $payment->payment_date?->format('m-d-Y') ?? '' }}
-                                        </a>
+                                        <div style="display:flex;align-items:center;justify-content:space-between;">
+                                            <a href="{{ route('accounting.payment.edit', $payment->id) }}" class="col-link">
+                                                {{ $payment->payment_date?->format('m-d-Y') ?? '' }}
+                                            </a>
+                                            <a href="{{ route('accounting.payment.print', $payment->id) }}" target="_blank" title="Print Payment Voucher" style="color:#2563eb;margin-left:4px;">
+                                                <i class="fa fa-print"></i>
+                                            </a>
+                                        </div>
                                     </td>
                                     <td class="sticky-col" style="width:140px;left:130px;" onclick="event.stopPropagation()">
                                         <a href="{{ route('accounting.payment.edit', $payment->id) }}" class="col-link">
@@ -292,6 +300,11 @@
             btnCancel.disabled = (n !== 1 || selectedVoid);
         }
 
+        const btnPrint = document.getElementById('btn-print-payment');
+        if (btnPrint) {
+            btnPrint.disabled = (n !== 1);
+        }
+
         const badge = document.getElementById('sel-badge');
         if (badge) {
             badge.style.display = n > 0 ? 'inline' : 'none';
@@ -302,6 +315,13 @@
             const cb = row.querySelector('.row-check');
             row.classList.toggle('row-selected', cb && cb.checked);
         });
+    }
+
+    function printSelectedPayment() {
+        const checked = document.querySelectorAll('.row-check:checked');
+        if (checked.length !== 1) return;
+        const paymentId = checked[0].value;
+        window.open('/accounting/payment/' + paymentId + '/print', '_blank');
     }
 
     function toggleSelectAll(el) {

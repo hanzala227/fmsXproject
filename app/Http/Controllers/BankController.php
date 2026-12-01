@@ -8,9 +8,14 @@ use Illuminate\Support\Facades\Schema;
 
 class BankController extends Controller
 {
+    protected function getCompanyId(bool $required = true): ?int
+    {
+        return parent::getCompanyId($required);
+    }
+
     public function index()
     {
-        $companyId = auth()->user()?->company_id ?? 1;
+        $companyId = $this->getCompanyId();
         $banks = DB::table('banks')
             ->where('company_id', $companyId)
             ->orderBy('created_at', 'desc')
@@ -30,7 +35,7 @@ class BankController extends Controller
 
         // Get dropdown data
         $currencies = DB::table('currencies')->select('code', 'name')->orderBy('code')->get();
-        $offices = DB::table('offices')->select('id', 'name')->orderBy('name')->get();
+        $offices = \App\Models\Office::forCurrentTenant($companyId)->where('is_active', true)->orderBy('name')->get(['id', 'name']);
         $glAccounts = DB::table('gl_accounts')->select('id', 'code', 'name')->orderBy('code')->get();
 
         return view('accounting.bank-list', compact('banks', 'currencies', 'offices', 'glAccounts'));
@@ -38,7 +43,7 @@ class BankController extends Controller
 
     public function getBanks(Request $request)
     {
-        $companyId = auth()->user()?->company_id ?? 1;
+        $companyId = $this->getCompanyId();
         $query = DB::table('banks')->where('company_id', $companyId);
 
         if ($request->search) {
@@ -71,6 +76,7 @@ class BankController extends Controller
     public function bulkSave(Request $request)
     {
         try {
+            $companyId = $this->getCompanyId();
             $banks = $request->banks;
             $savedBanks = [];
 
@@ -122,7 +128,7 @@ class BankController extends Controller
                     // Update existing bank
                     DB::table('banks')
                         ->where('id', $bankData['id'])
-                        ->where('company_id', auth()->user()?->company_id ?? 1)
+                        ->where('company_id', $companyId)
                         ->update($saveData);
                     
                     $savedBanks[] = array_merge($bankData, [
@@ -130,7 +136,7 @@ class BankController extends Controller
                     ]);
                 } else {
                     // Create new bank
-                    $saveData['company_id'] = auth()->user()?->company_id ?? 1;
+                    $saveData['company_id'] = $companyId;
                     $saveData['created_at'] = now();
                     $id = DB::table('banks')->insertGetId($saveData);
 
@@ -158,11 +164,14 @@ class BankController extends Controller
     public function destroy($id)
     {
         try {
-            $companyId = auth()->user()?->company_id ?? 1;
+            $companyId = $this->getCompanyId();
             // Check foreign key dependencies
-            $hasPayments = DB::table('accounting_payments')->where('bank_id', $id)->exists();
+            $hasPayments = false;
+            if (Schema::hasTable('accounting_payments')) {
+                $hasPayments = DB::table('accounting_payments')->where('bank_id', $id)->where('company_id', $companyId)->exists();
+            }
             if (!$hasPayments && Schema::hasTable('payments')) {
-                $hasPayments = DB::table('payments')->where('bank_id', $id)->exists();
+                $hasPayments = DB::table('payments')->where('bank_id', $id)->where('company_id', $companyId)->whereNull('deleted_at')->exists();
             }
 
             if ($hasPayments) {
@@ -189,7 +198,7 @@ class BankController extends Controller
     public function bulkDelete(Request $request)
     {
         try {
-            $companyId = auth()->user()?->company_id ?? 1;
+            $companyId = $this->getCompanyId();
             $ids = $request->ids ?? [];
             if (empty($ids)) {
                 return response()->json(['success' => false, 'message' => 'No banks selected']);
@@ -199,13 +208,13 @@ class BankController extends Controller
             $blockedCount = 0;
 
             foreach ($ids as $id) {
-                $bankObj = DB::table('banks')->where('id', $id)->first();
+                $bankObj = DB::table('banks')->where('id', $id)->where('company_id', $companyId)->first();
                 $bName = $bankObj?->bank_name;
                 $hasPayments = false;
                 if ($bName) {
-                    $hasPayments = DB::table('payments')->where('bank_name', $bName)->whereNull('deleted_at')->exists();
+                    $hasPayments = DB::table('payments')->where('bank_name', $bName)->where('company_id', $companyId)->whereNull('deleted_at')->exists();
                     if (!$hasPayments && !empty($bankObj->gl_no)) {
-                        $hasPayments = DB::table('payments')->where('bank_name', $bankObj->gl_no)->whereNull('deleted_at')->exists();
+                        $hasPayments = DB::table('payments')->where('bank_name', $bankObj->gl_no)->where('company_id', $companyId)->whereNull('deleted_at')->exists();
                     }
                 }
 
@@ -241,7 +250,7 @@ class BankController extends Controller
 
     public function print(Request $request)
     {
-        $companyId = auth()->user()?->company_id ?? 1;
+        $companyId = $this->getCompanyId();
         $query = DB::table('banks')->where('company_id', $companyId);
 
         if ($request->search) {
@@ -260,7 +269,7 @@ class BankController extends Controller
 
     public function export(Request $request)
     {
-        $companyId = auth()->user()?->company_id ?? 1;
+        $companyId = $this->getCompanyId();
         $query = DB::table('banks')->where('company_id', $companyId);
 
         if ($request->search) {
@@ -323,12 +332,14 @@ class BankController extends Controller
      */
     public function getNextCheckNumber(Request $request, $bankId)
     {
+        $companyId = $this->getCompanyId();
         $bankService = new \App\Services\BankService();
         
         $result = $bankService->getNextCheckNumber(
             $bankId,
             $request->input('office_id'),
-            $request->input('currency', 'CAD')
+            $request->input('currency', 'CAD'),
+            $companyId
         );
 
         if ($result) {
@@ -351,6 +362,7 @@ class BankController extends Controller
      */
     public function importCheckClearing(Request $request, $bankId)
     {
+        $companyId = $this->getCompanyId();
         $request->validate([
             'excel_file' => 'required|file|mimes:xlsx,xls,csv'
         ]);
@@ -360,7 +372,7 @@ class BankController extends Controller
         $fullPath = storage_path('app/' . $filePath);
 
         $bankService = new \App\Services\BankService();
-        $result = $bankService->importCheckClearing($bankId, $fullPath);
+        $result = $bankService->importCheckClearing($bankId, $fullPath, $companyId);
 
         // Clean up temp file
         unlink($fullPath);
@@ -373,8 +385,9 @@ class BankController extends Controller
      */
     public function getDefaultInvoiceBank()
     {
+        $companyId = $this->getCompanyId();
         $bankService = new \App\Services\BankService();
-        $bank = $bankService->getDefaultInvoiceBank();
+        $bank = $bankService->getDefaultInvoiceBank($companyId);
 
         if ($bank) {
             return response()->json([
@@ -394,8 +407,9 @@ class BankController extends Controller
      */
     public function getBankDisplayInfo($bankId)
     {
+        $companyId = $this->getCompanyId();
         $bankService = new \App\Services\BankService();
-        $info = $bankService->getBankDisplayInfo($bankId);
+        $info = $bankService->getBankDisplayInfo($bankId, $companyId);
 
         if ($info) {
             return response()->json([

@@ -18,6 +18,7 @@ class AccountingJournal extends Model
         'entry_date',
         'description',
         'remark',
+        'entry_type',
         'office_id',
         'created_by',
         'status',
@@ -42,11 +43,13 @@ class AccountingJournal extends Model
         return $this->belongsTo(User::class, 'created_by');
     }
 
-    public static function generateEntryNo(): string
+    public static function generateEntryNo(?int $companyId = null): string
     {
+        $companyId = $companyId ?? (auth()->user()?->company_id ?? 1);
         $prefix = 'JE-' . date('Ymd') . '-';
         $last = self::withoutGlobalScopes()
             ->withTrashed()
+            ->where('company_id', $companyId)
             ->where('entry_no', 'LIKE', $prefix . '%')
             ->orderByRaw("CAST(SUBSTRING(entry_no, " . (strlen($prefix) + 1) . ") AS UNSIGNED) DESC")
             ->first();

@@ -46,4 +46,10 @@ return [
         'secret' => env('SAFEPAY_SECRET_KEY'),
     ],
 
+    'shipmentbeat' => [
+        'base_url' => env('SHIPMENTBEAT_BASE_URL', 'https://api.shipmentbeat.com'),
+        'api_key' => env('SHIPMENTBEAT_API_KEY'),
+        'webhook_secret' => env('SHIPMENTBEAT_WEBHOOK_SECRET'),
+    ],
+
 ];

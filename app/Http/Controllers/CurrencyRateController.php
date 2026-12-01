@@ -7,9 +7,17 @@ use Illuminate\Support\Facades\DB;
 
 class CurrencyRateController extends Controller
 {
+    protected function getCompanyId(bool $required = true): ?int
+    {
+        return parent::getCompanyId($required);
+    }
+
     public function index()
     {
+        $companyId = $this->getCompanyId();
+
         $rates = DB::table('currency_rates')
+            ->where('company_id', $companyId)
             ->orderBy('as_of_date', 'desc')
             ->orderBy('created_at', 'desc')
             ->get()
@@ -23,6 +31,7 @@ class CurrencyRateController extends Controller
 
         // Dynamic metrics calculation
         $latestRateRecord = DB::table('currency_rates')
+            ->where('company_id', $companyId)
             ->orderBy('as_of_date', 'desc')
             ->orderBy('id', 'desc')
             ->first();
@@ -30,11 +39,18 @@ class CurrencyRateController extends Controller
         $latestRate = $latestRateRecord ? number_format((float)$latestRateRecord->rate_external, 4) : '1.0000';
         
         $lastBlockRecord = DB::table('accounting_block_dates')
+            ->where('company_id', $companyId)
             ->orderBy('block_date', 'desc')
             ->first();
         $lastBlockDate = $lastBlockRecord ? date('m-d-Y', strtotime($lastBlockRecord->block_date)) : 'N/A';
 
-        $fromCurrencies = DB::table('currency_rates')->distinct()->pluck('from_currency')->filter()->values()->toArray();
+        $fromCurrencies = DB::table('currency_rates')
+            ->where('company_id', $companyId)
+            ->distinct()
+            ->pluck('from_currency')
+            ->filter()
+            ->values()
+            ->toArray();
         $toCurrencies = ['USD'];
 
         return view('accounting.currency-table', compact(
@@ -44,7 +60,8 @@ class CurrencyRateController extends Controller
 
     public function getRates(Request $request)
     {
-        $query = DB::table('currency_rates');
+        $companyId = $this->getCompanyId();
+        $query = DB::table('currency_rates')->where('company_id', $companyId);
 
         if ($request->filled('from_currency') && $request->from_currency !== 'ALL') {
             $query->where('from_currency', $request->from_currency);
@@ -79,12 +96,14 @@ class CurrencyRateController extends Controller
 
         // Dynamic metrics
         $latestRateRecord = DB::table('currency_rates')
+            ->where('company_id', $companyId)
             ->orderBy('as_of_date', 'desc')
             ->orderBy('id', 'desc')
             ->first();
         $latestRate = $latestRateRecord ? number_format((float)$latestRateRecord->rate_external, 4) : '1.0000';
 
         $lastBlockRecord = DB::table('accounting_block_dates')
+            ->where('company_id', $companyId)
             ->orderBy('block_date', 'desc')
             ->first();
         $lastBlockDate = $lastBlockRecord ? date('m-d-Y', strtotime($lastBlockRecord->block_date)) : 'N/A';
@@ -99,6 +118,7 @@ class CurrencyRateController extends Controller
     public function bulkSave(Request $request)
     {
         try {
+            $companyId = $this->getCompanyId();
             $rates = $request->rates;
             if (!$rates || !is_array($rates)) {
                 return response()->json([
@@ -111,6 +131,7 @@ class CurrencyRateController extends Controller
 
             foreach ($rates as $rateData) {
                 $dataToSave = [
+                    'company_id'    => $companyId,
                     'from_currency' => strtoupper(trim($rateData['from_currency'] ?? 'CAD')),
                     'to_currency'   => 'USD',
                     'as_of_date'    => $rateData['as_of_date'] ?? date('Y-m-d'),
@@ -124,16 +145,17 @@ class CurrencyRateController extends Controller
                 ];
 
                 if (isset($rateData['id']) && $rateData['id']) {
-                    // Update existing rate
+                    // Update existing rate strictly within tenant
                     DB::table('currency_rates')
                         ->where('id', $rateData['id'])
+                        ->where('company_id', $companyId)
                         ->update($dataToSave);
                     
                     $savedRates[] = array_merge($rateData, $dataToSave, [
                         'updated_at' => date('m-d-Y')
                     ]);
                 } else {
-                    // Create new rate
+                    // Create new rate with tenant company_id
                     $dataToSave['created_at'] = now();
                     $id = DB::table('currency_rates')->insertGetId($dataToSave);
 
@@ -161,7 +183,11 @@ class CurrencyRateController extends Controller
     public function destroy($id)
     {
         try {
-            DB::table('currency_rates')->where('id', $id)->delete();
+            $companyId = $this->getCompanyId();
+            DB::table('currency_rates')
+                ->where('id', $id)
+                ->where('company_id', $companyId)
+                ->delete();
 
             return response()->json([
                 'success' => true,
@@ -178,12 +204,16 @@ class CurrencyRateController extends Controller
     public function bulkDelete(Request $request)
     {
         try {
+            $companyId = $this->getCompanyId();
             $ids = $request->ids;
             if (!$ids || !is_array($ids)) {
                 return response()->json(['success' => false, 'message' => 'No records selected for deletion.'], 400);
             }
 
-            DB::table('currency_rates')->whereIn('id', $ids)->delete();
+            DB::table('currency_rates')
+                ->whereIn('id', $ids)
+                ->where('company_id', $companyId)
+                ->delete();
 
             return response()->json([
                 'success' => true,
@@ -199,7 +229,8 @@ class CurrencyRateController extends Controller
 
     public function print(Request $request)
     {
-        $query = DB::table('currency_rates');
+        $companyId = $this->getCompanyId();
+        $query = DB::table('currency_rates')->where('company_id', $companyId);
 
         if ($request->filled('from_currency') && $request->from_currency !== 'ALL') {
             $query->where('from_currency', $request->from_currency);
@@ -226,12 +257,14 @@ class CurrencyRateController extends Controller
             ->get();
 
         $latestRateRecord = DB::table('currency_rates')
+            ->where('company_id', $companyId)
             ->orderBy('as_of_date', 'desc')
             ->orderBy('id', 'desc')
             ->first();
         $latestRate = $latestRateRecord ? number_format((float)$latestRateRecord->rate_external, 4) : '1.0000';
 
         $lastBlockRecord = DB::table('accounting_block_dates')
+            ->where('company_id', $companyId)
             ->orderBy('block_date', 'desc')
             ->first();
         $lastBlockDate = $lastBlockRecord ? date('m-d-Y', strtotime($lastBlockRecord->block_date)) : 'N/A';
@@ -241,7 +274,8 @@ class CurrencyRateController extends Controller
 
     public function export(Request $request)
     {
-        $query = DB::table('currency_rates');
+        $companyId = $this->getCompanyId();
+        $query = DB::table('currency_rates')->where('company_id', $companyId);
 
         if ($request->filled('from_currency') && $request->from_currency !== 'ALL') {
             $query->where('from_currency', $request->from_currency);

@@ -207,6 +207,7 @@
         <form id="truckShipmentForm" action="{{ isset($truckShipment) ? route('truck.update', $truckShipment->id) : route('truck.store') }}" method="POST" enctype="multipart/form-data" @submit.prevent="validateAndSubmit">
             @csrf
             @if(isset($truckShipment)) @method('PUT') @endif
+            <input type="hidden" name="active_tab" :value="activeTab">
             @include('partials.shipment-success-popup')
             @if($errors->any())
                 <div class="alert-danger">
@@ -1877,10 +1878,14 @@
         function truckCreateApp() {
             return {
                 activeTab: (function() {
-                    const hash = window.location.hash.replace('#', '');
                     const validTabs = ['basic', 'container', 'accounting', 'doc', 'workorder', 'status'];
+                    const urlTab = new URLSearchParams(window.location.search).get('tab');
+                    if (urlTab && validTabs.includes(urlTab)) return urlTab;
+                    const sessionTab = '{{ session("active_tab", old("active_tab", "")) }}';
+                    if (sessionTab && validTabs.includes(sessionTab)) return sessionTab;
+                    const hash = window.location.hash.replace('#', '');
                     if (validTabs.includes(hash)) return hash;
-                    const stored = sessionStorage.getItem('truck_create_active_tab');
+                    const stored = sessionStorage.getItem('truck_create_active_tab_{{ $truckShipment->id ?? "new" }}') || sessionStorage.getItem('truck_create_active_tab');
                     if (stored && validTabs.includes(stored)) return stored;
                     return 'basic';
                 })(),
@@ -1896,6 +1901,12 @@
                     if (!validTabs.includes(tab)) return;
                     this.activeTab = tab;
                     window.location.hash = tab;
+                    if (window.history && window.history.replaceState) {
+                        const url = new URL(window.location.href);
+                        url.searchParams.set('tab', tab);
+                        window.history.replaceState({}, '', url.toString());
+                    }
+                    sessionStorage.setItem('truck_create_active_tab_{{ $truckShipment->id ?? "new" }}', tab);
                     sessionStorage.setItem('truck_create_active_tab', tab);
                 },
                 

@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 use App\Rules\IataMawbRule;
 use App\Support\AirTactWeight;
 
@@ -55,10 +56,22 @@ class StoreAirImportRequest extends FormRequest
             }
         };
 
+        $companyId = auth()->user()?->company_id ?? 1;
+
         return [
             // Required fields
-            'file_no' => 'required|string|unique:air_imports,file_no',
-            'mawb_no' => ['required', 'string', 'max:255', 'unique:air_imports,mawb_no', new IataMawbRule()],
+            'file_no' => [
+                'required',
+                'string',
+                Rule::unique('air_imports', 'file_no')->where(fn($q) => $q->where('company_id', $companyId)),
+            ],
+            'mawb_no' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('air_imports', 'mawb_no')->where(fn($q) => $q->where('company_id', $companyId)),
+                new IataMawbRule(),
+            ],
             'office_id' => 'required|exists:offices,id',
             'eta' => 'nullable|date|after_or_equal:etd',
             

@@ -5,12 +5,14 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use App\Traits\BelongsToTenant;
 
 class OceanExportContainer extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasFactory, SoftDeletes, BelongsToTenant;
 
     protected $fillable = [
+        'company_id',
         'ocean_export_id', 'container_no', 'pp_ctf', 'container_type_id', 
         'seal_no', 'seal_no2', 'lfd', 'fdd', 'storage_start_date', 
         'storage_end_date', 'unload_vessel_date', 'gate_in_date', 
@@ -22,7 +24,7 @@ class OceanExportContainer extends Model
         'an_sent_date', 'is_do_sent', 'do_sent_date', 'is_dg', 
         'is_carrier_release', 'yard_location', 
         'is_avail_pickup', 'trucker_id', 'is_complete', 'remarks', 
-        'internal_remarks'
+        'internal_remarks', 'empty_return_deadline'
     ];
 
     protected $casts = [
@@ -55,5 +57,10 @@ class OceanExportContainer extends Model
         return $this->belongsToMany(OceanExportHbl::class, 'ocean_export_container_hbl', 'container_id', 'hbl_id')
             ->withPivot(['pkg_qty', 'pkg_unit', 'weight_kg', 'weight_unit', 'measure_cbm', 'measure_unit', 'po_no'])
             ->withTimestamps();
+    }
+
+    public function getDdAnalysisAttribute(): array
+    {
+        return app(\App\Services\DemurrageCalculationService::class)->calculateContainerStatus($this);
     }
 }

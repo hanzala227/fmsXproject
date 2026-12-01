@@ -51,6 +51,10 @@ class CarrierApiConfig extends Model
             return !empty($this->client_id) || !empty($this->api_key);
         }
 
+        if ($this->carrier_code === 'shipmentbeat') {
+            return !empty($this->api_key) || !empty(config('services.shipmentbeat.api_key'));
+        }
+
         return !empty($this->base_url);
     }
 }

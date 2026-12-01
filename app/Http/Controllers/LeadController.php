@@ -9,13 +9,15 @@ class LeadController extends Controller
 {
     public function index()
     {
-        $leads = Lead::orderBy('created_at', 'desc')->get();
+        $companyId = $this->getCompanyId(false);
+        $leads = $this->scopeTenant(Lead::query(), $companyId)->orderBy('created_at', 'desc')->get();
         return view('sales.leads', compact('leads'));
     }
 
     public function pipeline()
     {
-        $leads = Lead::all();
+        $companyId = $this->getCompanyId(false);
+        $leads = $this->scopeTenant(Lead::query(), $companyId)->get();
         $pipeline = [
             'new' => $leads->where('status', 'new'),
             'qualified' => $leads->where('status', 'qualified'),
@@ -28,6 +30,7 @@ class LeadController extends Controller
 
     public function store(Request $request)
     {
+        $companyId = $this->getCompanyId(true);
         $validated = $request->validate([
             'company_name' => 'required|string|max:255',
             'contact_person' => 'required|string|max:255',
@@ -39,6 +42,7 @@ class LeadController extends Controller
             'notes' => 'nullable|string'
         ]);
 
+        $validated['company_id'] = $companyId;
         $validated['status'] = 'new';
         Lead::create($validated);
 
@@ -47,15 +51,22 @@ class LeadController extends Controller
 
     public function update(Request $request, $id)
     {
-        $lead = Lead::findOrFail($id);
+        $companyId = $this->getCompanyId(true);
+        $lead = $this->scopeTenant(Lead::query(), $companyId)->findOrFail($id);
         
         $validated = $request->validate([
             'status' => 'nullable|string',
             'company_name' => 'nullable|string|max:255',
-            'contact_person' => 'nullable|string|max:255'
+            'contact_person' => 'nullable|string|max:255',
+            'email' => 'nullable|email|max:255',
+            'phone' => 'nullable|string|max:255',
+            'service_required' => 'nullable|string|max:255',
+            'potential_volume' => 'nullable|string|max:255',
+            'follow_up_date' => 'nullable|date',
+            'notes' => 'nullable|string'
         ]);
 
-        $lead->update($request->all());
+        $lead->update($validated);
 
         if($request->wantsJson()) {
             return response()->json(['success' => true]);
@@ -65,7 +76,8 @@ class LeadController extends Controller
 
     public function destroy($id)
     {
-        $lead = Lead::findOrFail($id);
+        $companyId = $this->getCompanyId(true);
+        $lead = $this->scopeTenant(Lead::query(), $companyId)->findOrFail($id);
         $lead->delete();
 
         return redirect()->back()->with('success', 'Lead deleted successfully.');

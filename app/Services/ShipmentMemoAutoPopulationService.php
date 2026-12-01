@@ -23,8 +23,18 @@ class ShipmentMemoAutoPopulationService
      */
     public function getAutoPopulatedData($module, $shipment, $section = 'master_bl')
     {
-        // Load enabled fields from configuration
-        $enabledFields = ShipmentMemoConfig::where('module', $module)
+        $companyId = $shipment->company_id ?? (auth()->check() ? auth()->user()->company_id : null);
+
+        $query = ShipmentMemoConfig::query();
+        if ($companyId) {
+            $query->where('company_id', $companyId);
+        } elseif (!auth()->user()?->isSuperAdmin()) {
+            $query->whereRaw('1 = 0');
+        }
+
+        // Load enabled fields from configuration scoped to company
+        $enabledFields = $query
+            ->where('module', $module)
             ->where('section', $section)
             ->where('is_enabled', true)
             ->pluck('field_name')
@@ -264,11 +274,21 @@ class ShipmentMemoAutoPopulationService
      * 
      * @param string $module Module type
      * @param string $section Section type
+     * @param int|null $companyId Company ID
      * @return bool True if any fields are enabled
      */
-    public function isAutoPopulationEnabled($module, $section = 'master_bl')
+    public function isAutoPopulationEnabled($module, $section = 'master_bl', ?int $companyId = null)
     {
-        return ShipmentMemoConfig::where('module', $module)
+        $companyId = $companyId ?? (auth()->check() ? auth()->user()->company_id : null);
+        $query = ShipmentMemoConfig::query();
+        if ($companyId) {
+            $query->where('company_id', $companyId);
+        } elseif (!auth()->user()?->isSuperAdmin()) {
+            $query->whereRaw('1 = 0');
+        }
+
+        return $query
+            ->where('module', $module)
             ->where('section', $section)
             ->where('is_enabled', true)
             ->exists();
@@ -279,11 +299,21 @@ class ShipmentMemoAutoPopulationService
      * 
      * @param string $module Module type
      * @param string $section Section type
+     * @param int|null $companyId Company ID
      * @return array Array of enabled field names
      */
-    public function getEnabledFields($module, $section = 'master_bl')
+    public function getEnabledFields($module, $section = 'master_bl', ?int $companyId = null)
     {
-        return ShipmentMemoConfig::where('module', $module)
+        $companyId = $companyId ?? (auth()->check() ? auth()->user()->company_id : null);
+        $query = ShipmentMemoConfig::query();
+        if ($companyId) {
+            $query->where('company_id', $companyId);
+        } elseif (!auth()->user()?->isSuperAdmin()) {
+            $query->whereRaw('1 = 0');
+        }
+
+        return $query
+            ->where('module', $module)
             ->where('section', $section)
             ->where('is_enabled', true)
             ->orderBy('order')

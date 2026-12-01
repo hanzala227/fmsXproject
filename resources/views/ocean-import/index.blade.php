@@ -172,7 +172,18 @@
                 },
                 isSaving: false,
                 saveError: '',
-                activeTab: 'basic', // Always start on Main tab
+                activeTab: (function() {
+                    const validTabs = ['basic', 'container', 'charges', 'history', 'filing'];
+                    const urlTab = new URLSearchParams(window.location.search).get('tab');
+                    if (urlTab && validTabs.includes(urlTab)) return urlTab;
+                    const sessionTab = '{{ session("active_tab", old("active_tab", "")) }}';
+                    if (sessionTab && validTabs.includes(sessionTab)) return sessionTab;
+                    const hash = window.location.hash.replace('#', '');
+                    if (hash && validTabs.includes(hash)) return hash;
+                    const stored = sessionStorage.getItem('ocean_import_active_tab_{{ $oceanImport->id ?? "new" }}');
+                    if (stored && validTabs.includes(stored)) return stored;
+                    return 'basic';
+                })(),
                 activeChargeFilter: 'All',
                 showMblSection: true,
                 showMblMemo: false,
@@ -681,6 +692,17 @@
                     history: @json(isset($oceanImport) && $oceanImport->history ? $oceanImport->history()->with('user')->latest()->get() : [])
                 },
                 init() {
+                    this.$watch('activeTab', (newTab) => {
+                        if (newTab) {
+                            sessionStorage.setItem('ocean_import_active_tab_{{ $oceanImport->id ?? "new" }}', newTab);
+                            if (window.history && window.history.replaceState) {
+                                const url = new URL(window.location.href);
+                                url.searchParams.set('tab', newTab);
+                                window.history.replaceState({}, '', url.toString());
+                            }
+                        }
+                    });
+
                     // Sanitize container dates to YYYY-MM-DD for HTML date inputs
                     if (this.form.containers && Array.isArray(this.form.containers)) {
                         const dateKeys = [
@@ -911,6 +933,7 @@
                     this.aiPreviewMode = true;
                     this.extractedData = []; // Clear old data
                     this.aiError = '';
+                    this.aiWarnings = [];
 
                     fetch('/api/ai/extract/ocean-import', {
                         method: 'POST',
@@ -939,6 +962,7 @@
                             this.frexoAiCredits = data.credit_info.balance_after;
                             this.lastCreditsDeducted = data.credit_info.credits_deducted;
                         }
+                        this.aiWarnings = data.warnings || [];
                         
                         this.extractedData = [];
                         
@@ -1264,80 +1288,84 @@
                         this.syncRoutesToHbl();
                     }
 
-                    // HBL Mapping (Fill the first HBL tab if it's empty, or create one)
+                    // HBL Mapping (Support multi-HBL packages without dropping HBLs 2+)
                     if (data.hbls && data.hbls.length > 0) {
-                        if (this.hbls.length === 0) {
-                            this.addHbl();
-                        }
-                        const hbl = data.hbls[0];
-                        if (hbl.hbl_no) this.hbls[0].hbl_no = hbl.hbl_no;
-                        if (hbl.pieces) this.hbls[0].total_pieces = hbl.pieces;
-                        if (hbl.weight) this.hbls[0].gross_weight_kg = hbl.weight;
-                        if (hbl.volume) this.hbls[0].volume_cbm = hbl.volume;
-                        if (hbl.hbl_description) this.hbls[0].hbl_description = hbl.hbl_description;
-                        if (hbl.hbl_mark) this.hbls[0].hbl_mark = hbl.hbl_mark;
-                        if (hbl.bl_type) this.hbls[0].bl_type = hbl.bl_type;
-                        if (hbl.cargo_type) this.hbls[0].cargo_type = hbl.cargo_type;
-                        if (hbl.freight_term) this.hbls[0].freight_term = hbl.freight_term;
-                        if (hbl.vessel_name) this.hbls[0].vessel_name = hbl.vessel_name;
-                        if (hbl.voyage) this.hbls[0].voyage_no = hbl.voyage;
-                        if (hbl.pre_carriage_by) this.hbls[0].pre_carriage_by = hbl.pre_carriage_by;
-                        if (hbl.date_of_issue) this.hbls[0].date_of_issue = hbl.date_of_issue;
-                        if (hbl.sc_no) this.hbls[0].sc_no = hbl.sc_no;
-                        if (hbl.ship_mode) this.hbls[0].ship_mode = hbl.ship_mode;
-                        
-                        // Foreign Keys (Jugaar)
-                        if (hbl.shipper_id) {
-                            ensureOptionExists('dm_shipper_id', hbl.shipper_id, hbl.shipper_name || 'Shipper');
-                            this.hbls[0].shipper_id = hbl.shipper_id;
-                            if (!this.form.dm_shipper_id) this.form.dm_shipper_id = hbl.shipper_id;
-                        }
-                        if (hbl.consignee_id) {
-                            ensureOptionExists('dm_consignee_id', hbl.consignee_id, hbl.consignee_name || 'Consignee');
-                            ensureOptionExists('dm_customer_id', hbl.consignee_id, hbl.consignee_name || 'Customer');
-                            this.hbls[0].consignee_id = hbl.consignee_id;
-                            if (!this.form.dm_consignee_id) this.form.dm_consignee_id = hbl.consignee_id;
-                            if (!this.form.dm_customer_id) this.form.dm_customer_id = hbl.consignee_id; // Default customer to consignee
-                        }
-                        if (hbl.notify_id) {
-                            ensureOptionExists('notify_id', hbl.notify_id, hbl.notify_party_name || 'Notify');
-                            this.hbls[0].notify_id = hbl.notify_id;
-                        }
-                        if (hbl.customer_id) {
-                            ensureOptionExists('customer_id', hbl.customer_id, hbl.customer_name || 'Customer');
-                            this.hbls[0].customer_id = hbl.customer_id;
-                        }
-                        if (hbl.sales_person_id) {
-                            ensureOptionExists('sales_person_id', hbl.sales_person_id, hbl.sales_person_name || 'Sales Person');
-                            this.hbls[0].sales_person_id = hbl.sales_person_id;
-                        }
-                        if (hbl.forwarding_agent_id) {
-                            ensureOptionExists('forwarding_agent_id', hbl.forwarding_agent_id, hbl.forwarding_agent_name || 'Forwarding Agent');
-                            this.hbls[0].forwarding_agent_id = hbl.forwarding_agent_id;
-                        }
-                        if (hbl.receipt_id) {
-                            ensureOptionExists('receipt_id', hbl.receipt_id, hbl.receipt_name || 'Receipt');
-                            this.hbls[0].receipt_id = hbl.receipt_id;
-                        }
-                        if (hbl.pol_id) {
-                            ensureOptionExists('pol_id', hbl.pol_id, hbl.pol_name || 'POL');
-                            this.hbls[0].pol_id = hbl.pol_id;
-                        }
-                        if (hbl.pod_id) {
-                            ensureOptionExists('pod_id', hbl.pod_id, hbl.pod_name || 'POD');
-                            this.hbls[0].pod_id = hbl.pod_id;
-                        }
-                        if (hbl.del_id) {
-                            ensureOptionExists('delivery_location_id', hbl.del_id, hbl.del_name || 'Delivery Loc');
-                            this.hbls[0].delivery_location_id = hbl.del_id;
-                        }
-                        if (hbl.fdest_id) {
-                            ensureOptionExists('fdest_id', hbl.fdest_id, hbl.fdest_name || 'Final Dest');
-                            this.hbls[0].fdest_id = hbl.fdest_id;
-                        }
-                        if (hbl.incoterms_id) {
-                            this.hbls[0].incoterms_id = hbl.incoterms_id;
-                        }
+                        data.hbls.forEach((hbl, idx) => {
+                            if (this.hbls.length <= idx) {
+                                this.addHbl();
+                            }
+                            const target = this.hbls[idx];
+                            if (hbl.hbl_no) target.hbl_no = hbl.hbl_no;
+                            if (hbl.pieces) target.total_pieces = hbl.pieces;
+                            if (hbl.weight) target.gross_weight_kg = hbl.weight;
+                            if (hbl.volume) target.volume_cbm = hbl.volume;
+                            if (hbl.hbl_description) target.hbl_description = hbl.hbl_description;
+                            if (hbl.hbl_mark) target.hbl_mark = hbl.hbl_mark;
+                            if (hbl.bl_type) target.bl_type = hbl.bl_type;
+                            if (hbl.cargo_type) target.cargo_type = hbl.cargo_type;
+                            if (hbl.freight_term) target.freight_term = hbl.freight_term;
+                            if (hbl.vessel_name) target.vessel_name = hbl.vessel_name;
+                            if (hbl.voyage) target.voyage_no = hbl.voyage;
+                            if (hbl.pre_carriage_by) target.pre_carriage_by = hbl.pre_carriage_by;
+                            if (hbl.date_of_issue) target.date_of_issue = hbl.date_of_issue;
+                            if (hbl.sc_no) target.sc_no = hbl.sc_no;
+                            if (hbl.ship_mode) target.ship_mode = hbl.ship_mode;
+                            
+                            // Foreign Keys
+                            if (hbl.shipper_id) {
+                                ensureOptionExists('dm_shipper_id', hbl.shipper_id, hbl.shipper_name || 'Shipper');
+                                target.shipper_id = hbl.shipper_id;
+                                if (idx === 0 && !this.form.dm_shipper_id) this.form.dm_shipper_id = hbl.shipper_id;
+                            }
+                            if (hbl.consignee_id) {
+                                ensureOptionExists('dm_consignee_id', hbl.consignee_id, hbl.consignee_name || 'Consignee');
+                                ensureOptionExists('dm_customer_id', hbl.consignee_id, hbl.consignee_name || 'Customer');
+                                target.consignee_id = hbl.consignee_id;
+                                if (idx === 0) {
+                                    if (!this.form.dm_consignee_id) this.form.dm_consignee_id = hbl.consignee_id;
+                                    if (!this.form.dm_customer_id) this.form.dm_customer_id = hbl.consignee_id;
+                                }
+                            }
+                            if (hbl.notify_id) {
+                                ensureOptionExists('notify_id', hbl.notify_id, hbl.notify_party_name || 'Notify');
+                                target.notify_id = hbl.notify_id;
+                            }
+                            if (hbl.customer_id) {
+                                ensureOptionExists('customer_id', hbl.customer_id, hbl.customer_name || 'Customer');
+                                target.customer_id = hbl.customer_id;
+                            }
+                            if (hbl.sales_person_id) {
+                                ensureOptionExists('sales_person_id', hbl.sales_person_id, hbl.sales_person_name || 'Sales Person');
+                                target.sales_person_id = hbl.sales_person_id;
+                            }
+                            if (hbl.forwarding_agent_id) {
+                                ensureOptionExists('forwarding_agent_id', hbl.forwarding_agent_id, hbl.forwarding_agent_name || 'Forwarding Agent');
+                                target.forwarding_agent_id = hbl.forwarding_agent_id;
+                            }
+                            if (hbl.receipt_id) {
+                                ensureOptionExists('receipt_id', hbl.receipt_id, hbl.receipt_name || 'Receipt');
+                                target.receipt_id = hbl.receipt_id;
+                            }
+                            if (hbl.pol_id) {
+                                ensureOptionExists('pol_id', hbl.pol_id, hbl.pol_name || 'POL');
+                                target.pol_id = hbl.pol_id;
+                            }
+                            if (hbl.pod_id) {
+                                ensureOptionExists('pod_id', hbl.pod_id, hbl.pod_name || 'POD');
+                                target.pod_id = hbl.pod_id;
+                            }
+                            if (hbl.del_id) {
+                                ensureOptionExists('delivery_location_id', hbl.del_id, hbl.del_name || 'Delivery Loc');
+                                target.delivery_location_id = hbl.del_id;
+                            }
+                            if (hbl.fdest_id) {
+                                ensureOptionExists('fdest_id', hbl.fdest_id, hbl.fdest_name || 'Final Dest');
+                                target.fdest_id = hbl.fdest_id;
+                            }
+                            if (hbl.incoterms_id) {
+                                target.incoterms_id = hbl.incoterms_id;
+                            }
+                        });
                     }
 
                     // Containers Mapping
@@ -2327,8 +2355,13 @@
                 toggleAllCharges(e) {
                     const isChecked = e ? e.target.checked : false;
                     this.chargesList.forEach(c => {
-                        c._selected = isChecked;
-                        c.selected = isChecked;
+                        if (!c.is_invoiced && (!c.inv_no || c.inv_no.trim() === '' || c.inv_no === '-')) {
+                            c._selected = isChecked;
+                            c.selected = isChecked;
+                        } else {
+                            c._selected = false;
+                            c.selected = false;
+                        }
                     });
                 },
 
@@ -2483,6 +2516,27 @@
 
                     let selectedIds = uninvoicedCharges.map(c => c.id);
 
+                    // Check mixed bill-to parties
+                    let parties = [...new Set(uninvoicedCharges.map(c => (c.party_name || 'Default Customer').trim()))];
+                    if (parties.length > 1) {
+                        showToast('error', 'Cannot generate invoice with mixed Bill-To parties. Selected charges belong to ' + parties.join(', ') + '. Please uncheck charges for ' + parties.slice(1).join(', ') + ' to proceed.');
+                        return;
+                    }
+
+                    // Check mixed AR/AP types
+                    let prTypes = [...new Set(uninvoicedCharges.map(c => (c.pr === 'Pay' || c.pr === 'AP') ? 'AP' : 'AR'))];
+                    if (prTypes.length > 1) {
+                        showToast('error', 'Cannot mix A/C Receivable and A/C Payable charges in one invoice. Please uncheck the ' + (prTypes.includes('AP') ? 'Payable (AP)' : 'Receivable (AR)') + ' charges.');
+                        return;
+                    }
+
+                    // Check mixed currencies
+                    let currencies = [...new Set(uninvoicedCharges.map(c => (c.currency || 'USD').toUpperCase()))];
+                    if (currencies.length > 1) {
+                        showToast('error', 'Cannot mix currencies (' + currencies.join(', ') + ') in one invoice. Please uncheck charges for ' + currencies.slice(1).join(', ') + '.');
+                        return;
+                    }
+
                     // Calculate totals
                     let foreignAmt = 0;
                     let localAmt = 0;
@@ -2510,6 +2564,20 @@
                     this.invoiceModalData.loc_amt = localAmt;
                     this.invoiceModalData.currency = firstCurrency;
                     this.invoiceModalData.party_info = partyDisplay;
+
+                    let firstCharge = selectedCharges[0] || {};
+                    let pr = (firstCharge.pr === 'Pay' || firstCharge.type === 'AP') ? 'AP' : 'AR';
+                    let curr = (firstCharge.currency || firstCurrency || 'USD').toUpperCase();
+                    let autoType = 'INV';
+                    if (pr === 'AP') {
+                        autoType = 'CN';
+                    } else if (curr === 'USD') {
+                        autoType = 'DN';
+                    } else {
+                        autoType = 'INV';
+                    }
+                    this.invoiceModalData.type = autoType;
+                    this.invoiceModalData.is_locked = false;
                     this.invoiceModalData.fin_date = new Date().toISOString().split('T')[0];
                     this.invoiceModalData.due_date = new Date(Date.now() + 30*24*60*60*1000).toISOString().split('T')[0];
                     this.invoiceModalData.progress = 0;
@@ -2622,7 +2690,7 @@
                         if (data.success) {
                             window.location.reload();
                         } else {
-                            showToast('error', 'Failed to prorate charges: ' + data.message);
+                            showToast('error', data.message || 'Failed to prorate charges.');
                         }
                     });
                 },
@@ -2988,6 +3056,7 @@
     </script>
 
     <div class="page-content" x-data="oceanImportModule()">
+        <input type="hidden" name="active_tab" :value="activeTab">
         <!-- Breadcrumbs -->
            <div class="page-bar">
             <ul class="page-breadcrumb">
@@ -3285,7 +3354,7 @@
                             <th style="padding: 4px 3px; width: 22px; text-align: center;">
                                 <input type="checkbox" @change="toggleAllCharges()" style="width: 13px; height: 13px; cursor: pointer; accent-color: #3b82f6;" title="Select All">
                             </th>
-                            <th style="padding: 4px 3px;">Party</th>
+                            <th style="padding: 4px 3px;">Party Type</th>
                             <th style="padding: 4px 3px;">Party Name</th>
                             <th style="padding: 4px 3px;">SAL</th>
                             <th style="padding: 4px 3px;">P/R</th>
@@ -3300,7 +3369,7 @@
                             <th style="padding: 4px 3px;">VAT</th>
                             <th style="padding: 4px 3px;">L.Amnt</th>
                             <th style="padding: 4px 3px;">Inv/Dr/Cr/No</th>
-                            <th style="padding: 4px 3px;">Fin. Dt</th>
+                            <th style="padding: 4px 3px;">MBL No.</th>
                             <th style="padding: 4px 3px;">Remark</th>
                             <th style="padding: 4px 3px; width: 22px; text-align: center;">
                                 <button type="button" @click="addNewCharge" class="btn-tool-icon-blue" style="border:none; padding: 2px 4px; border-radius: 2px; cursor: pointer; display: inline-block;" title="Add Row">
@@ -3313,7 +3382,9 @@
                         <template x-for="(charge, idx) in chargesList" :key="idx">
                             <tr x-show="shouldShowChargeRow(charge)" :class="{ 'bg-blue-50': charge._selected }">
                                 <td style="padding: 3px 2px; text-align: center;">
-                                    <input type="checkbox" x-model="charge._selected" style="width: 13px; height: 13px; cursor: pointer; accent-color: #3b82f6; display: block; margin: 0 auto;" title="Select for Invoicing">
+                                    <input type="checkbox" x-model="charge._selected" 
+                                           :disabled="charge.is_invoiced || (charge.inv_no && charge.inv_no.trim() !== '' && charge.inv_no !== '-')"
+                                           style="width: 13px; height: 13px; cursor: pointer; accent-color: #3b82f6; display: block; margin: 0 auto;" title="Select for Invoicing">
                                     <input type="hidden" :name="'charges[' + idx + '][id]'" :value="charge.id">
                                 </td>
                                 <td style="padding: 3px 2px;">
@@ -3409,7 +3480,7 @@
                                     <span x-text="(charge.rate * charge.qty).toFixed(2)" style="display: inline-block; min-width: 42px; text-align: right; font-size: 10px;">0.00</span>
                                 </td>
                                 <td style="padding: 3px 2px;">
-                                    <input type="number" class="form-control-gf" style="width: 38px; text-align: right; font-size: 10px; padding: 2px 2px; height: 24px;" x-model="charge.roe" :name="'charges[' + idx + '][roe]'" @input="updateLocalAmount(idx)">
+                                    <input type="number" step="any" class="form-control-gf" style="width: 62px; min-width: 62px; text-align: right; font-size: 10px; padding: 2px 3px; height: 24px;" x-model="charge.roe" :name="'charges[' + idx + '][roe]'" @input="updateLocalAmount(idx)">
                                 </td>
                                 <td style="padding: 3px 2px;">
                                     <input type="number" class="form-control-gf" style="width: 32px; text-align: right; font-size: 10px; padding: 2px 2px; height: 24px;" x-model="charge.vat" :name="'charges[' + idx + '][vat]'" @input="updateLocalAmount(idx)">
@@ -3418,18 +3489,29 @@
                                     <span x-text="calculateLocalAmount(charge).toFixed(2)" style="display: inline-block; min-width: 42px; text-align: right; font-size: 10px;">0.00</span>
                                 </td>
                                 <td style="padding: 3px 2px;">
-                                    <span x-text="charge.inv_no || '-'" style="display: inline-block; min-width: 58px; color: #3b82f6; font-weight: bold; font-size: 10px;"></span>
+                                    <template x-if="charge.inv_no && charge.inv_no.trim() !== '' && charge.inv_no !== '-'">
+                                        <a :href="charge.invoice_id ? ('/accounting/invoice/' + charge.invoice_id + '/print') : ('/accounting/invoice?search=' + encodeURIComponent(charge.inv_no))"
+                                           target="_blank"
+                                           style="display: inline-block; min-width: 58px; color: #2563eb; font-weight: bold; font-size: 10px; text-decoration: underline; cursor: pointer;"
+                                           :title="'Open ' + charge.inv_no + ' in new tab'"
+                                           x-text="charge.inv_no">
+                                        </a>
+                                    </template>
+                                    <template x-if="!charge.inv_no || charge.inv_no.trim() === '' || charge.inv_no === '-'">
+                                        <span style="display: inline-block; min-width: 58px; color: #94a3b8; font-size: 10px;">-</span>
+                                    </template>
                                     <input type="hidden" :name="'charges[' + idx + '][inv_no]'" :value="charge.inv_no">
+                                    <input type="hidden" :name="'charges[' + idx + '][financial_date]'" :value="charge.financial_date || ''">
                                 </td>
                                 <td style="padding: 3px 2px;">
-                                    <input type="date" class="form-control-gf" style="width: 76px; font-size: 10px; padding: 2px 1px; height: 24px;" x-model="charge.financial_date" :name="'charges[' + idx + '][financial_date]'">
+                                    <input type="text" class="form-control-gf" style="width: 75px; font-size: 10px; padding: 2px 3px; height: 24px; background: #f8fafc;" :value="charge.mbl_no || form.mbl_no || ''" readonly placeholder="MBL No.">
+                                    <input type="hidden" :name="'charges[' + idx + '][mbl_no]'" :value="charge.mbl_no || form.mbl_no || ''">
                                 </td>
-                                    <input type="hidden" :name="'charges[' + idx + '][mbl_no]'" :value="charge.mbl_no">
                                 <td style="padding: 3px 2px;">
-                                    <input type="text" class="form-control-gf" style="width: 75px; font-size: 10px; padding: 2px 3px; height: 24px;" x-model="charge.remark" :name="'charges[' + idx + '][remark]'" placeholder="Remark">
+                                    <input type="text" class="form-control-gf" style="width: 75px; font-size: 10px; padding: 2px 3px; height: 24px;" x-model="charge.remark" :name="'charges[' + idx + '][remark]'" placeholder="Remark" :disabled="charge.is_invoiced">
                                 </td>
                                 <td style="padding: 3px 2px; text-align: center;">
-                                    <button type="button" @click="removeCharge(idx)" class="btn-tool-icon" style="color: #ef4444; border:none; padding: 2px; background: transparent; cursor: pointer; display: inline-block;" title="Delete Row">
+                                    <button type="button" @click="removeCharge(idx)" :disabled="charge.is_invoiced || (charge.inv_no && charge.inv_no !== '-')" class="btn-tool-icon" style="color: #ef4444; border:none; padding: 2px; background: transparent; cursor: pointer; display: inline-block;" title="Delete Row">
                                         <i class="fa fa-trash"></i>
                                     </button>
                                 </td>
@@ -4458,30 +4540,32 @@
         }
 
         // OCEAN IMPORT FIELD DIAGNOSTIC - Console Output
-        const diagnostic = @json(session('diagnostic'));
-        if (diagnostic) {
-            console.log('%c╔══════════════════════════════════════════════════════════════╗', 'color: #0066cc; font-weight: bold;');
-            console.log('%c║    OCEAN IMPORT FIELD DIAGNOSTIC REPORT                     ║', 'color: #0066cc; font-weight: bold;');
-            console.log('%c╚══════════════════════════════════════════════════════════════╝', 'color: #0066cc; font-weight: bold;');
-            console.log('');
-            console.log(`%c📊 Total Fields Tracked: ${diagnostic.total_fields}`, 'font-size: 13px; font-weight: bold;');
-            console.log(`%c✅ Filled: ${diagnostic.filled_count} (${diagnostic.percentage_filled}%)`, 'color: #22c55e; font-size: 13px; font-weight: bold;');
-            console.log(`%c❌ Empty: ${diagnostic.empty_count}`, 'color: #ef4444; font-size: 13px; font-weight: bold;');
-            console.log('');
-            console.log('%c╔═══ FILLED FIELDS ═══════════════════════════════════════════╗', 'color: #22c55e; font-weight: bold;');
-            diagnostic.filled_fields.forEach((field, idx) => {
-                console.log(`%c  ${idx + 1}. ✓ ${field}`, 'color: #22c55e;');
-            });
-            console.log('%c╚═════════════════════════════════════════════════════════════╝', 'color: #22c55e;');
-            console.log('');
-            console.log('%c╔═══ EMPTY FIELDS ═══════════════════════════════════════════╗', 'color: #ef4444; font-weight: bold;');
-            diagnostic.empty_fields.forEach((field, idx) => {
-                console.log(`%c  ${idx + 1}. ✗ ${field}`, 'color: #ef4444;');
-            });
-            console.log('%c╚═════════════════════════════════════════════════════════════╝', 'color: #ef4444;');
-            console.log('');
-            console.log('%c💡 Tip: Check storage/logs/laravel.log for detailed field values', 'color: #64748b; font-style: italic;');
-            console.log('');
-        }
+        (function() {
+            const diagnostic = @json(session('diagnostic'));
+            if (diagnostic) {
+                console.log('%c╔══════════════════════════════════════════════════════════════╗', 'color: #0066cc; font-weight: bold;');
+                console.log('%c║    OCEAN IMPORT FIELD DIAGNOSTIC REPORT                     ║', 'color: #0066cc; font-weight: bold;');
+                console.log('%c╚══════════════════════════════════════════════════════════════╝', 'color: #0066cc; font-weight: bold;');
+                console.log('');
+                console.log(`%c📊 Total Fields Tracked: ${diagnostic.total_fields}`, 'font-size: 13px; font-weight: bold;');
+                console.log(`%c✅ Filled: ${diagnostic.filled_count} (${diagnostic.percentage_filled}%)`, 'color: #22c55e; font-size: 13px; font-weight: bold;');
+                console.log(`%c❌ Empty: ${diagnostic.empty_count}`, 'color: #ef4444; font-size: 13px; font-weight: bold;');
+                console.log('');
+                console.log('%c╔═══ FILLED FIELDS ═══════════════════════════════════════════╗', 'color: #22c55e; font-weight: bold;');
+                diagnostic.filled_fields.forEach((field, idx) => {
+                    console.log(`%c  ${idx + 1}. ✓ ${field}`, 'color: #22c55e;');
+                });
+                console.log('%c╚═════════════════════════════════════════════════════════════╝', 'color: #22c55e;');
+                console.log('');
+                console.log('%c╔═══ EMPTY FIELDS ═══════════════════════════════════════════╗', 'color: #ef4444; font-weight: bold;');
+                diagnostic.empty_fields.forEach((field, idx) => {
+                    console.log(`%c  ${idx + 1}. ✗ ${field}`, 'color: #ef4444;');
+                });
+                console.log('%c╚═════════════════════════════════════════════════════════════╝', 'color: #ef4444;');
+                console.log('');
+                console.log('%c💡 Tip: Check storage/logs/laravel.log for detailed field values', 'color: #64748b; font-style: italic;');
+                console.log('');
+            }
+        })();
     </script>
 </x-layout>

@@ -13,10 +13,19 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>
         * { box-sizing: border-box; }
-        html, body { margin: 0; padding: 0; width: 100%; max-width: 100%; overflow-x: hidden; height: 100%; }
+        html {
+            zoom: 90%;
+            -moz-transform: scale(0.9);
+            -moz-transform-origin: top left;
+        }
+        html, body { margin: 0; padding: 0; width: 100%; max-width: 100%; overflow-x: hidden; min-height: 100%; }
         body { font-family: 'Inter', sans-serif; background: #eef1f5; }
         .font-oswald { font-family: 'Oswald', sans-serif; }
-        .app-wrapper { display: flex; width: 100%; height: 100vh; overflow: hidden; }
+        .app-wrapper { display: flex; width: 100%; min-height: calc(100vh / 0.9); height: calc(100vh / 0.9); overflow: hidden; }
+        @media print {
+            html { zoom: 100% !important; -moz-transform: none !important; }
+            .app-wrapper { min-height: auto !important; height: auto !important; }
+        }
         .main-content-wrapper { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow: hidden; }
         main { flex: 1; overflow-y: auto; padding: 0; width: 100%; }
         aside { width: 220px; flex-shrink: 0; }

@@ -2,6 +2,23 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ==========================================================================
+   GLOBAL 90% VIEWPORT SCALE THEME
+   Scales down the entire ERP application interface to 90% for high-density layout
+   ========================================================================== */
+html {
+    zoom: 90%;
+    -moz-transform: scale(0.9);
+    -moz-transform-origin: top left;
+}
+
+@media print {
+    html {
+        zoom: 100% !important;
+        -moz-transform: none !important;
+    }
+}
+
 /* Completely disable Turbo, NProgress, and Pace top loading bars */
 .turbo-progress-bar,
 #nprogress,

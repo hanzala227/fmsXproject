@@ -207,6 +207,15 @@
                     <div class="rpt-grid-2">
                         <div>
                             <div class="rpt-row">
+                                <div class="rpt-label">Data Engine</div>
+                                <div class="rpt-input-wrap">
+                                    <div class="rpt-radio-group">
+                                        <label><input type="radio" name="source" value="realized" x-model="filters.source"> <strong style="color:#10b981;"><i class="fa fa-check-circle"></i> Realized (Invoices)</strong></label>
+                                        <label><input type="radio" name="source" value="pipeline" x-model="filters.source"> <span style="color:#64748b;"><i class="fa fa-file-text-o"></i> Pipeline (Quotes)</span></label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="rpt-row">
                                 <div class="rpt-label">Shipment Type</div>
                                 <div class="rpt-input-wrap">
                                     <div class="rpt-chk-group">
@@ -291,7 +300,7 @@
                 </div>
                 <div class="kpi-card">
                     <div>
-                        <div class="kpi-label">Total Shipments</div>
+                        <div class="kpi-label" x-text="filters.source === 'pipeline' ? 'Active Quotations' : 'Total Invoices'"></div>
                         <div class="kpi-value" x-text="fmtInt(data.summary.total_count)"></div>
                     </div>
                     <i class="fa fa-ship kpi-icon" style="color: #f59e0b;"></i>
@@ -515,6 +524,7 @@
             _timer: null,
             charts: {},
             filters: {
+                source: 'realized',
                 date_from: '2025-01-01',
                 date_to: '{{ now()->endOfMonth()->format("Y-m-d") }}',
                 shipping_types: [],
@@ -534,7 +544,7 @@
 
             init() {
                 // Filter badalte hi (x-model update hone ke BAAD) data reload hoga
-                ['shipping_types', 'date_from', 'date_to', 'office_id', 'currency_id', 'include_internal']
+                ['source', 'shipping_types', 'date_from', 'date_to', 'office_id', 'currency_id', 'include_internal']
                     .forEach(key => this.$watch('filters.' + key, () => this.fetchDataDebounced()));
 
                 this.fetchData();
@@ -560,6 +570,7 @@
                 this.loading = true;
                 try {
                     const p = new URLSearchParams();
+                    p.append('source', this.filters.source || 'realized');
                     p.append('date_from', this.filters.date_from);
                     p.append('date_to', this.filters.date_to);
                     p.append('currency_id', this.filters.currency_id);

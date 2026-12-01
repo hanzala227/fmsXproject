@@ -65,7 +65,7 @@
                     <td class="aging-61-90">{{ number_format($row['over61_90'], 2) }}</td>
                     <td class="aging-90">{{ number_format($row['over90'], 2) }}</td>
                     <td>{{ number_format($row['total'], 2) }}</td>
-                    <td>{{ $row['currency'] }}</td>
+                    <td>USD</td>
                 </tr>
 
                 @if(!empty($row['invoices']))
@@ -78,7 +78,7 @@
                             <td>{{ $inv['over61_90'] > 0 ? number_format($inv['over61_90'], 2) : '' }}</td>
                             <td>{{ $inv['over90'] > 0 ? number_format($inv['over90'], 2) : '' }}</td>
                             <td>{{ number_format($inv['balance'], 2) }}</td>
-                            <td>{{ $inv['currency'] }}</td>
+                            <td>USD</td>
                         </tr>
                     @endforeach
                 @endif

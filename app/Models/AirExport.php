@@ -7,10 +7,12 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 use App\Traits\BelongsToTenant;
+use App\Traits\GuardsShipmentDeletion;
+use App\Traits\LogsShipmentActivity;
 
 class AirExport extends Model
 {
-    use HasFactory, SoftDeletes, BelongsToTenant;
+    use HasFactory, SoftDeletes, BelongsToTenant, GuardsShipmentDeletion, LogsShipmentActivity;
 
     protected $fillable = [
         'company_id', 'file_no', 'mawb_no', 'booking_no', 'post_date', 'office_id', 'op_id',
@@ -27,6 +29,7 @@ class AirExport extends Model
         'route_data', 'itn_no', 'cers_no', 'reference_no', 'awb_date', 'cargo_ready_date',
         'issuing_carrier', 'awb_type', 'dv_carriage', 'dv_customs', 'insurance', 'wt_val', 'other_term', 'routes',
         'cargo_type', 'display_unit', 'other_charges', 'accounting_info', 'commodities',
+        'is_financially_locked', 'financially_locked_at', 'financially_locked_by', 'financial_lock_override_reason',
     ];
 
     protected $casts = [
@@ -82,4 +85,6 @@ class AirExport extends Model
     public function charges() { return $this->morphMany(Charge::class, 'chargeable'); }
     public function documents() { return $this->morphMany(Document::class, 'documentable'); }
     public function statusLogs() { return $this->morphMany(ShipmentStatusLog::class, 'shipment'); }
+    public function hazmatDetails() { return $this->morphMany(HazmatDetail::class, 'hazmatable'); }
+    public function hazmatDetail() { return $this->morphOne(HazmatDetail::class, 'hazmatable'); }
 }

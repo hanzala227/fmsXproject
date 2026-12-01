@@ -12,11 +12,14 @@ class TenantMailService
     /**
      * Configure mailer for the given company or current authenticated user's company.
      *
-     * @param Company|null $company
+     * @param Company|int|null $company
      * @return bool
      */
-    public static function configureForCompany(Company $company = null)
+    public static function configureForCompany(Company|int|null $company = null)
     {
+        if (is_int($company)) {
+            $company = Company::find($company);
+        }
         if (!$company && auth()->check()) {
             $company = auth()->user()->company;
         }

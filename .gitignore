@@ -3,3 +3,4 @@
 scratch/
 *.sql
 .phpunit.result.cache
+vendor/

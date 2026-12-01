@@ -124,6 +124,20 @@
                         <x-input-error class="mt-2" :messages="$errors->get('email')" />
                     </div>
 
+                    <div class="form-group">
+                        <label class="form-label" for="timezone">Preferred Timezone</label>
+                        <select id="timezone" name="timezone" class="form-input" style="height: 42px; cursor: pointer;">
+                            @foreach($timezones ?? \App\Services\TimezoneService::getTimezones() as $tzKey => $tzLabel)
+                                <option value="{{ $tzKey }}" {{ ($currentTimezone ?? ($user?->getSetting('timezone') ?: config('app.timezone', 'UTC'))) === $tzKey ? 'selected' : '' }}>
+                                    {{ $tzLabel }}
+                                </option>
+                            @endforeach
+                        </select>
+                        <span style="font-size: 11px; color: #718096; margin-top: 4px; display: block;">
+                            Operating timestamps and shipment logs will reflect this timezone.
+                        </span>
+                    </div>
+
                     <div class="flex items-center gap-4">
                         <button type="submit" class="btn-profile">Save Changes</button>
                         @if (session('status') === 'profile-updated')
@@ -173,7 +187,8 @@
             </div>
         </div>
 
-    <!-- Company Email Configuration -->
+        @if($user->isAdmin() || $user->isSuperAdmin())
+        <!-- Company Email Configuration -->
         <div class="profile-card">
             <div class="profile-card-header">
                 <i class="fa fa-envelope" style="color: #4b77be;"></i>
@@ -214,6 +229,7 @@
                 </form>
             </div>
         </div>
+        @endif
 
         <!-- Delete Account -->
         <div class="profile-card" style="border-top: 3px solid #d05454;">

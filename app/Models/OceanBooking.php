@@ -199,6 +199,11 @@ class OceanBooking extends Model
         return $this->belongsTo(TradePartner::class, 'trucker_id');
     }
 
+    public function charges()
+    {
+        return $this->morphMany(Charge::class, 'chargeable');
+    }
+
     public function invoices()
     {
         return $this->morphMany(Invoice::class, 'invoiceable');

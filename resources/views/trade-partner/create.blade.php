@@ -185,10 +185,13 @@
                     // Initialize previews
                     this.updatePreviews();
 
-                    // Watch email for portal sync
+                    // Watch email for portal sync (skip if matches logged-in user or empty)
+                    const currentUserEmail = '{{ strtolower(auth()->user()?->email ?? "") }}';
                     this.$watch('form.email', (value) => {
                         if (!this.form.id && !this.portalEmailTouched) {
-                            this.form.portal_email = value;
+                            if (value && value.trim().toLowerCase() !== currentUserEmail) {
+                                this.form.portal_email = value;
+                            }
                         }
                     });
 
@@ -1299,11 +1302,11 @@
                             <div class="form-row" style="margin-bottom: 4px; align-items: flex-end;">
                                 <div class="form-group" style="grid-column: span 5;">
                                     <label style="color: #1e293b; font-weight: 600;">Email Address for Login</label>
-                                    <input type="email" x-model="form.portal_email" id="portal_email" @input="portalEmailTouched = true" placeholder="customer@example.com" style="border: 1px solid #94a3b8; background: #fff;">
+                                    <input type="email" x-model="form.portal_email" id="portal_email" name="customer_portal_email" autocomplete="off" @input="portalEmailTouched = true" placeholder="customer@example.com" style="border: 1px solid #94a3b8; background: #fff;">
                                 </div>
                                 <div class="form-group" style="grid-column: span 5;">
                                     <label style="color: #1e293b; font-weight: 600;">Password <span style="font-weight: normal; color: #64748b;" x-show="form.id">(Leave blank to keep current)</span></label>
-                                    <input type="password" x-model="form.portal_password" id="portal_password" placeholder="Min 6 characters" style="border: 1px solid #94a3b8; background: #fff;">
+                                    <input type="password" x-model="form.portal_password" id="portal_password" name="customer_portal_password" autocomplete="new-password" placeholder="Min 6 characters" style="border: 1px solid #94a3b8; background: #fff;">
                                 </div>
                                 <div class="form-group" style="grid-column: span 2;" x-show="form.id">
                                     <button type="button" class="btn-freightx" style="width: 100%; height: 26px; justify-content: center;" @click="grantPortalAccess()">

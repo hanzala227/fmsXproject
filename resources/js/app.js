@@ -69,11 +69,18 @@ document.addEventListener('turbo:before-render', () => {
     }
 });
 
-// Reinitialize Alpine components after Turbo renders new content (soft navigation)
-// Without this, x-data components in pages loaded via Turbo never boot
+// Reinitialize Alpine components after Turbo renders new content AND executes inline scripts
+// Without waiting for turbo:load, inline x-data factory functions in @stack('scripts') are not yet defined
+let needsAlpineInitAfterTurboRender = false;
 document.addEventListener('turbo:render', () => {
-    if (window.Alpine) {
-        window.Alpine.initTree(document.body);
+    needsAlpineInitAfterTurboRender = true;
+});
+document.addEventListener('turbo:load', () => {
+    if (needsAlpineInitAfterTurboRender) {
+        needsAlpineInitAfterTurboRender = false;
+        if (window.Alpine) {
+            window.Alpine.initTree(document.body);
+        }
     }
 });
 

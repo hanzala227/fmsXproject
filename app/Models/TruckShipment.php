@@ -7,10 +7,12 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 use App\Traits\BelongsToTenant;
+use App\Traits\GuardsShipmentDeletion;
+use App\Traits\LogsShipmentActivity;
 
 class TruckShipment extends Model
 {
-    use HasFactory, SoftDeletes, BelongsToTenant;
+    use HasFactory, SoftDeletes, BelongsToTenant, GuardsShipmentDeletion, LogsShipmentActivity;
 
     protected $fillable = [
         'company_id', 'file_no', 'mbl_no', 'hbl_no', 'vessel_flight_no', 'carrier_bkg_no',
@@ -22,7 +24,11 @@ class TruckShipment extends Model
         'delivery_to_location_id', 'empty_return_location_id',
         'pkg_qty', 'pkg_unit_id', 'weight_kg', 'volume_cbm', 'measure_cft',
         'est_delivery_date', 'is_delivered', 'delivered_date', 'is_ecommerce',
-        'internal_remark', 'instruction_text', 'quotation_id', 'color', 'description', 'is_blocked'
+        'internal_remark', 'instruction_text', 'quotation_id', 'color', 'description', 'is_blocked',
+        'is_financially_locked', 'financially_locked_at', 'financially_locked_by', 'financial_lock_override_reason',
+        'base_haul_rate', 'diesel_price', 'fsc_percentage', 'fsc_amount',
+        'driver_arrival_time', 'driver_departure_time', 'detention_hours',
+        'detention_ar_amount', 'detention_ap_amount',
     ];
 
     protected $casts = [

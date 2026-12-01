@@ -24,6 +24,7 @@ class GlobalSearchController extends Controller
             return response()->json(['records' => []]);
         }
 
+        $companyId = $this->getCompanyId(false);
         $records = [];
         $limit   = 8;
 
@@ -32,7 +33,8 @@ class GlobalSearchController extends Controller
         // ─────────────────────────────────────────────
         if ($module === 'All' || $module === 'Ocean Import') {
             try {
-                $results = OceanImport::with(['hbls', 'dmCustomer'])
+                $results = $this->scopeTenant(OceanImport::query(), $companyId)
+                    ->with(['hbls', 'dmCustomer'])
                     ->where(function ($q) use ($query) {
                         $q->where('file_no', 'like', "%{$query}%")
                           ->orWhere('mbl_no', 'like', "%{$query}%")
@@ -61,7 +63,8 @@ class GlobalSearchController extends Controller
         // ─────────────────────────────────────────────
         if ($module === 'All' || $module === 'Ocean Export') {
             try {
-                $results = OceanExport::with(['hbls', 'dmCustomer'])
+                $results = $this->scopeTenant(OceanExport::query(), $companyId)
+                    ->with(['hbls', 'dmCustomer'])
                     ->where(function ($q) use ($query) {
                         $q->where('file_no', 'like', "%{$query}%")
                           ->orWhere('mbl_no', 'like', "%{$query}%")
@@ -90,7 +93,8 @@ class GlobalSearchController extends Controller
         // ─────────────────────────────────────────────
         if ($module === 'All' || $module === 'Air Import') {
             try {
-                $results = AirImport::with(['hbls', 'dmCustomer'])
+                $results = $this->scopeTenant(AirImport::query(), $companyId)
+                    ->with(['hbls', 'dmCustomer'])
                     ->where(function ($q) use ($query) {
                         $q->where('file_no', 'like', "%{$query}%")
                           ->orWhere('mawb_no', 'like', "%{$query}%")
@@ -119,7 +123,8 @@ class GlobalSearchController extends Controller
         // ─────────────────────────────────────────────
         if ($module === 'All' || $module === 'Air Export') {
             try {
-                $results = AirExport::with(['hbls', 'dmCustomer'])
+                $results = $this->scopeTenant(AirExport::query(), $companyId)
+                    ->with(['hbls', 'dmCustomer'])
                     ->where(function ($q) use ($query) {
                         $q->where('file_no', 'like', "%{$query}%")
                           ->orWhere('mawb_no', 'like', "%{$query}%")
@@ -144,14 +149,16 @@ class GlobalSearchController extends Controller
         }
 
         // ─────────────────────────────────────────────
-        // 5. Truck Shipment  (file_no | mbl_no)
+        // 5. Truck Shipment  (file_no | mbl_no | hbl_no)
         // ─────────────────────────────────────────────
-        if ($module === 'All' || $module === 'Trucking') {
+        if ($module === 'Trucking') {
             try {
-                $results = TruckShipment::with('customer')
+                $results = $this->scopeTenant(TruckShipment::query(), $companyId)
+                    ->with('customer')
                     ->where(function ($q) use ($query) {
                         $q->where('file_no', 'like', "%{$query}%")
-                          ->orWhere('mbl_no', 'like', "%{$query}%");
+                          ->orWhere('mbl_no', 'like', "%{$query}%")
+                          ->orWhere('hbl_no', 'like', "%{$query}%");
                     })
                     ->limit($limit)->get();
 
@@ -159,9 +166,9 @@ class GlobalSearchController extends Controller
                     $records[] = [
                         'category'    => 'Trucking',
                         'icon'        => 'fa-truck',
-                        'badge_color' => '#dc2626',
+                        'badge_color' => '#0d9488',
                         'title'       => $item->file_no,
-                        'subtitle'    => 'MBL: ' . ($item->mbl_no ?: 'N/A')
+                        'subtitle'    => 'BL: ' . ($item->mbl_no ?: ($item->hbl_no ?: 'N/A'))
                                        . ($item->customer ? ' | ' . $item->customer->name : ''),
                         'url'         => url('/truck/' . $item->id . '/edit'),
                     ];
@@ -170,64 +177,22 @@ class GlobalSearchController extends Controller
         }
 
         // ─────────────────────────────────────────────
-        // 6. Invoices  (invoice_no | booking_no | file_no | bill_to_name)
+        // 6. Invoices  (invoice_no)
         // ─────────────────────────────────────────────
-        if ($module === 'All' || $module === 'Accounting') {
+        if ($module === 'All' || $module === 'Accounting' || $module === 'Invoices') {
             try {
-                $results = Invoice::with(['billTo', 'currency', 'invoiceable'])
+                $results = $this->scopeTenant(Invoice::query(), $companyId)
+                    ->with(['currency', 'billTo', 'invoiceable'])
                     ->where(function ($q) use ($query) {
                         $q->where('invoice_no', 'like', "%{$query}%")
-                          ->orWhereHas('billTo', fn($bq) => $bq->where('name', 'like', "%{$query}%"))
-                          ->orWhereHasMorph('invoiceable', [
-                              \App\Models\OceanExport::class,
-                              \App\Models\OceanImport::class,
-                              \App\Models\AirExport::class,
-                              \App\Models\AirImport::class,
-                              \App\Models\TruckShipment::class,
-                              \App\Models\OceanBooking::class,
-                              \App\Models\AirBooking::class,
-                          ], function($sub, $type) use ($query) {
-                              $matched = false;
-                              if (in_array($type, [
-                                  \App\Models\OceanExport::class,
-                                  \App\Models\OceanImport::class,
-                                  \App\Models\AirExport::class,
-                                  \App\Models\AirImport::class,
-                                  \App\Models\TruckShipment::class
-                              ])) {
-                                  $sub->where('file_no', 'like', "%{$query}%");
-                                  $matched = true;
-                              }
-                              if (in_array($type, [
-                                  \App\Models\OceanExport::class,
-                                  \App\Models\AirExport::class,
-                                  \App\Models\OceanBooking::class,
-                                  \App\Models\AirBooking::class
-                              ])) {
-                                  if ($matched) {
-                                      $sub->orWhere('booking_no', 'like', "%{$query}%");
-                                  } else {
-                                      $sub->where('booking_no', 'like', "%{$query}%");
-                                      $matched = true;
-                                  }
-                              }
-                              if (in_array($type, [
-                                  \App\Models\TruckShipment::class,
-                                  \App\Models\OceanBooking::class
-                              ])) {
-                                  if ($matched) {
-                                      $sub->orWhere('carrier_bkg_no', 'like', "%{$query}%");
-                                  } else {
-                                      $sub->where('carrier_bkg_no', 'like', "%{$query}%");
-                                  }
-                              }
-                          });
+                          ->orWhere('booking_ref', 'like', "%{$query}%")
+                          ->orWhere('mbl_no', 'like', "%{$query}%")
+                          ->orWhere('house_bl_no', 'like', "%{$query}%");
                     })
                     ->limit($limit)->get();
 
                 foreach ($results as $item) {
-                    $relatedShipment = $item->invoiceable;
-                    $bookingRef = $relatedShipment ? ($relatedShipment->file_no ?? $relatedShipment->booking_no ?? $relatedShipment->carrier_bkg_no ?? 'N/A') : 'N/A';
+                    $bookingRef = $item->booking_ref ?: ($item->invoiceable?->file_no ?? 'N/A');
                     $billToName = $item->billTo?->name ?? 'N/A';
                     $curCode = $item->currency?->code ?? 'USD';
                     $docType = $item->type ?? 'INV';
@@ -250,7 +215,8 @@ class GlobalSearchController extends Controller
         // ─────────────────────────────────────────────
         if ($module === 'All' || $module === 'Sales') {
             try {
-                $results = Quotation::with('customer')
+                $results = $this->scopeTenant(Quotation::query(), $companyId)
+                    ->with('customer')
                     ->where('quote_no', 'like', "%{$query}%")
                     ->limit($limit)->get();
 
@@ -273,7 +239,8 @@ class GlobalSearchController extends Controller
         // ─────────────────────────────────────────────
         if ($module === 'All' || $module === 'Customers' || $module === 'Trade Partners') {
             try {
-                $results = TradePartner::where(function ($q) use ($query) {
+                $results = $this->scopeTenant(TradePartner::query(), $companyId)
+                    ->where(function ($q) use ($query) {
                         $q->where('name', 'like', "%{$query}%")
                           ->orWhere('code', 'like', "%{$query}%")
                           ->orWhere('email', 'like', "%{$query}%");
@@ -297,9 +264,10 @@ class GlobalSearchController extends Controller
         // ─────────────────────────────────────────────
         // 9. Warehouse Receipts  (receipt_no)
         // ─────────────────────────────────────────────
-        if ($module === 'All' || $module === 'Warehouse') {
+        if ($module === 'Warehouse') {
             try {
-                $results = WarehouseReceipt::with('customer')
+                $results = $this->scopeTenant(WarehouseReceipt::query(), $companyId)
+                    ->with('customer')
                     ->where('receipt_no', 'like', "%{$query}%")
                     ->limit($limit)->get();
 

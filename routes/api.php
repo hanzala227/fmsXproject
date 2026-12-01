@@ -8,6 +8,7 @@ use App\Http\Controllers\ClientController;
 use App\Http\Controllers\ShipmentController;
 use App\Http\Controllers\BillOfLadingController;
 use App\Http\Controllers\AmsFilingController;
+use App\Http\Controllers\IsfFilingController;
 use App\Http\Controllers\InvoiceController;
 
 // FreightX Expanded Operations
@@ -38,6 +39,13 @@ Route::get('/user', function (Request $request) {
 
 // Protected Operational & Financial API routes (requires authenticated session or token)
 Route::middleware(['web', 'auth'])->group(function () {
+    // Dashboard Stats API (dynamic data for Super Admin dashboard)
+    Route::get('dashboard/stats', [App\Http\Controllers\Api\DashboardStatsController::class, 'index']);
+
+    // ERP Notification Center API
+    Route::get('notifications', [App\Http\Controllers\Api\NotificationController::class, 'index'])->name('api.notifications.index');
+    Route::post('notifications/mark-read', [App\Http\Controllers\Api\NotificationController::class, 'markRead'])->name('api.notifications.mark-read');
+    Route::post('notifications/mark-all-read', [App\Http\Controllers\Api\NotificationController::class, 'markAllRead'])->name('api.notifications.mark-all-read');
     Route::apiResource('ports', PortController::class);
     Route::apiResource('vessels', VesselController::class);
     Route::apiResource('offices', OfficeController::class);
@@ -48,6 +56,9 @@ Route::middleware(['web', 'auth'])->group(function () {
     Route::apiResource('shipments', ShipmentController::class);
     Route::apiResource('bills-of-lading', BillOfLadingController::class);
     Route::apiResource('ams-filings', AmsFilingController::class);
+    Route::post('ams-filings/{id}/submit', [AmsFilingController::class, 'submit'])->name('api.ams-filings.submit');
+    Route::apiResource('isf-filings', IsfFilingController::class);
+    Route::post('isf-filings/{id}/submit', [IsfFilingController::class, 'submit'])->name('api.isf-filings.submit');
     Route::apiResource('invoices', InvoiceController::class);
 
     // FreightX Comprehensive Mapping
@@ -55,6 +66,12 @@ Route::middleware(['web', 'auth'])->group(function () {
     Route::apiResource('ocean-exports', OceanExportController::class);
     Route::apiResource('air-imports', AirImportController::class);
     Route::apiResource('air-exports', AirExportController::class);
+    Route::post('/air-exports/{id}/hazmat', [AirExportController::class, 'attachHazmat'])->name('air-exports.hazmat.store');
+
+    // Customs Brokerage & CBP Entries
+    Route::post('/customs/calculate-duty', [\App\Http\Controllers\CustomsBrokerageController::class, 'calculateDuty'])->name('customs.calculate-duty');
+    Route::post('/customs/entry-7501', [\App\Http\Controllers\CustomsBrokerageController::class, 'submitForm7501'])->name('customs.entry-7501');
+    Route::post('/customs/release-3461', [\App\Http\Controllers\CustomsBrokerageController::class, 'submitForm3461'])->name('customs.release-3461');
     Route::apiResource('truck-shipments', TruckShipmentController::class);
 
     // Truck Shipment Sub-resources
@@ -73,6 +90,8 @@ Route::middleware(['web', 'auth'])->group(function () {
         Route::put('/charges/{charge}', [TruckShipmentController::class, 'updateCharge'])->name('truck-shipments.charges.update');
         Route::delete('/charges/{charge}', [TruckShipmentController::class, 'deleteCharge'])->name('truck-shipments.charges.destroy');
         Route::post('/create-invoice', [TruckShipmentController::class, 'createInvoiceFromCharges'])->name('truck-shipments.charges.create-invoice');
+        Route::post('/fsc', [TruckShipmentController::class, 'applyFsc'])->name('truck-shipments.apply-fsc');
+        Route::post('/detention', [TruckShipmentController::class, 'recordDetention'])->name('truck-shipments.detention');
     });
 
     Route::apiResource('operations', OperationController::class);
@@ -129,6 +148,5 @@ Route::prefix('dropdown-options')->middleware(['web', 'auth'])->group(function (
 // ShipmentBeat Tracking Webhook (Public HTTPS endpoint, supports GET for health check and POST for events)
 Route::match(['get', 'post'], '/webhooks/shipmentbeat', [App\Http\Controllers\Api\ShipmentBeatWebhookController::class, 'handleWebhook']);
 
-
-
-
+// Stripe Billing & AI Credits Webhook (Public HTTPS endpoint)
+Route::post('/webhooks/stripe', [App\Http\Controllers\Api\StripeWebhookController::class, 'handleWebhook'])->name('api.stripe.webhook');

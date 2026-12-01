@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreTruckQuoteRequest extends FormRequest
 {
@@ -14,7 +15,12 @@ class StoreTruckQuoteRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'quote_no' => 'nullable|string|max:255|unique:quotations,quote_no',
+            'quote_no' => [
+                'nullable',
+                'string',
+                'max:255',
+                Rule::unique('quotations', 'quote_no')->where('company_id', $this->user()?->company_id ?? 1),
+            ],
             'quote_date' => 'nullable|date',
             'expiry_date' => 'nullable|date',
 

@@ -13,6 +13,7 @@ use App\Http\Requests\UpdateAirExportRequest;
 use App\Models\Currency;
 use App\Models\Charge;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class AirExportController extends Controller
 {
@@ -25,7 +26,8 @@ class AirExportController extends Controller
 
     public function index(Request $request)
     {
-        $query = AirExport::with([
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(AirExport::query(), $companyId)->with([
             'office', 'operator', 'carrier',
             'depPort', 'dstPort',
             'forwardingAgent', 'overseaAgent', 'shipper', 'dmCustomer',
@@ -43,7 +45,7 @@ class AirExportController extends Controller
         $shipments = $query->orderBy($sortField, $sortDir)->paginate(20)->withQueryString();
 
         $offices = Office::where('is_active', true)->get();
-        $users = \App\Models\User::when(auth()->user()?->company_id, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
+        $users = $this->scopeTenant(\App\Models\User::query(), $companyId)->orderBy('name')->get();
         $agents = TradePartner::whereNotNull('name')->where(function($q) { $q->where('type', 'carrier')->orWhereNull('type'); })->orderBy('name')->get();
         $ports = Port::where('type', 'AIR')->orWhereNull('type')->latest()->take(10)->get();
 
@@ -129,15 +131,18 @@ class AirExportController extends Controller
 
     public function create(Request $request)
     {
-        $companyId = auth()->user()?->company_id;
-        $offices = Office::where('is_active', true)->get();
+        $companyId = $this->getCompanyId(false);
+        $offices = Office::where('company_id', $companyId)->where('is_active', true)->get();
+        if ($offices->isEmpty()) {
+            $offices = Office::where('is_active', true)->get();
+        }
         $ports = Port::where('type', 'AIR')
             ->orderByRaw("CASE WHEN code IN ('DAC', 'DXB', 'JFK', 'LHR', 'KHI') THEN 1 ELSE 2 END")
             ->orderBy('name')
             ->take(25)
             ->get();
         $agents = TradePartner::all();
-        $users = \App\Models\User::when($companyId, fn($q) => $q->where('company_id', $companyId))->orderBy('name')->get();
+        $users = $this->scopeTenant(\App\Models\User::query(), $companyId)->orderBy('name')->get();
         $packageUnits = \App\Models\PackageUnit::all();
         $currencies = Currency::all();
         $carriers = TradePartner::whereIn('type', ['CR', 'CARRIER'])->orderBy('name')->get();
@@ -325,8 +330,10 @@ class AirExportController extends Controller
 
             $shipment = $this->airExportService->store($requestData);
 
-            return redirect()->route('air-export.edit', $shipment->id)
+            $tab = $request->input('active_tab', 'basic');
+            return redirect()->route('air-export.edit', ['air_export' => $shipment->id, 'tab' => $tab])
                 ->with('success', 'Air Export Shipment created successfully.')
+                ->with('active_tab', $tab)
                 ->with('diagnostic', $report);
                 
         } catch (\Illuminate\Database\QueryException $e) {
@@ -382,6 +389,7 @@ class AirExportController extends Controller
 
     public function edit(AirExport $airExport)
     {
+        $companyId = $this->getCompanyId(false);
         $airExport->load(['hbls.customer', 'hbls.shipper', 'hbls.consignee', 'charges.currency', 'charges.vendor', 'charges.billTo', 'documents']);
         
         $offices = Office::where('is_active', true)->get();
@@ -415,7 +423,7 @@ class AirExportController extends Controller
             ->orderBy('name')
             ->get();
         $agents = TradePartner::all();
-        $users = \App\Models\User::when(auth()->user()?->company_id, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
+        $users = $this->scopeTenant(\App\Models\User::query(), $companyId)->orderBy('name')->get();
         $packageUnits = \App\Models\PackageUnit::all();
         $currencies = Currency::all();
         $carriers = TradePartner::whereIn('type', ['CR', 'CARRIER'])->orderBy('name')->get();
@@ -452,6 +460,7 @@ class AirExportController extends Controller
                 'vendor_id' => $c->vendor_id,
                 'bill_to_id' => $c->bill_to_id,
                 'inv_no' => $c->invoice_no ?? '',
+                'invoice_id' => $c->invoice_id ?? null,
                 'financial_date' => $c->invoice_date ? (is_string($c->invoice_date) ? $c->invoice_date : $c->invoice_date->format('Y-m-d')) : '',
                 'eq_bl_no' => $c->remark ?? '',
                 'remark' => ($c->remark && $c->remark !== 'false') ? $c->remark : '',
@@ -465,6 +474,13 @@ class AirExportController extends Controller
 
     public function update(UpdateAirExportRequest $request, AirExport $airExport)
     {
+        if ($airExport->is_financially_locked && !($request->boolean('lock_override') && auth()->user()?->canOverrideFinancialLock())) {
+            $msg = 'Financial Lock Enforced: This air shipment file is financially locked. Editing weights, buy/sell rates, or operational parameters is prohibited. Controller/CFO override is required.';
+            if ($request->wantsJson() || $request->ajax()) {
+                return response()->json(['success' => false, 'message' => $msg], 403);
+            }
+            abort(403, $msg);
+        }
         // DIAGNOSTIC: Field Population Report for UPDATE
         $allFields = [
             // Core Fields (Main Tab - Basic Info)
@@ -538,14 +554,27 @@ class AirExportController extends Controller
 
         $this->airExportService->update($airExport, $requestData);
 
-        return back()
+        $tab = $request->input('active_tab', 'basic');
+        if ($request->wantsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'id' => $airExport->id,
+                'tab' => $tab,
+                'message' => 'Air Export Shipment updated successfully.',
+                'diagnostic' => $report,
+            ]);
+        }
+
+        return redirect()->route('air-export.edit', ['air_export' => $airExport->id, 'tab' => $tab])
             ->with('success', 'Air Export Shipment updated successfully.')
+            ->with('active_tab', $tab)
             ->with('diagnostic', $report);
     }
 
     public function mblList(Request $request)
     {
-        $query = AirExport::with([
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(AirExport::query(), $companyId)->with([
             'office', 'operator', 'carrier',
             'depPort', 'dstPort',
             'overseaAgent', 'shipper', 'dmCustomer',
@@ -628,24 +657,27 @@ class AirExportController extends Controller
 
         $shipments = $query->orderBy($sortField, $sortDir)->paginate(20)->withQueryString();
 
-        $offices = Office::where('is_active', true)->get();
-        $companyId = auth()->user()?->company_id;
-        $operators = \App\Models\User::when($companyId, fn($q) => $q->where('company_id', $companyId))->orderBy('name')->get();
-        $carriers = TradePartner::whereNotNull('name')->where(function($q) { $q->where('type', 'carrier')->orWhereNull('type'); })->orderBy('name')->get();
+        $companyId = $this->getCompanyId(false);
+        $offices = $this->scopeTenant(Office::query(), $companyId)->where('is_active', true)->get();
+        $operators = $this->scopeTenant(\App\Models\User::query(), $companyId)->orderBy('name')->get();
+        $carriers = $this->scopeTenant(TradePartner::query(), $companyId)->whereNotNull('name')->where(function($q) { $q->where('type', 'carrier')->orWhereNull('type'); })->orderBy('name')->get();
         $ports = \App\Models\Port::where('type', 'AIR')->orWhereNull('type')->latest()->take(10)->get();
-        $users = \App\Models\User::when($companyId, fn($q) => $q->where('company_id', $companyId))->orderBy('name')->get();
+        $users = $operators;
 
         return view('air-export.mbl-list', compact('shipments', 'users', 'offices', 'operators', 'carriers', 'ports'));
     }
 
     public function hblList(Request $request)
     {
-        $query = \App\Models\AirExportHbl::with([
-            'airExport.office', 'airExport.depPort', 'airExport.dstPort',
-            'airExport.overseaAgent',
-            'customer', 'shipper', 'consignee', 'notifyParty',
-            'salesPerson', 'packageUnit', 'op'
-        ]);
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(\App\Models\AirExportHbl::query(), $companyId)
+            ->whereHas('airExport', fn($q) => $this->scopeTenant($q, $companyId))
+            ->with([
+                'airExport.office', 'airExport.depPort', 'airExport.dstPort',
+                'airExport.overseaAgent',
+                'customer', 'shipper', 'consignee', 'notifyParty',
+                'salesPerson', 'packageUnit', 'op'
+            ]);
 
         // Search
         if ($search = $request->input('search')) {
@@ -685,18 +717,25 @@ class AirExportController extends Controller
         $query->orderBy($sortField, $sortDir);
 
         $hbls  = $query->paginate($request->input('per_page', 20))->withQueryString();
-        $users = \App\Models\User::when(auth()->user()?->company_id, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
+        $users = $this->scopeTenant(\App\Models\User::query(), $companyId)->orderBy('name')->get();
 
         return view('air-export.hbl-list', compact('hbls', 'users'));
     }
 
     public function destroy(AirExport $airExport)
     {
-        $airExport->delete();
-        if (request()->wantsJson() || request()->ajax()) {
-            return response()->json(['success' => true, 'message' => 'Shipment deleted successfully.']);
+        try {
+            $airExport->delete();
+            if (request()->wantsJson() || request()->ajax()) {
+                return response()->json(['success' => true, 'message' => 'Shipment deleted successfully.']);
+            }
+            return redirect()->route('air-export.index')->with('success', 'Shipment deleted.');
+        } catch (\Exception $e) {
+            if (request()->wantsJson() || request()->ajax()) {
+                return response()->json(['success' => false, 'message' => $e->getMessage()], 403);
+            }
+            return redirect()->route('air-export.index')->with('error', $e->getMessage());
         }
-        return redirect()->route('air-export.index')->with('success', 'Shipment deleted.');
     }
 
     public function exportCsv(Request $request)
@@ -765,8 +804,20 @@ class AirExportController extends Controller
     public function bulkDelete(Request $request)
     {
         $request->validate(['ids' => 'required|array', 'ids.*' => 'exists:air_exports,id']);
-        AirExport::whereIn('id', $request->ids)->delete();
-        return response()->json(['success' => true, 'message' => count($request->ids) . ' shipment(s) deleted.']);
+        DB::beginTransaction();
+        try {
+            $shipments = AirExport::whereIn('id', $request->ids)->get();
+            $count = 0;
+            foreach ($shipments as $shipment) {
+                $shipment->delete();
+                $count++;
+            }
+            DB::commit();
+            return response()->json(['success' => true, 'message' => $count . ' shipment(s) deleted.']);
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 403);
+        }
     }
 
     public function updateColor(Request $request, $id)
@@ -997,6 +1048,19 @@ class AirExportController extends Controller
     public function updateMemo(Request $request, $memoId)
     {
         $memo = \App\Models\AirExportMemo::findOrFail($memoId);
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($memo->company_id && $memo->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to air export memo.');
+            }
+            if ($memo->air_export_id && !$memo->airExport) {
+                abort(403, 'Unauthorized access to air export memo.');
+            }
+            if ($memo->airExport && $memo->airExport->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to air export memo.');
+            }
+        }
+
         $data = $request->validate([
             'subject' => 'nullable|string|max:255',
             'body' => 'nullable|string',
@@ -1008,6 +1072,19 @@ class AirExportController extends Controller
     public function deleteMemo($memoId)
     {
         $memo = \App\Models\AirExportMemo::findOrFail($memoId);
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($memo->company_id && $memo->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to air export memo.');
+            }
+            if ($memo->air_export_id && !$memo->airExport) {
+                abort(403, 'Unauthorized access to air export memo.');
+            }
+            if ($memo->airExport && $memo->airExport->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to air export memo.');
+            }
+        }
+
         $memo->delete();
         return response()->json(['success' => true]);
     }
@@ -1115,7 +1192,8 @@ class AirExportController extends Controller
 
     public function profitDetailView($id, Request $request)
     {
-        $shipment = AirExport::with([
+        $companyId = $this->getCompanyId(false);
+        $shipment = $this->scopeTenant(AirExport::query(), $companyId)->with([
             'office', 'operator', 'carrier',
             'depPort', 'dstPort',
             'overseaAgent', 'shipper', 'consignee',
@@ -1136,7 +1214,8 @@ class AirExportController extends Controller
 
     public function profitSummaryView($id, Request $request)
     {
-        $shipment = AirExport::with([
+        $companyId = $this->getCompanyId(false);
+        $shipment = $this->scopeTenant(AirExport::query(), $companyId)->with([
             'office', 'operator', 'carrier',
             'depPort', 'dstPort',
             'overseaAgent', 'shipper', 'consignee',
@@ -1265,7 +1344,7 @@ class AirExportController extends Controller
             return response()->json(['success' => false, 'message' => 'No charges found for this shipment. Please add charges first.'], 400);
         }
 
-        $companyId = auth()->user()->company_id ?? 1;
+        $companyId = $this->getCompanyId();
         $result = $invoiceService->generateInvoicesFromCharges(
             $companyId,
             'App\Models\AirExport',
@@ -1633,5 +1712,57 @@ class AirExportController extends Controller
         ];
 
         return view('air-export.hawb-print', compact('data', 'shipment', 'hbl', 'hawbIndex'));
+    }
+
+    public function dgdPrint($id)
+    {
+        $companyId = $this->getCompanyId(false);
+        $shipment = $this->scopeTenant(AirExport::query(), $companyId)
+            ->with(['shipper', 'consignee', 'customer', 'depPort', 'dstPort', 'pol', 'pod'])
+            ->findOrFail($id);
+
+        $hazmat = \App\Models\HazmatDetail::where('hazmatable_type', AirExport::class)
+            ->where('hazmatable_id', $shipment->id)
+            ->first();
+
+        return view('air-export.dgd-print', compact('shipment', 'hazmat'));
+    }
+
+    public function attachHazmat(Request $request, $id)
+    {
+        $companyId = $this->getCompanyId(true);
+        $shipment = $this->scopeTenant(AirExport::query(), $companyId)->findOrFail($id);
+
+        $data = $request->validate([
+            'un_number' => 'required|string|max:20',
+            'class_division' => 'required|string|max:20',
+            'proper_shipping_name' => 'required|string|max:255',
+            'packing_group' => 'nullable|string|max:10',
+            'flash_point' => 'nullable|numeric',
+            'packing_instruction' => 'nullable|string|max:50',
+            'aircraft_type' => 'nullable|string',
+            'quantity_and_type_of_packing' => 'nullable|string|max:255',
+            'authorization' => 'nullable|string|max:100',
+            'shipper_declaration_signed_by' => 'nullable|string|max:150',
+            'emergency_contact_phone' => 'nullable|string|max:50',
+        ]);
+
+        $data['company_id'] = $companyId;
+        $data['hazmatable_type'] = AirExport::class;
+        $data['hazmatable_id'] = $shipment->id;
+
+        $hazmat = \App\Models\HazmatDetail::updateOrCreate(
+            [
+                'hazmatable_type' => AirExport::class,
+                'hazmatable_id' => $shipment->id,
+            ],
+            $data
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Hazmat details attached successfully. Ready for IATA DGD print.',
+            'data' => $hazmat,
+        ]);
     }
 }

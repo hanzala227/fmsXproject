@@ -38,6 +38,8 @@ return [
     */
     'max_documents' => 10,
     'max_file_size_kb' => (int) env('FREXO_AI_MAX_FILE_SIZE_KB', 25600), // 25 MB
+    'max_scanned_pages' => (int) env('FREXO_AI_MAX_SCANNED_PAGES', 8), // Up to 8 pages for multi-page packing lists/manifests
+    'fallback_model' => env('FREXO_AI_FALLBACK_MODEL', 'gemini-3.5-flash'), // Resilient fallback if primary has outage
     'air_volumetric_factor' => (float) env('FREXO_AI_VOLUMETRIC_FACTOR', 166.67), // 1 CBM = 166.67 KG (6000 cm3/kg)
     'weight_sum_tolerance_pct' => 0.05, // 5% tolerance for sum checks
 

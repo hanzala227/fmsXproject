@@ -18,9 +18,8 @@ class AccountingBlockHistoryController extends Controller
 
     public function search(Request $request)
     {
-        $companyId = auth()->user()->company_id ?? null;
-        $query = AccountingBlockHistory::when($companyId, fn($q) => $q->whereHas('executor', fn($e) => $e->where('company_id', $companyId)))
-            ->with(['office', 'executor']);
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(AccountingBlockHistory::with(['office', 'executor']), $companyId);
 
         if ($request->office_id) {
             $query->where('office_id', $request->office_id);

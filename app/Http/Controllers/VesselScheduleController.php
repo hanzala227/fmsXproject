@@ -55,7 +55,7 @@ class VesselScheduleController extends Controller
             }
         }
 
-        $users = User::all();
+        $users = User::when(auth()->user()?->company_id, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
 
         return view('ocean-export.vessel-schedule-list', compact('schedules', 'users'));
     }
@@ -184,7 +184,7 @@ class VesselScheduleController extends Controller
         $vessels       = Vessel::all();
         $ports         = Port::latest()->take(10)->get();
         $offices       = Office::where('is_active', true)->get();
-        $users         = User::all();
+        $users         = User::when(auth()->user()?->company_id, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
         $serviceTerms  = ServiceTerm::all();
         $tradePartners = TradePartner::all();
         $carriers      = TradePartner::whereIn('type', ['CR', 'CARRIER'])->get();
@@ -544,6 +544,20 @@ class VesselScheduleController extends Controller
     public function deleteDocument($documentId)
     {
         $doc = Document::findOrFail($documentId);
+        $parent = $doc->documentable;
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($doc->company_id && $doc->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($doc->documentable_id && !$parent) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($parent && isset($parent->company_id) && $parent->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+        }
+
         Storage::disk('public')->delete($doc->file_path);
         $doc->delete();
         return response()->json(['success' => true]);
@@ -552,6 +566,20 @@ class VesselScheduleController extends Controller
     public function downloadDocument($documentId)
     {
         $doc = Document::findOrFail($documentId);
+        $parent = $doc->documentable;
+        $user = auth()->user();
+        if ($user && !$user->isSuperAdmin()) {
+            if ($doc->company_id && $doc->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($doc->documentable_id && !$parent) {
+                abort(403, 'Unauthorized access to document.');
+            }
+            if ($parent && isset($parent->company_id) && $parent->company_id !== $user->company_id) {
+                abort(403, 'Unauthorized access to document.');
+            }
+        }
+
         return Storage::disk('public')->download($doc->file_path, $doc->file_name);
     }
 

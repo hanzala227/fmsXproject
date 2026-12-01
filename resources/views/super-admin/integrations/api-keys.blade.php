@@ -243,6 +243,43 @@
         </div>
     </div>
 
+    {{-- Section 2B: Stripe Billing & AI Credits Webhook Endpoint Box --}}
+    <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 12px; padding: 20px 24px; margin-bottom: 24px;">
+        <div style="display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 14px; margin-bottom: 14px;">
+            <div>
+                <h3 style="font-size: 13px; font-weight: 700; color: #0f172a; margin: 0 0 4px; display: flex; align-items: center; gap: 8px;">
+                    <i class="fa fa-cc-stripe" style="color: #6366f1;"></i> Stripe Checkout & AI Credits Webhook Endpoint
+                    @if(!empty($stripeConfigured))
+                    <span style="font-size: 10px; font-weight: 700; background: #dcfce7; color: #166534; padding: 2px 6px; border-radius: 4px;">STRIPE READY</span>
+                    @else
+                    <span style="font-size: 10px; font-weight: 700; background: #fef3c7; color: #92400e; padding: 2px 6px; border-radius: 4px;">AWAITING KEYS</span>
+                    @endif
+                </h3>
+                <p style="font-size: 12px; color: #64748b; margin: 0;">
+                    Register this webhook endpoint inside your <strong>Stripe Developer Dashboard &gt; Webhooks</strong>. Listen for the <code>checkout.session.completed</code> event to enable automatic instant fulfillment of AI document extraction credits.
+                </p>
+            </div>
+            
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <button type="button" onclick="navigator.clipboard.writeText('{{ $stripeWebhookUrl }}'); alert('Stripe webhook copied!');" style="height: 32px; padding: 0 12px; font-size: 11px; font-weight: 600; color: #1e293b; background: #fff; border: 1px solid #cbd5e1; border-radius: 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
+                    <i class="fa fa-copy"></i>
+                    <span>Copy Stripe URL</span>
+                </button>
+            </div>
+        </div>
+
+        <div style="background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 14px; font-family: monospace; font-size: 12px; color: #0f172a; display: flex; align-items: center; justify-content: space-between; overflow-x: auto;">
+            <span>{{ $stripeWebhookUrl }}</span>
+            <span style="font-size: 11px; color: #6366f1; font-weight: 600; font-family: sans-serif;"><i class="fa fa-lock" style="font-size: 10px; margin-right: 4px;"></i> 256-Bit SSL</span>
+        </div>
+
+        <div style="margin-top: 10px; font-size: 11px; color: #64748b; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;">
+            <span><i class="fa fa-shield" style="color: #6366f1; margin-right: 4px;"></i> Signature Header: <code>Stripe-Signature</code></span>
+            <span><i class="fa fa-check-circle" style="color: #0ab39c; margin-right: 4px;"></i> Idempotency Protection: Active</span>
+            <span><i class="fa fa-bolt" style="color: #f59e0b; margin-right: 4px;"></i> Event: <code>checkout.session.completed</code></span>
+        </div>
+    </div>
+
     {{-- Section 3: Live Telemetry & Webhook Logs Stream --}}
     <div style="background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.03);">
         <div style="padding: 16px 20px; border-bottom: 1px solid #e2e8f0; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
@@ -254,7 +291,16 @@
             </div>
 
             <div style="display: flex; align-items: center; gap: 8px;">
-                <form method="GET" action="{{ route('super-admin.integrations.api-keys') }}" style="display: flex; gap: 6px; margin: 0;">
+                <form method="GET" action="{{ route('super-admin.integrations.api-keys') }}" style="display: flex; gap: 6px; margin: 0; flex-wrap: wrap;">
+                    <select name="company_id" onchange="this.form.submit()" style="height: 30px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 4px; padding: 0 8px; background: #fff; color: #475569;">
+                        <option value="">All Companies / Tenants</option>
+                        @foreach($companies as $comp)
+                        <option value="{{ $comp->id }}" {{ request('company_id') == $comp->id ? 'selected' : '' }}>
+                            {{ $comp->name }} ({{ $comp->code }})
+                        </option>
+                        @endforeach
+                    </select>
+
                     <select name="status" onchange="this.form.submit()" style="height: 30px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 4px; padding: 0 8px; background: #fff; color: #475569;">
                         <option value="">All Statuses</option>
                         <option value="success" {{ request('status') === 'success' ? 'selected' : '' }}>2xx Success Only</option>
@@ -266,6 +312,12 @@
                         <option value="shipmentbeat" {{ request('carrier') === 'shipmentbeat' ? 'selected' : '' }}>ShipmentBeat</option>
                         <option value="gemini" {{ request('carrier') === 'gemini' ? 'selected' : '' }}>Gemini AI</option>
                     </select>
+
+                    @if(request()->hasAny(['company_id', 'status', 'carrier']))
+                    <a href="{{ route('super-admin.integrations.api-keys') }}" style="height: 30px; padding: 0 8px; font-size: 11px; color: #ef4444; display: inline-flex; align-items: center; text-decoration: none;">
+                        <i class="fa fa-times"></i> Clear
+                    </a>
+                    @endif
                 </form>
             </div>
         </div>
@@ -275,6 +327,7 @@
                 <thead>
                     <tr style="background: #f8fafc; border-bottom: 1px solid #e2e8f0; color: #64748b; font-weight: 600; text-transform: uppercase; font-size: 10px; letter-spacing: 0.5px;">
                         <th style="padding: 10px 16px;">Timestamp</th>
+                        <th style="padding: 10px 14px;">Tenant / User</th>
                         <th style="padding: 10px 14px;">Service</th>
                         <th style="padding: 10px 14px;">Method</th>
                         <th style="padding: 10px 14px;">Endpoint</th>
@@ -288,6 +341,14 @@
                     @forelse($logs as $log)
                     <tr style="border-bottom: 1px solid #f1f5f9; transition: background 0.15s ease;" onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='transparent'">
                         <td style="padding: 10px 16px; color: #64748b; font-family: monospace; font-size: 11px;">
+                            {{ $log->created_at ? $log->created_at->format('M d, H:i:s') : 'N/A' }}
+                        </td>
+                        <td style="padding: 10px 14px;">
+                            <span style="font-weight: 600; color: #1e293b;">{{ $log->company->name ?? 'Platform Core' }}</span>
+                            @if($log->user)
+                            <div style="font-size: 10px; color: #94a3b8;">{{ $log->user->name }}</div>
+                            @endif
+                        </td>
                             {{ $log->created_at ? $log->created_at->format('M d, H:i:s') : 'N/A' }}
                         </td>
                         <td style="padding: 10px 14px;">

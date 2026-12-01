@@ -36,22 +36,25 @@ class ShipmentMemoConfigController extends Controller
 
     public function index()
     {
-        $this->ensureSeededDefaults();
-        $configs = ShipmentMemoConfig::orderBy('module')->orderBy('section')->orderBy('order')->get();
+        $companyId = $this->getCompanyId();
+        $this->ensureSeededDefaults($companyId);
+        $configs = ShipmentMemoConfig::where('company_id', $companyId)->orderBy('module')->orderBy('section')->orderBy('order')->get();
         
         return view('settings.shipment-memo-auto-load', compact('configs'));
     }
 
     public function getByModule(Request $request)
     {
+        $companyId = $this->getCompanyId();
         $module = $request->input('module', 'ocean-export');
         
         // Ensure defaults exist for this module if none exist
-        if (ShipmentMemoConfig::where('module', $module)->count() === 0) {
-            $this->seedModuleDefaults($module);
+        if (ShipmentMemoConfig::where('company_id', $companyId)->where('module', $module)->count() === 0) {
+            $this->seedModuleDefaults($module, $companyId);
         }
 
-        $configs = ShipmentMemoConfig::where('module', $module)
+        $configs = ShipmentMemoConfig::where('company_id', $companyId)
+            ->where('module', $module)
             ->orderBy('section')
             ->orderBy('order')
             ->get()
@@ -66,11 +69,13 @@ class ShipmentMemoConfigController extends Controller
 
     public function checkAutoLoad(Request $request)
     {
+        $companyId = $this->getCompanyId();
         $module = $request->input('module');
         $section = $request->input('section');
         $field = $request->input('field_name');
 
-        $config = ShipmentMemoConfig::where('module', $module)
+        $config = ShipmentMemoConfig::where('company_id', $companyId)
+            ->where('module', $module)
             ->where('section', $section)
             ->where('field_name', $field)
             ->first();
@@ -85,12 +90,14 @@ class ShipmentMemoConfigController extends Controller
     public function bulkSave(Request $request)
     {
         try {
+            $companyId = $this->getCompanyId();
             $items = $request->input('items', []);
             $saved = [];
 
             foreach ($items as $item) {
                 $config = ShipmentMemoConfig::updateOrCreate(
                     [
+                        'company_id' => $companyId,
                         'module' => $item['module'],
                         'section' => $item['section'],
                         'field_name' => $item['field_name'],
@@ -116,19 +123,21 @@ class ShipmentMemoConfigController extends Controller
         }
     }
 
-    private function ensureSeededDefaults()
+    private function ensureSeededDefaults(?int $companyId = null)
     {
+        $companyId = $companyId ?? $this->getCompanyId();
         foreach (array_keys(self::$defaultFields) as $mod) {
-            if (ShipmentMemoConfig::where('module', $mod)->count() === 0) {
-                $this->seedModuleDefaults($mod);
+            if (ShipmentMemoConfig::where('company_id', $companyId)->where('module', $mod)->count() === 0) {
+                $this->seedModuleDefaults($mod, $companyId);
             }
         }
     }
 
-    private function seedModuleDefaults($module)
+    private function seedModuleDefaults($module, ?int $companyId = null)
     {
         if (!isset(self::$defaultFields[$module])) return;
 
+        $companyId = $companyId ?? $this->getCompanyId();
         $sections = self::$defaultFields[$module];
         $order = 0;
 
@@ -137,6 +146,7 @@ class ShipmentMemoConfigController extends Controller
                 $fieldKey = strtolower(preg_replace('/[^a-zA-Z0-9]/', '_', $fieldName));
                 ShipmentMemoConfig::firstOrCreate(
                     [
+                        'company_id' => $companyId,
                         'module' => $module,
                         'section' => $section,
                         'field_name' => $fieldKey,

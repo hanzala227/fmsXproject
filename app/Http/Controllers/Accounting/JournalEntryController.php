@@ -17,10 +17,10 @@ class JournalEntryController extends Controller
 {
     public function index(Request $request)
     {
-        $companyId    = auth()->user()->company_id ?? null;
-        $offices      = Office::where('is_active', true)->orderBy('name')->get();
+        $companyId    = $this->getCompanyId(true);
+        $offices      = Office::forCurrentTenant($companyId)->where('is_active', true)->orderBy('name')->get();
         $currencies   = Currency::orderBy('code')->get();
-        $partners     = TradePartner::when($companyId, fn($q) => $q->where('company_id', $companyId))->where('status', '!=', 'INACTIVE')->orderBy('name')->get();
+        $partners     = $this->scopeTenant(TradePartner::query(), $companyId)->where('status', '!=', 'INACTIVE')->orderBy('name')->get();
         $glAccounts   = GlAccount::active()->orderBy('code')->get(['id', 'code', 'name']);
         $nextEntryNo  = AccountingJournal::generateEntryNo();
 
@@ -54,9 +54,9 @@ class JournalEntryController extends Controller
             return response()->json(['success' => false, 'message' => $validator->errors()->first()], 422);
         }
 
-        $companyId = auth()->user()->company_id ?? null;
+        $companyId = $this->getCompanyId();
         if ($request->filled('entry_id')) {
-            $existing = AccountingJournal::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))->find($request->entry_id);
+            $existing = $this->scopeTenant(AccountingJournal::query(), $companyId)->find($request->entry_id);
             if (!$existing) {
                 return response()->json(['success' => false, 'message' => 'Journal entry not found.'], 404);
             }
@@ -89,7 +89,7 @@ class JournalEntryController extends Controller
             DB::beginTransaction();
 
             if ($request->filled('entry_id')) {
-                $entry = AccountingJournal::when($companyId, fn($q) => $q->where('company_id', $companyId))->findOrFail($request->entry_id);
+                $entry = $this->scopeTenant(AccountingJournal::query(), $companyId)->findOrFail($request->entry_id);
                 if ($entry->is_blocked || \App\Models\AccountingBlockDate::isDateBlocked($entry->entry_date, $entry->office_id)) {
                     DB::rollBack();
                     return response()->json([
@@ -149,7 +149,7 @@ class JournalEntryController extends Controller
             ]);
         } catch (\Exception $e) {
             DB::rollBack();
-            return response()->json(['success' => false, 'message' => 'Error saving journal entry: ' . $e->getMessage()], 500);
+            return response()->json(['success' => false, 'message' => \App\Services\SafeError::message($e, 'Error saving journal entry.')], 500);
         }
     }
 
@@ -162,8 +162,8 @@ class JournalEntryController extends Controller
     public function destroy($id)
     {
         try {
-            $companyId = auth()->user()->company_id ?? null;
-            $entry = AccountingJournal::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))->findOrFail($id);
+            $companyId = $this->getCompanyId();
+            $entry = $this->scopeTenant(AccountingJournal::query(), $companyId)->findOrFail($id);
             if ($entry->is_blocked || \App\Models\AccountingBlockDate::isDateBlocked($entry->entry_date, $entry->office_id)) {
                 return response()->json([
                     'success' => false,
@@ -184,7 +184,7 @@ class JournalEntryController extends Controller
             DB::rollBack();
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to delete Journal Entry: ' . $e->getMessage()
+                'message' => \App\Services\SafeError::message($e, 'Failed to delete Journal Entry.')
             ], 500);
         }
     }
@@ -208,9 +208,8 @@ class JournalEntryController extends Controller
 
     public function list(Request $request)
     {
-        $companyId = auth()->user()->company_id ?? null;
-        $query = AccountingJournal::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
-            ->with(['office', 'creator', 'lines'])
+        $companyId = $this->getCompanyId(true);
+        $query = $this->scopeTenant(AccountingJournal::with(['office', 'creator', 'lines']), $companyId)
             ->when($request->search, function ($q) use ($request) {
                 $term = $request->search;
                 $q->where(function ($qq) use ($term) {
@@ -256,9 +255,8 @@ class JournalEntryController extends Controller
             return redirect()->route('accounting.journal.entry', ['id' => $id]);
         }
 
-        $companyId = auth()->user()->company_id ?? null;
-        $entry = AccountingJournal::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
-            ->with(['lines.glAccount', 'lines.tradePartner', 'lines.office', 'lines.currency', 'office', 'creator'])
+        $companyId = $this->getCompanyId(true);
+        $entry = $this->scopeTenant(AccountingJournal::with(['lines.glAccount', 'lines.tradePartner', 'lines.office', 'lines.currency', 'office', 'creator']), $companyId)
             ->findOrFail($id);
 
         return response()->json($entry);
@@ -266,9 +264,8 @@ class JournalEntryController extends Controller
 
     public function exportExcel(Request $request)
     {
-        $companyId = auth()->user()->company_id ?? null;
-        $query = AccountingJournal::when($companyId, fn($q) => $q->whereHas('creator', fn($c) => $c->where('company_id', $companyId)))
-            ->with(['office', 'creator', 'lines.glAccount', 'lines.tradePartner']);
+        $companyId = $this->getCompanyId(true);
+        $query = $this->scopeTenant(AccountingJournal::with(['office', 'creator', 'lines.glAccount', 'lines.tradePartner']), $companyId);
 
         if ($request->filled('search')) {
             $term = $request->search;
@@ -337,6 +334,27 @@ class JournalEntryController extends Controller
         };
 
         return response()->stream($callback, 200, $headers);
+    }
+
+    /**
+     * Admin approval for Journal Entries.
+     */
+    public function approve(Request $request, $id)
+    {
+        $user = auth()->user();
+        if (!$user || (!in_array($user->role, ['SuperAdmin', 'Admin']) && !$user->isAdmin() && !$user->isSuperAdmin())) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized: Only an Administrator can approve journal entries.'], 403);
+        }
+
+        $entry = AccountingJournal::findOrFail($id);
+        $entry->update([
+            'status' => 'POSTED',
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Journal Entry {$entry->entry_no} approved successfully.",
+        ]);
     }
 }
 

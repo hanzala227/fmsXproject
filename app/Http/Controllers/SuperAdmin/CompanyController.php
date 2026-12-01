@@ -164,6 +164,9 @@ class CompanyController extends Controller
                 $user->syncPermissions($validated['permissions']);
             }
 
+            // Auto-provision tenant operational workspace (HQ Office, GL Chart, FIATA Billing Codes, Currency Rates)
+            app(\App\Services\TenantProvisioningService::class)->provisionTenant($company, $user);
+
             // Audit log
             SuperAdminAuditLog::log('company_created', 'company', $company->id, [
                 'company_name' => $company->name,

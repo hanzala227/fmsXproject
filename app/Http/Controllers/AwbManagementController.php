@@ -11,8 +11,10 @@ class AwbManagementController extends Controller
 {
     public function index(Request $request)
     {
-        // Get all carriers for the dropdown
-        $carriers = TradePartner::whereNotNull('name')
+        $companyId = $this->getCompanyId(false);
+        // Get all carriers for the dropdown strictly scoped to tenant
+        $carriers = $this->scopeTenant(TradePartner::query(), $companyId)
+            ->whereNotNull('name')
             ->where(function($q) { 
                 $q->where('type', 'carrier')
                   ->orWhere('type', 'AIR_CARRIER')
@@ -28,7 +30,8 @@ class AwbManagementController extends Controller
 
     public function getBlocks(Request $request)
     {
-        $query = AwbNumber::with('carrier')->orderBy('id', 'desc');
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(AwbNumber::query(), $companyId)->with('carrier')->orderBy('id', 'desc');
         
         // Dynamic search
         if ($request->has('search') && $request->search) {
@@ -64,7 +67,9 @@ class AwbManagementController extends Controller
 
     public function getAvailableByCarrier($carrierId)
     {
-        $blocks = AwbNumber::with('carrier')
+        $companyId = $this->getCompanyId(false);
+        $blocks = $this->scopeTenant(AwbNumber::query(), $companyId)
+            ->with('carrier')
             ->where('carrier_id', $carrierId)
             ->where('available_count', '>', 0)
             ->orderBy('id', 'asc')
@@ -79,11 +84,13 @@ class AwbManagementController extends Controller
     public function bulkSave(Request $request)
     {
         try {
+            $companyId = $this->getCompanyId(true);
             $blocks = $request->input('blocks', []);
             $savedBlocks = [];
 
             foreach ($blocks as $block) {
                 $data = [
+                    'company_id' => $companyId,
                     'created_date' => $block['created_date'] ?? now()->toDateString(),
                     'carrier_id' => $block['carrier_id'] ?? null,
                     'prefix' => $block['prefix'] ?? null,
@@ -98,7 +105,7 @@ class AwbManagementController extends Controller
                 ];
 
                 if (!empty($block['id'])) {
-                    $awb = AwbNumber::find($block['id']);
+                    $awb = $this->scopeTenant(AwbNumber::query(), $companyId)->find($block['id']);
                     if ($awb) {
                         $awb->update($data);
                         $savedBlocks[] = $awb->load('carrier');
@@ -117,7 +124,7 @@ class AwbManagementController extends Controller
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to save: ' . $e->getMessage()
+                'message' => \App\Services\SafeError::message($e, 'Failed to save AWB block.')
             ], 500);
         }
     }
@@ -125,7 +132,8 @@ class AwbManagementController extends Controller
     public function destroy($id)
     {
         try {
-            $awb = AwbNumber::findOrFail($id);
+            $companyId = $this->getCompanyId(false);
+            $awb = $this->scopeTenant(AwbNumber::query(), $companyId)->findOrFail($id);
             $awb->delete();
             return response()->json([
                 'success' => true,
@@ -134,7 +142,7 @@ class AwbManagementController extends Controller
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to delete: ' . $e->getMessage()
+                'message' => \App\Services\SafeError::message($e, 'Failed to delete AWB block.')
             ], 500);
         }
     }
@@ -142,9 +150,10 @@ class AwbManagementController extends Controller
     public function bulkDelete(Request $request)
     {
         try {
+            $companyId = $this->getCompanyId(false);
             $ids = $request->input('ids', []);
             if (!empty($ids)) {
-                AwbNumber::whereIn('id', $ids)->delete();
+                $this->scopeTenant(AwbNumber::query(), $companyId)->whereIn('id', $ids)->delete();
             }
             return response()->json([
                 'success' => true,
@@ -153,14 +162,15 @@ class AwbManagementController extends Controller
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to delete: ' . $e->getMessage()
+                'message' => \App\Services\SafeError::message($e, 'Failed to delete AWB block.')
             ], 500);
         }
     }
 
     public function print(Request $request)
     {
-        $query = AwbNumber::with('carrier')->orderBy('id', 'desc');
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(AwbNumber::query(), $companyId)->with('carrier')->orderBy('id', 'desc');
 
         if ($request->has('search') && $request->search) {
             $search = $request->search;
@@ -194,7 +204,8 @@ class AwbManagementController extends Controller
 
     public function export(Request $request)
     {
-        $query = AwbNumber::with('carrier')->orderBy('id', 'desc');
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(AwbNumber::query(), $companyId)->with('carrier')->orderBy('id', 'desc');
 
         if ($request->has('search') && $request->search) {
             $search = $request->search;

@@ -9,6 +9,7 @@
             </a>
             <h2 style="margin: 0; font-size: 20px; font-weight: 600; color: #1e293b; font-family: 'Oswald', sans-serif;">
                 Shipment Details <span style="color: #3b82f6;">#{{ $shipment->file_no }}</span>
+                <span style="font-size: 13px; font-weight: 600; color: #64748b; margin-left: 8px;">({{ $shipment->mode_label ?? 'Shipment' }})</span>
             </h2>
         </div>
         <span style="display: inline-block; padding: 6px 16px; border-radius: 20px; font-size: 13px; font-weight: 600; background: #e0e7ff; color: #4338ca; border: 1px solid #c7d2fe; box-shadow: 0 1px 2px rgba(0,0,0,0.05);">
@@ -26,20 +27,20 @@
             </h3>
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
                 <div>
-                    <div style="font-size: 11px; color: #64748b; font-weight: 600; text-transform: uppercase;">MBL Number</div>
+                    <div style="font-size: 11px; color: #64748b; font-weight: 600; text-transform: uppercase;">{{ in_array($shipment->mode_label ?? '', ['Air Import', 'Air Export']) ? 'MAWB Number' : 'MBL Number' }}</div>
                     <div style="font-size: 13px; color: #1e293b; font-weight: 600; margin-top: 2px;">{{ $shipment->mbl_no ?: '-' }}</div>
                 </div>
                 <div>
-                    <div style="font-size: 11px; color: #64748b; font-weight: 600; text-transform: uppercase;">HBL Number</div>
+                    <div style="font-size: 11px; color: #64748b; font-weight: 600; text-transform: uppercase;">{{ in_array($shipment->mode_label ?? '', ['Air Import', 'Air Export']) ? 'HAWB Number' : 'HBL Number' }}</div>
                     <div style="font-size: 13px; color: #1e293b; font-weight: 600; margin-top: 2px;">{{ $shipment->hbl_no ?: '-' }}</div>
                 </div>
                 <div>
-                    <div style="font-size: 11px; color: #64748b; font-weight: 600; text-transform: uppercase;">Vessel</div>
-                    <div style="font-size: 13px; color: #1e293b; font-weight: 500; margin-top: 2px;">{{ $shipment->vessel->name ?? ($shipment->vessel_name ?? '-') }}</div>
+                    <div style="font-size: 11px; color: #64748b; font-weight: 600; text-transform: uppercase;">{{ in_array($shipment->mode_label ?? '', ['Air Import', 'Air Export']) ? 'Flight / Carrier' : (in_array($shipment->mode_label ?? '', ['Trucking']) ? 'Vehicle / Truck' : 'Vessel') }}</div>
+                    <div style="font-size: 13px; color: #1e293b; font-weight: 500; margin-top: 2px;">{{ $shipment->carrier_display ?? ($shipment->vessel->name ?? ($shipment->vessel_name ?? ($shipment->flight_no ? 'Flight ' . $shipment->flight_no : ($shipment->truck_no ? 'Truck ' . $shipment->truck_no : '-')))) }}</div>
                 </div>
                 <div>
-                    <div style="font-size: 11px; color: #64748b; font-weight: 600; text-transform: uppercase;">Voyage</div>
-                    <div style="font-size: 13px; color: #1e293b; font-weight: 500; margin-top: 2px;">{{ $shipment->voyage ?: '-' }}</div>
+                    <div style="font-size: 11px; color: #64748b; font-weight: 600; text-transform: uppercase;">{{ in_array($shipment->mode_label ?? '', ['Air Import', 'Air Export']) ? 'Type' : (in_array($shipment->mode_label ?? '', ['Trucking']) ? 'Driver' : 'Voyage') }}</div>
+                    <div style="font-size: 13px; color: #1e293b; font-weight: 500; margin-top: 2px;">{{ $shipment->voyage_display ?? ($shipment->voyage ?: ($shipment->driver_name ?: '-')) }}</div>
                 </div>
             </div>
         </div>
@@ -56,14 +57,14 @@
                 
                 <div style="margin-bottom: 15px; position: relative;">
                     <div style="position: absolute; left: -21px; top: 2px; width: 10px; height: 10px; border-radius: 50%; background: #3b82f6; border: 2px solid #fff; box-shadow: 0 0 0 1px #3b82f6;"></div>
-                    <div style="font-size: 11px; color: #64748b; font-weight: 600; text-transform: uppercase;">Port of Loading (POL)</div>
+                    <div style="font-size: 11px; color: #64748b; font-weight: 600; text-transform: uppercase;">Origin / Departure</div>
                     <div style="font-size: 13px; color: #1e293b; font-weight: 600; margin-top: 2px;">{{ $shipment->portOfLoading->name ?? ($shipment->pol_name ?? '-') }}</div>
                     <div style="font-size: 12px; color: #64748b; margin-top: 2px;"><i class="fa fa-calendar-o"></i> ETD: <span style="color:#1e293b; font-weight:500;">{{ isset($shipment->etd) ? \Carbon\Carbon::parse($shipment->etd)->format('M d, Y') : 'TBA' }}</span></div>
                 </div>
 
                 <div style="position: relative;">
                     <div style="position: absolute; left: -21px; top: 2px; width: 10px; height: 10px; border-radius: 50%; background: #ef4444; border: 2px solid #fff; box-shadow: 0 0 0 1px #ef4444;"></div>
-                    <div style="font-size: 11px; color: #64748b; font-weight: 600; text-transform: uppercase;">Port of Discharge (POD)</div>
+                    <div style="font-size: 11px; color: #64748b; font-weight: 600; text-transform: uppercase;">Destination / Arrival</div>
                     <div style="font-size: 13px; color: #1e293b; font-weight: 600; margin-top: 2px;">{{ $shipment->portOfDischarge->name ?? ($shipment->pod_name ?? '-') }}</div>
                     <div style="font-size: 12px; color: #64748b; margin-top: 2px;"><i class="fa fa-calendar-o"></i> ETA: <span style="color:#1e293b; font-weight:500;">{{ isset($shipment->eta) ? \Carbon\Carbon::parse($shipment->eta)->format('M d, Y') : 'TBA' }}</span></div>
                 </div>

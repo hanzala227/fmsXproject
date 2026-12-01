@@ -204,6 +204,7 @@ class CustomerInvoiceController extends Controller
 
         $payments = DB::table('payments')
             ->where('invoice_id', $id)
+            ->where('company_id', $invoice->company_id)
             ->whereNull('deleted_at')
             ->orderBy('payment_date')
             ->get([

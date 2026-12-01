@@ -20,6 +20,30 @@ class ReleaseManagementController extends Controller
         $lastBatch = DB::table('migrations')->max('batch');
         $recentMigrations = DB::table('migrations')->latest('id')->take(8)->get();
 
+        $dbConnected = false;
+        $dbLatency = 0;
+        try {
+            $dbStart = microtime(true);
+            DB::select('SELECT 1');
+            $dbLatency = round((microtime(true) - $dbStart) * 1000, 1);
+            $dbConnected = true;
+        } catch (Throwable $e) {
+            $dbConnected = false;
+        }
+
+        $systemHealth = [
+            'database_status' => $dbConnected ? 'HEALTHY' : 'DISCONNECTED',
+            'database_latency' => $dbLatency . ' ms',
+            'memory_usage' => round(memory_get_usage(true) / 1024 / 1024, 1) . ' MB',
+            'peak_memory' => round(memory_get_peak_usage(true) / 1024 / 1024, 1) . ' MB',
+            'memory_limit' => ini_get('memory_limit') ?: '512M',
+            'storage_status' => is_writable(storage_path()) ? 'WRITABLE' : 'READ-ONLY',
+            'disk_free' => function_exists('disk_free_space') ? round(@disk_free_space(storage_path()) / (1024 * 1024 * 1024), 1) . ' GB' : 'Available',
+            'cache_driver' => strtoupper(config('cache.default', 'file')),
+            'queue_driver' => strtoupper(config('queue.default', 'sync')),
+            'environment' => strtoupper(config('app.env', 'production')),
+        ];
+
         $versionInfo = [
             'version' => 'v2.4.0',
             'edition' => 'FreightX SaaS Enterprise Cloud',
@@ -74,7 +98,48 @@ class ReleaseManagementController extends Controller
             ],
         ];
 
-        return view('super-admin.system.releases', compact('versionInfo', 'changelog', 'recentMigrations'));
+        return view('super-admin.system.releases', compact('versionInfo', 'changelog', 'recentMigrations', 'systemHealth'));
+    }
+
+    /**
+     * System Diagnostics & Health Check API
+     */
+    public function healthCheck(Request $request)
+    {
+        if (!$request->wantsJson() && !$request->is('api/*') && auth()->check() && auth()->user()->isSuperAdmin()) {
+            return redirect()->route('super-admin.releases.index');
+        }
+
+        $dbConnected = false;
+        $dbLatency = 0;
+        try {
+            $dbStart = microtime(true);
+            DB::select('SELECT 1');
+            $dbLatency = round((microtime(true) - $dbStart) * 1000, 1);
+            $dbConnected = true;
+        } catch (Throwable $e) {
+            $dbConnected = false;
+        }
+
+        return response()->json([
+            'status' => $dbConnected ? 'ok' : 'error',
+            'version' => 'v2.4.0',
+            'timestamp' => now()->toIso8601String(),
+            'database' => [
+                'connected' => $dbConnected,
+                'latency_ms' => $dbLatency,
+            ],
+            'memory' => [
+                'usage_mb' => round(memory_get_usage(true) / 1024 / 1024, 1),
+                'peak_mb' => round(memory_get_peak_usage(true) / 1024 / 1024, 1),
+            ],
+            'storage' => [
+                'writable' => is_writable(storage_path()),
+            ],
+            'cache' => [
+                'driver' => config('cache.default', 'file'),
+            ],
+        ], $dbConnected ? 200 : 503);
     }
 
     /**

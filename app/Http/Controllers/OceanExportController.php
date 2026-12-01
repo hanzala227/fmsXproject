@@ -13,6 +13,7 @@ use App\Models\ServiceTerm;
 use App\Models\Charge;
 use App\Models\Quotation;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use App\Models\OceanBooking;
 use App\Services\OceanExportService;
 use App\Services\ShipmentMemoAutoPopulationService;
@@ -137,8 +138,11 @@ class OceanExportController extends Controller
 
     public function create(Request $request)
     {
-        $companyId = auth()->user()?->company_id;
-        $offices = Office::where('is_active', true)->get();
+        $companyId = $this->getCompanyId(false);
+        $offices = Office::where('company_id', $companyId)->where('is_active', true)->get();
+        if ($offices->isEmpty()) {
+            $offices = Office::where('is_active', true)->get();
+        }
         $ports = Port::where('type', 'SEA')
             ->orderByRaw("CASE WHEN code IN ('SGSIN', 'CNSHA', 'USLAX', 'NLRTM', 'AEDXB', 'PKKHI') THEN 1 ELSE 2 END")
             ->orderBy('name')
@@ -148,7 +152,7 @@ class OceanExportController extends Controller
         $agents = TradePartner::all();
         $carriers = TradePartner::whereIn('type', ['CR', 'CARRIER'])->get();
         if ($carriers->isEmpty()) $carriers = $agents;
-        $users = \App\Models\User::when($companyId, fn($q) => $q->where('company_id', $companyId))->orderBy('name')->get();
+        $users = $this->scopeTenant(\App\Models\User::query(), $companyId)->orderBy('name')->get();
         $containerTypes = \App\Models\ContainerType::all();
         $packageUnits = \App\Models\PackageUnit::all();
         $incoterms = \App\Models\Incoterm::all();
@@ -304,8 +308,10 @@ class OceanExportController extends Controller
         try {
             $shipment = $this->oceanExportService->store($data);
             
-            return redirect()->route('ocean-export.edit', $shipment->id)
-                ->with('success', 'Shipment created successfully.');
+            $tab = $request->input('active_tab', 'basic');
+            return redirect()->route('ocean-export.edit', ['ocean_export' => $shipment->id, 'tab' => $tab])
+                ->with('success', 'Shipment created successfully.')
+                ->with('active_tab', $tab);
                 
         } catch (\Illuminate\Database\QueryException $e) {
             \Log::error('Ocean Export Store - Database Error:', [
@@ -448,8 +454,11 @@ class OceanExportController extends Controller
             return (object) $data;
         });
         
-        $companyId = auth()->user()?->company_id;
-        $offices = Office::where('is_active', true)->get();
+        $companyId = $this->getCompanyId(false);
+        $offices = Office::where('company_id', $companyId)->where('is_active', true)->get();
+        if ($offices->isEmpty()) {
+            $offices = Office::where('is_active', true)->get();
+        }
         $ports = Port::where('type', 'SEA')
             ->orderByRaw("CASE WHEN code IN ('SGSIN', 'CNSHA', 'USLAX', 'NLRTM', 'AEDXB', 'PKKHI') THEN 1 ELSE 2 END")
             ->orderBy('name')
@@ -459,7 +468,7 @@ class OceanExportController extends Controller
         $agents = TradePartner::all();
         $carriers = TradePartner::whereIn('type', ['CR', 'CARRIER'])->get();
         if ($carriers->isEmpty()) $carriers = $agents;
-        $users = \App\Models\User::when($companyId, fn($q) => $q->where('company_id', $companyId))->orderBy('name')->get();
+        $users = $this->scopeTenant(\App\Models\User::query(), $companyId)->orderBy('name')->get();
         $containerTypes = \App\Models\ContainerType::all();
         $packageUnits = \App\Models\PackageUnit::all();
         $incoterms = \App\Models\Incoterm::all();
@@ -502,7 +511,8 @@ class OceanExportController extends Controller
                     'vat' => (float)($c->tax_percent ?? 0),
                     'invoice_no' => $c->invoice_no ?? '',
                     'inv_no' => $c->invoice_no ?? '',
-                'is_invoiced' => $c->is_invoiced,
+                    'invoice_id' => $c->invoice_id ?? null,
+                    'is_invoiced' => $c->is_invoiced,
                     'financial_date' => $c->invoice_date ? (is_string($c->invoice_date) ? $c->invoice_date : $c->invoice_date->format('Y-m-d')) : '',
                     'eq_bl_no' => $c->remark ?? '',
                     'remark' => (bool)($c->remark ?? false),
@@ -516,12 +526,32 @@ class OceanExportController extends Controller
 
     public function update(UpdateOceanExportRequest $request, OceanExport $oceanExport)
     {
+        if ($oceanExport->is_financially_locked && !($request->boolean('lock_override') && auth()->user()?->canOverrideFinancialLock())) {
+            $msg = 'Financial Lock Enforced: This shipment file is financially locked. Editing containers, weights, buy/sell rates, or operational parameters is prohibited. Controller/CFO override is required.';
+            if ($request->wantsJson() || $request->ajax()) {
+                return response()->json(['success' => false, 'message' => $msg], 403);
+            }
+            abort(403, $msg);
+        }
+
         $data = $this->sanitizeShipmentData($request->validated());
 
         try {
             $this->oceanExportService->update($oceanExport, $data);
             
-            return back()->with('success', 'Shipment updated successfully.');
+            $tab = $request->input('active_tab', 'basic');
+            if ($request->wantsJson() || $request->ajax()) {
+                return response()->json([
+                    'success' => true,
+                    'id' => $oceanExport->id,
+                    'tab' => $tab,
+                    'message' => 'Shipment updated successfully.'
+                ]);
+            }
+
+            return redirect()->route('ocean-export.edit', ['ocean_export' => $oceanExport->id, 'tab' => $tab])
+                ->with('success', 'Shipment updated successfully.')
+                ->with('active_tab', $tab);
             
         } catch (\Illuminate\Database\QueryException $e) {
             \Log::error('Ocean Export Update - Database Error:', [
@@ -554,7 +584,10 @@ class OceanExportController extends Controller
                     $data = $this->nullifyAllForeignKeys($data);
                     $this->oceanExportService->update($oceanExport, $data);
                     
-                    return back()->with('warning', 'Shipment updated but some related records were not found and were removed.');
+                    $tab = $request->input('active_tab', 'basic');
+                    return redirect()->route('ocean-export.edit', ['ocean_export' => $oceanExport->id, 'tab' => $tab])
+                        ->with('warning', 'Shipment updated but some related records were not found and were removed.')
+                        ->with('active_tab', $tab);
                     
                 } catch (\Exception $retryException) {
                     return back()->withInput()->with('error', 'Invalid reference: One or more related records do not exist. Please check your selections.');
@@ -611,7 +644,8 @@ class OceanExportController extends Controller
 
     public function mblList(Request $request)
     {
-        $query = OceanExport::with([
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(OceanExport::query(), $companyId)->with([
             'office', 'operator', 'carrier',
             'vessel', 'portOfLoading', 'portOfDischarge',
             'overseaAgent', 'dmCustomer',
@@ -710,9 +744,10 @@ class OceanExportController extends Controller
             }
         }
 
-        $operators = \App\Models\User::whereIn('id', OceanExport::distinct()->pluck('op_id'))->pluck('name', 'id');
-        $offices = Office::where('is_active', true)->get();
-        $carriers = TradePartner::where('type', 'CARRIER')->get();
+        $companyId = $this->getCompanyId(false);
+        $operators = $this->scopeTenant(\App\Models\User::query(), $companyId)->pluck('name', 'id');
+        $offices = $this->scopeTenant(Office::query(), $companyId)->where('is_active', true)->get();
+        $carriers = $this->scopeTenant(TradePartner::query(), $companyId)->where('type', 'CARRIER')->get();
         $ports = Port::latest()->take(10)->get();
 
         return view('ocean-export.mbl-list', compact('shipments', 'operators', 'offices', 'carriers', 'ports'));
@@ -720,11 +755,14 @@ class OceanExportController extends Controller
 
     public function hblList(Request $request)
     {
-        $query = \App\Models\OceanExportHbl::with([
-            'oceanExport.portOfLoading', 'oceanExport.portOfDischarge',
-            'oceanExport.containers',
-            'customer', 'shipper', 'consignee',
-        ])
+        $companyId = $this->getCompanyId(false);
+        $query = $this->scopeTenant(\App\Models\OceanExportHbl::query(), $companyId)
+            ->whereHas('oceanExport', fn($q) => $this->scopeTenant($q, $companyId))
+            ->with([
+                'oceanExport.portOfLoading', 'oceanExport.portOfDischarge',
+                'oceanExport.containers',
+                'customer', 'shipper', 'consignee',
+            ])
             ->withSum(['charges as ar_balance' => fn($q) => $q->where('type', 'AR')], 'total_amount')
             ->withSum(['charges as ap_balance' => fn($q) => $q->where('type', 'AP')], 'total_amount')
             ->withSum(['charges as dc_balance' => fn($q) => $q->where('type', 'DC_NOTE')], 'total_amount');
@@ -822,22 +860,44 @@ class OceanExportController extends Controller
 
     public function destroy(OceanExport $oceanExport)
     {
-        $oceanExport->delete();
-        if (request()->expectsJson() || request()->ajax()) {
-            return response()->json(['success' => true, 'message' => 'Shipment deleted successfully.']);
+        try {
+            $oceanExport->delete();
+            if (request()->expectsJson() || request()->ajax()) {
+                return response()->json(['success' => true, 'message' => 'Shipment deleted successfully.']);
+            }
+            return redirect()->route('ocean-export.index')->with('success', 'Shipment deleted.');
+        } catch (\Exception $e) {
+            if (request()->expectsJson() || request()->ajax()) {
+                return response()->json(['success' => false, 'message' => $e->getMessage()], 403);
+            }
+            return redirect()->route('ocean-export.index')->with('error', $e->getMessage());
         }
-        return redirect()->route('ocean-export.index')->with('success', 'Shipment deleted.');
     }
 
     public function bulkDelete(Request $request)
     {
         $request->validate(['ids' => 'required|array', 'ids.*' => 'integer|exists:ocean_exports,id']);
-        $count = OceanExport::whereIn('id', $request->ids)->delete();
-        if ($request->expectsJson()) {
-            return response()->json(['success' => true, 'message' => $count . ' shipment(s) deleted.']);
+        DB::beginTransaction();
+        try {
+            $shipments = OceanExport::whereIn('id', $request->ids)->get();
+            $count = 0;
+            foreach ($shipments as $shipment) {
+                $shipment->delete();
+                $count++;
+            }
+            DB::commit();
+            if ($request->expectsJson()) {
+                return response()->json(['success' => true, 'message' => $count . ' shipment(s) deleted.']);
+            }
+            return redirect()->route('ocean-export.index')
+                ->with('success', $count . ' shipment(s) deleted successfully.');
+        } catch (\Exception $e) {
+            DB::rollBack();
+            if ($request->expectsJson()) {
+                return response()->json(['success' => false, 'message' => $e->getMessage()], 403);
+            }
+            return redirect()->route('ocean-export.index')->with('error', $e->getMessage());
         }
-        return redirect()->route('ocean-export.index')
-            ->with('success', $count . ' shipment(s) deleted successfully.');
     }
 
     public function bulkBlock(Request $request)
@@ -1081,10 +1141,11 @@ class OceanExportController extends Controller
             'on_board_date'     => $dateOfIssue,
             'freight_payable_at'=> $hbl->freight_payable_at ?? ($shipment->freight_term ?? 'Prepaid'),
             'currency'          => 'USD',
-            'prepaid_amount'    => strtolower($hbl->freight_payable_at ?? ($shipment->freight_term ?? '')) === 'prepaid' ? 'PREPAID' : '',
-            'collect_amount'    => strtolower($hbl->freight_payable_at ?? ($shipment->freight_term ?? '')) === 'collect' ? 'COLLECT' : '',
+            'prepaid_amount'    => stripos($hbl->freight_payable_at ?? ($shipment->freight_term ?? ''), 'prepaid') !== false ? 'FREIGHT PREPAID' : '',
+            'collect_amount'    => stripos($hbl->freight_payable_at ?? ($shipment->freight_term ?? ''), 'collect') !== false ? 'FREIGHT COLLECT' : '',
+            'freight_charges'   => $hbl->hbl_freight ?: ($shipment->freight_term ? strtoupper($shipment->freight_term) . ' - AS ARRANGED' : 'AS ARRANGED'),
             'date_of_issue'     => $dateOfIssue,
-            'incoterms'         => $hbl->incoterms_id ?? ($shipment->incoterm?->code ?? ''),
+            'incoterms'         => is_numeric($hbl->incoterms_id) ? (\App\Models\Incoterm::find($hbl->incoterms_id)?->code ?? '') : ($hbl->incoterms_id ?: ($shipment->incoterm?->code ?? '')),
             'hbl_remark'        => $hbl->hbl_remark ?? ($shipment->internal_remark ?? ''),
             'marks_numbers'     => '',
             'no_of_packages'    => '',
@@ -1154,7 +1215,11 @@ class OceanExportController extends Controller
             ['key' => 'transamerica', 'name' => 'TRANSAMERICA LOGISTICS', 'pages' => 1, 'size' => 'A4'],
         ];
 
-        return view('ocean-export.hbl-print', compact('data', 'templates', 'shipment', 'hbl', 'hblIndex'));
+        $hblPresets = \App\Models\HblPrintPreset::where(function ($q) use ($shipment) {
+            $q->where('company_id', $shipment->company_id)->orWhereNull('company_id');
+        })->orderByDesc('is_default')->orderBy('preset_name')->get();
+
+        return view('ocean-export.hbl-print', compact('data', 'templates', 'shipment', 'hbl', 'hblIndex', 'hblPresets'));
     }
 
     // ========================================================================
@@ -1319,7 +1384,7 @@ class OceanExportController extends Controller
             'charge_id' => 'required|exists:charges,id'
         ]);
 
-        $shipment = OceanExport::with(['hbls', 'containers'])->findOrFail($oceanExportId);
+        $shipment = OceanExport::with(['hbls.containers', 'containers'])->findOrFail($oceanExportId);
         $charge = Charge::findOrFail($request->charge_id);
 
         if ($charge->chargeable_type !== 'App\Models\OceanExport' || $charge->chargeable_id != $oceanExportId) {
@@ -1342,10 +1407,32 @@ class OceanExportController extends Controller
             return response()->json(['success' => false, 'message' => 'No House BLs found to prorate charges across.'], 400);
         }
 
-        foreach ($hbls as $hbl) {
-            $fraction = 1 / $hbls->count();
-            $amount = floatval($charge->amount) * $fraction;
-            $taxAmount = floatval($charge->tax_amount) * $fraction;
+        $hblCount = $hbls->count();
+        $runningAmount = 0.0;
+        $runningTax = 0.0;
+        $originalAmount = round(floatval($charge->amount), 2);
+        $originalTax = round(floatval($charge->tax_amount), 2);
+
+        foreach ($hbls->values() as $idx => $hbl) {
+            $isLast = ($idx === $hblCount - 1);
+            if ($isLast) {
+                // Exact pro-rata balancing: place any rounding pennies on the last line
+                $amount = round($originalAmount - $runningAmount, 2);
+                $taxAmount = round($originalTax - $runningTax, 2);
+            } else {
+                $hblVal = 0.0;
+                if ($request->basis == 'volume') {
+                    $hblVal = (float) ($hbl->containers->sum('pivot.measure_cbm') ?: $hbl->containers->sum('measure_cbm'));
+                } else {
+                    $hblVal = (float) ($hbl->containers->sum('pivot.weight_kg') ?: $hbl->containers->sum('weight_kg'));
+                }
+                $fraction = ($totalVal > 0 && $hblVal > 0) ? ($hblVal / $totalVal) : (1.0 / $hblCount);
+                $amount = round($originalAmount * $fraction, 2);
+                $taxAmount = round($originalTax * $fraction, 2);
+                $runningAmount += $amount;
+                $runningTax += $taxAmount;
+            }
+            $lineTotal = round($amount + $taxAmount, 2);
 
             $shipment->charges()->create([
                 'type' => $charge->type,
@@ -1354,14 +1441,15 @@ class OceanExportController extends Controller
                 'bill_to_id' => $charge->bill_to_id,
                 'vendor_id' => $charge->vendor_id,
                 'pc' => $charge->pc,
-                'qty' => floatval($charge->qty) * $fraction,
+                'qty' => $charge->qty,
                 'unit' => $charge->unit,
                 'currency_id' => $charge->currency_id,
                 'rate' => $charge->rate,
                 'amount' => $amount,
                 'tax_percent' => $charge->tax_percent,
                 'tax_amount' => $taxAmount,
-                'total_amount' => $amount + $taxAmount,
+                'total_amount' => $lineTotal,
+                'mbl_no' => $charge->mbl_no ?? $shipment->mbl_no,
                 'remark' => "Prorated from master charge: {$charge->charge_code}"
             ]);
         }
@@ -1475,7 +1563,7 @@ class OceanExportController extends Controller
             return response()->json(['success' => false, 'message' => 'No charges found for this shipment. Please add charges first.'], 400);
         }
 
-        $companyId = auth()->user()->company_id ?? 1;
+        $companyId = $this->getCompanyId();
         $result = $invoiceService->generateInvoicesFromCharges(
             $companyId,
             'App\Models\OceanExport',
@@ -1622,7 +1710,8 @@ class OceanExportController extends Controller
 
     public function profitSummaryView($id, Request $request)
     {
-        $shipment = OceanExport::with([
+        $companyId = $this->getCompanyId(false);
+        $shipment = $this->scopeTenant(OceanExport::query(), $companyId)->with([
             'office', 'operator', 'carrier', 'vessel',
             'portOfLoading', 'portOfDischarge',
             'containers', 'hbls', 'charges.currency'
@@ -1633,7 +1722,8 @@ class OceanExportController extends Controller
 
     public function profitDetailView($id, Request $request)
     {
-        $shipment = OceanExport::with([
+        $companyId = $this->getCompanyId(false);
+        $shipment = $this->scopeTenant(OceanExport::query(), $companyId)->with([
             'office', 'operator', 'carrier', 'vessel',
             'portOfLoading', 'portOfDischarge',
             'containers', 'hbls', 'charges.currency'
@@ -1644,13 +1734,64 @@ class OceanExportController extends Controller
 
     public function deliveryOrderView($id, Request $request)
     {
-        $shipment = OceanExport::with([
+        $companyId = $this->getCompanyId(false);
+        $shipment = $this->scopeTenant(OceanExport::query(), $companyId)->with([
             'office', 'operator', 'carrier', 'vessel',
-            'portOfLoading', 'portOfDischarge',
-            'containers', 'hbls'
+            'portOfLoading', 'portOfDischarge', 'placeOfDelivery', 'finalDestination', 'placeOfReceipt',
+            'dmCustomer', 'dmShipper', 'dmConsignee', 'dmNotify', 'dmBillTo', 'trucker',
+            'cyLocation', 'cfsLocation', 'serviceTermFrom', 'serviceTermTo',
+            'containers.containerType',
+            'hbls.shipper', 'hbls.consignee', 'hbls.notifyParty',
+            'documents'
         ])->findOrFail($id);
 
-        return view('ocean-export.profit-summary', compact('shipment'));
+        $partners = $this->scopeTenant(\App\Models\TradePartner::query(), $companyId)->orderBy('name')->get(['id', 'name', 'city', 'state', 'phone', 'billing_address']);
+
+        $selectedIds = null;
+        if ($request->filled('container_ids')) {
+            $selectedIds = array_map('intval', is_array($request->input('container_ids')) ? $request->input('container_ids') : explode(',', (string) $request->input('container_ids')));
+        }
+
+        $containerList = $shipment->containers->map(function ($c) use ($selectedIds) {
+            $isSelected = $selectedIds !== null 
+                ? in_array((int)$c->id, $selectedIds, true) 
+                : !(bool)($c->is_customs_hold || $c->is_hold);
+
+            return [
+                'id'           => $c->id,
+                'container_no' => $c->container_no ?? '',
+                'type'         => $c->containerType->name ?? '40HC',
+                'seal_no'      => $c->seal_no ?? '',
+                'weight'       => number_format((float)($c->weight_kg ?? 0), 2) . ' KG / ' . number_format((float)($c->weight_lb ?? 0), 2) . ' LB',
+                'measure_cbm'  => number_format((float)($c->measure_cbm ?? 0), 2),
+                'pickup_no'    => $c->pickup_no ?? '',
+                'is_customs_hold' => (bool)($c->is_customs_hold || $c->is_hold),
+                'selected'     => $isSelected,
+            ];
+        })->values()->toArray();
+
+        $releasedContainers = array_values(array_filter($containerList, fn($c) => $c['selected']));
+        $heldContainers = array_values(array_filter($containerList, fn($c) => !$c['selected']));
+        $releaseCount = count($releasedContainers);
+        $heldCount = count($heldContainers);
+        $releaseStatus = ($heldCount > 0 && $releaseCount > 0) ? 'PARTIAL_RELEASE' : ($heldCount === 0 && $releaseCount > 0 ? 'FULL_RELEASE' : 'NO_RELEASE');
+
+        if ($request->wantsJson() || $request->ajax() || $request->has('json')) {
+            return response()->json([
+                'success' => true,
+                'shipment_id' => $shipment->id,
+                'file_no' => $shipment->file_no,
+                'delivery_order_no' => 'DO-' . $shipment->file_no . ($heldCount > 0 ? '-PARTIAL' : ''),
+                'release_status' => $releaseStatus,
+                'total_containers' => count($containerList),
+                'released_count' => $releaseCount,
+                'held_count' => $heldCount,
+                'released_containers' => $releasedContainers,
+                'held_containers' => $heldContainers,
+            ]);
+        }
+
+        return view('ocean-export.delivery-order', compact('shipment', 'partners', 'containerList', 'releasedContainers', 'heldContainers', 'releaseStatus'));
     }
 
     public function batchPrintView($id, Request $request)
@@ -1670,13 +1811,39 @@ class OceanExportController extends Controller
 
     public function devSegView($id, Request $request)
     {
-        $shipment = OceanExport::with([
+        $companyId = $this->getCompanyId(false);
+        $shipment = $this->scopeTenant(OceanExport::query(), $companyId)->with([
             'office', 'operator', 'carrier', 'vessel',
             'portOfLoading', 'portOfDischarge',
-            'containers', 'hbls'
+            'containers.containerType',
+            'hbls.shipper', 'hbls.consignee'
         ])->findOrFail($id);
 
-        return view('ocean-export.profit-summary', compact('shipment'));
+        $containerList = $shipment->containers->map(function ($c) {
+            return [
+                'id'           => $c->id,
+                'container_no' => $c->container_no ?? '',
+                'type'         => $c->containerType->name ?? '40HC',
+                'seal_no'      => $c->seal_no ?? '',
+                'weight'       => number_format((float)($c->weight_kg ?? 0), 2) . ' KG',
+                'measure_cbm'  => number_format((float)($c->measure_cbm ?? 0), 2) . ' CBM',
+            ];
+        })->values()->toArray();
+
+        $hblList = $shipment->hbls->map(function ($h) {
+            return [
+                'id'             => $h->id,
+                'hbl_no'         => $h->hbl_no ?? '',
+                'shipper_name'   => $h->shipper->name ?? ($h->shipper_name ?? 'N/A'),
+                'consignee_name' => $h->consignee->name ?? ($h->consignee_name ?? 'N/A'),
+                'commodity'      => $h->commodity ?? 'General Merchandise',
+                'packages'       => ($h->pkg_qty ?? 1) . ' ' . ($h->pkg_unit ?? 'PKG'),
+                'weight_kgs'     => (float)($h->weight_kg ?? $h->gross_weight ?? 0),
+                'measure_cbm'    => (float)($h->measure_cbm ?? $h->volume ?? 0),
+            ];
+        })->values()->toArray();
+
+        return view('ocean-export.dev-seg', compact('shipment', 'containerList', 'hblList'));
     }
 
     public function renderHblHtml(Request $request, $shipmentId, $hblId)

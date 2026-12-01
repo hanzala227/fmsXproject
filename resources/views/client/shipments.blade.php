@@ -27,11 +27,17 @@
         --fms-amber-bg: #fffbeb;
     }
 
+    .fms-shipments-page,
+    .fms-shipments-page *,
+    .fms-shipments-page *::before,
+    .fms-shipments-page *::after {
+        box-sizing: border-box;
+    }
     .fms-shipments-page {
         font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         color: var(--fms-slate-900);
         background: transparent;
-        padding-bottom: 40px;
+        padding: 12px 16px 40px;
     }
 
     /* Page Header Bar */
@@ -532,6 +538,39 @@
 @section('content')
 
 @php
+    $trackingStatusMap = $trackingStatusMap ?? ['byNumber' => [], 'byTrackable' => []];
+    $resolveShipmentStatus = function ($model, ?string $masterNo = null, array $containerNos = []) use ($trackingStatusMap): string {
+        $byTrackable = $trackingStatusMap['byTrackable'] ?? [];
+        $byNumber    = $trackingStatusMap['byNumber'] ?? [];
+
+        $trackableKey = get_class($model) . '#' . $model->id;
+        if (!empty($byTrackable[$trackableKey])) {
+            return $byTrackable[$trackableKey];
+        }
+        if ($masterNo) {
+            $mKey = strtoupper(trim($masterNo));
+            if (!empty($byNumber[$mKey])) {
+                return $byNumber[$mKey];
+            }
+        }
+        foreach ($containerNos as $cNo) {
+            $cKey = strtoupper(trim((string) $cNo));
+            if ($cKey && !empty($byNumber[$cKey])) {
+                return $byNumber[$cKey];
+            }
+        }
+        if (!empty($model->status)) {
+            return $model->status;
+        }
+        if (!empty($model->ata)) {
+            return 'Arrived at Port';
+        }
+        if (!empty($model->atd)) {
+            return 'In Transit';
+        }
+        return 'Booking Placed';
+    };
+
     // Merge all shipments into a unified, high-performing collection with rich non-confidential operational freight data
     $allMovements = collect();
 
@@ -562,9 +601,10 @@
         $totalCbm = $s->containers->sum('measure_cbm');
 
         $firstHbl = $s->hbls->first();
+        $resolvedStatus = $resolveShipmentStatus($s, $s->mbl_no, array_column($containersList, 'no'));
 
         // Milestone step calculation
-        $st = strtolower($s->status ?? 'in transit');
+        $st = strtolower($resolvedStatus);
         $step = 3; // In Transit default
         if (str_contains($st, 'delivered') || str_contains($st, 'complete')) $step = 5;
         elseif (str_contains($st, 'arrived') || str_contains($st, 'customs') || str_contains($st, 'port')) $step = 4;
@@ -596,7 +636,7 @@
             'eta' => $s->eta ? \Carbon\Carbon::parse($s->eta)->format('d M Y') : '-',
             'atd' => $s->atd ? \Carbon\Carbon::parse($s->atd)->format('d M Y') : '-',
             'ata' => $s->ata ? \Carbon\Carbon::parse($s->ata)->format('d M Y') : '-',
-            'status' => $s->status ?? 'In Transit',
+            'status' => $resolvedStatus,
             'milestone_step' => $step,
             'shipper' => $s->dmShipper->name ?? '-',
             'consignee' => $s->dmConsignee->name ?? (auth()->user()->company->name ?? '-'),
@@ -642,8 +682,9 @@
         $totalCbm = $s->containers->sum('measure_cbm');
 
         $firstHbl = $s->hbls->first();
+        $resolvedStatus = $resolveShipmentStatus($s, $s->mbl_no, array_column($containersList, 'no'));
 
-        $st = strtolower($s->status ?? 'booking placed');
+        $st = strtolower($resolvedStatus);
         $step = 1;
         if (str_contains($st, 'delivered') || str_contains($st, 'complete')) $step = 5;
         elseif (str_contains($st, 'arrived') || str_contains($st, 'customs') || str_contains($st, 'port')) $step = 4;
@@ -675,7 +716,7 @@
             'eta' => $s->eta ? \Carbon\Carbon::parse($s->eta)->format('d M Y') : '-',
             'atd' => $s->atd ? \Carbon\Carbon::parse($s->atd)->format('d M Y') : '-',
             'ata' => $s->ata ? \Carbon\Carbon::parse($s->ata)->format('d M Y') : '-',
-            'status' => $s->status ?? 'Booking Placed',
+            'status' => $resolvedStatus,
             'milestone_step' => $step,
             'shipper' => $s->dmShipper->name ?? (auth()->user()->company->name ?? '-'),
             'consignee' => $s->dmConsignee->name ?? '-',
@@ -701,11 +742,12 @@
         $dst = $s->dstPort->name ?? ($s->dst_port_id ? 'Port #'.$s->dst_port_id : 'TBD');
         $dstCode = $s->dstPort->code ?? '';
         $firstHawb = $s->hbls->first();
+        $resolvedStatus = $resolveShipmentStatus($s, $s->mawb_no);
 
-        $st = strtolower($s->status ?? 'in transit');
+        $st = strtolower($resolvedStatus);
         $step = 3;
         if (str_contains($st, 'delivered') || str_contains($st, 'complete')) $step = 5;
-        elseif (str_contains($st, 'arrived') || str_contains($st, 'customs') || str_contains($st, 'airport')) $step = 4;
+        elseif (str_contains($st, 'arrived') || str_contains($st, 'customs') || str_contains($st, 'airport') || str_contains($st, 'port')) $step = 4;
         elseif (str_contains($st, 'transit') || str_contains($st, 'departed')) $step = 3;
         elseif (str_contains($st, 'flight') || str_contains($st, 'loaded')) $step = 2;
         elseif (str_contains($st, 'booking') || str_contains($st, 'placed')) $step = 1;
@@ -734,7 +776,7 @@
             'eta' => $s->eta ? \Carbon\Carbon::parse($s->eta)->format('d M Y') : '-',
             'atd' => $s->atd ? \Carbon\Carbon::parse($s->atd)->format('d M Y') : '-',
             'ata' => $s->ata ? \Carbon\Carbon::parse($s->ata)->format('d M Y') : '-',
-            'status' => $s->status ?? 'In Transit',
+            'status' => $resolvedStatus,
             'milestone_step' => $step,
             'shipper' => $s->dmShipper->name ?? '-',
             'consignee' => $s->dmConsignee->name ?? (auth()->user()->company->name ?? '-'),
@@ -760,11 +802,12 @@
         $dst = $s->dstPort->name ?? ($s->dst_port_id ? 'Port #'.$s->dst_port_id : 'TBD');
         $dstCode = $s->dstPort->code ?? '';
         $firstHawb = $s->hbls->first();
+        $resolvedStatus = $resolveShipmentStatus($s, $s->mawb_no);
 
-        $st = strtolower($s->status ?? 'booking placed');
+        $st = strtolower($resolvedStatus);
         $step = 1;
         if (str_contains($st, 'delivered') || str_contains($st, 'complete')) $step = 5;
-        elseif (str_contains($st, 'arrived') || str_contains($st, 'customs') || str_contains($st, 'airport')) $step = 4;
+        elseif (str_contains($st, 'arrived') || str_contains($st, 'customs') || str_contains($st, 'airport') || str_contains($st, 'port')) $step = 4;
         elseif (str_contains($st, 'transit') || str_contains($st, 'departed')) $step = 3;
         elseif (str_contains($st, 'flight') || str_contains($st, 'loaded')) $step = 2;
         elseif (str_contains($st, 'booking') || str_contains($st, 'placed')) $step = 1;
@@ -793,7 +836,7 @@
             'eta' => $s->eta ? \Carbon\Carbon::parse($s->eta)->format('d M Y') : '-',
             'atd' => $s->atd ? \Carbon\Carbon::parse($s->atd)->format('d M Y') : '-',
             'ata' => $s->ata ? \Carbon\Carbon::parse($s->ata)->format('d M Y') : '-',
-            'status' => $s->status ?? 'Booking Placed',
+            'status' => $resolvedStatus,
             'milestone_step' => $step,
             'shipper' => $s->dmShipper->name ?? (auth()->user()->company->name ?? '-'),
             'consignee' => $s->dmConsignee->name ?? '-',
@@ -935,7 +978,7 @@
                             data-mode="{{ $m['mode_key'] }}"
                             data-status="{{ strtolower($m['status']) }}"
                             data-search="{{ strtolower($m['file_no'].' '.$m['master_no'].' '.$m['house_no'].' '.$m['origin'].' '.$m['destination'].' '.$m['origin_code'].' '.$m['destination_code'].' '.$m['transport_id'].' '.$m['cargo_summary'].' '.$m['commodity']) }}"
-                            onclick="openShipmentModal({{ json_encode($m) }})">
+                            onclick="openShipmentModalByIndex({{ $loop->index }})">
                             
                             <td style="text-align: center; color: var(--fms-slate-400);">{{ $loop->iteration }}</td>
                             
@@ -1194,7 +1237,13 @@
 
 @push('scripts')
 <script>
+    const __fmsMovements = @json($allMovements->values());
     let activeModeTab = 'all';
+
+    function openShipmentModalByIndex(idx) {
+        const m = __fmsMovements[idx];
+        if (m) openShipmentModal(m);
+    }
 
     function switchModeTab(mode, btn) {
         activeModeTab = mode;

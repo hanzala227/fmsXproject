@@ -4,6 +4,7 @@ namespace App\Traits;
 
 use App\Models\Scopes\TenantScope;
 use App\Models\Company;
+use Illuminate\Database\Eloquent\Builder;
 
 trait BelongsToTenant
 {
@@ -19,6 +20,22 @@ trait BelongsToTenant
                 $model->company_id = auth()->user()->company_id;
             }
         });
+    }
+
+    /**
+     * Scope a query to exclude tenant global scope (for system-wide background jobs).
+     */
+    public function scopeWithoutTenant(Builder $query): Builder
+    {
+        return $query->withoutGlobalScope(TenantScope::class);
+    }
+
+    /**
+     * Scope a query to a specific tenant company_id explicitly.
+     */
+    public function scopeForTenant(Builder $query, int $companyId): Builder
+    {
+        return $query->withoutGlobalScope(TenantScope::class)->where($this->getTable() . '.company_id', $companyId);
     }
 
     /**

@@ -1073,11 +1073,8 @@
             return;
         }
         
-        showToast('info', 'Opening shipment details...');
-        
-        // Navigate to the first selected shipment's edit page
-        // User can generate/print arrival notice from there
-        const url = `/ocean-import/${ids[0]}/edit`;
+        showToast('info', 'Generating Arrival Notice...');
+        const url = `/ocean-import/${ids[0]}/batch-print-view`;
         window.open(url, '_blank');
     }
 
