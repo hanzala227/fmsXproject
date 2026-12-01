@@ -1129,8 +1129,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('/quotations/documents/{document}', [QuotationController::class, 'deleteDocument']);
         Route::get('/quotations/documents/{document}/download', [QuotationController::class, 'downloadDocument']);
 
-        Route::post('/quotations/{id}/convert-to-booking', [QuotationController::class, 'convertToBooking'])->name('quotations.convert-to-booking');
-        Route::post('/quotations/{id}/convert-to-shipment', [QuotationController::class, 'convertToShipment'])->name('quotations.convert-to-shipment');
+        Route::post('/quotations/{id}/convert-to-booking', [QuotationController::class, 'convertToBooking'])->name('sales.quotations.convert-to-booking');
+        Route::post('/quotations/{id}/convert-to-shipment', [QuotationController::class, 'convertToShipment'])->name('sales.quotations.convert-to-shipment');
     });
 
     Route::get('/vessel/create', function() {
