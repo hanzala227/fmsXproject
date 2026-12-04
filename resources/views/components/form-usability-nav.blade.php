@@ -92,6 +92,15 @@
         box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.25) !important;
         transition: all 0.2s ease !important;
     }
+    /* Toast notifications disabled project-wide (global kill switch).
+       showToast() keeps running and its DOM nodes are still created, they are
+       simply not rendered, so no JS logic depends on their visibility.
+       Remove these two rules to bring the popups back. */
+    .toast-container, #toast-container {
+        display: none !important;
+        visibility: hidden !important;
+        pointer-events: none !important;
+    }
 </style>
 
 <script>

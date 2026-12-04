@@ -13,6 +13,8 @@ class EdiMessage
     protected array $bodySegments = [];
     protected string $syntax = 'UNOA';
     protected int $syntaxVersion = 2;
+    protected string $senderQualifier = 'ZZZ';
+    protected string $receiverQualifier = 'ZZZ';
 
     public function __construct(
         string $senderId,
@@ -20,7 +22,9 @@ class EdiMessage
         string $messageType,
         string $messageVersion = 'D',
         string $messageRelease = '96A',
-        ?string $controlRef = null
+        ?string $controlRef = null,
+        string $senderQualifier = 'ZZZ',
+        string $receiverQualifier = 'ZZZ'
     ) {
         $this->senderId = strtoupper(trim($senderId));
         $this->receiverId = strtoupper(trim($receiverId));
@@ -28,6 +32,8 @@ class EdiMessage
         $this->messageVersion = strtoupper(trim($messageVersion));
         $this->messageRelease = strtoupper(trim($messageRelease));
         $this->controlRef = $controlRef ? strtoupper(trim($controlRef)) : ('REF' . date('ymdHis') . rand(10, 99));
+        $this->senderQualifier = strtoupper(trim($senderQualifier ?: 'ZZZ'));
+        $this->receiverQualifier = strtoupper(trim($receiverQualifier ?: 'ZZZ'));
     }
 
     public static function create(
@@ -36,9 +42,11 @@ class EdiMessage
         string $messageType,
         string $messageVersion = 'D',
         string $messageRelease = '96A',
-        ?string $controlRef = null
+        ?string $controlRef = null,
+        string $senderQualifier = 'ZZZ',
+        string $receiverQualifier = 'ZZZ'
     ): self {
-        return new self($senderId, $receiverId, $messageType, $messageVersion, $messageRelease, $controlRef);
+        return new self($senderId, $receiverId, $messageType, $messageVersion, $messageRelease, $controlRef, $senderQualifier, $receiverQualifier);
     }
 
     public function addSegment(EdiSegment $segment): self
@@ -75,8 +83,8 @@ class EdiMessage
         // 1. UNB (Interchange Header)
         $unb = new EdiSegment('UNB', [
             [$this->syntax, (string) $this->syntaxVersion],
-            [$this->senderId, 'ZZZ'],
-            [$this->receiverId, 'ZZZ'],
+            [$this->senderId, $this->senderQualifier],
+            [$this->receiverId, $this->receiverQualifier],
             [$dateStr, $timeStr],
             $this->controlRef,
         ]);

@@ -19,7 +19,7 @@ class TrialBalanceController extends Controller
      */
     public function index()
     {
-        $offices = Office::where('is_active', true)->orderBy('name')->get();
+        $offices = Office::forCurrentTenant($this->getCompanyId(false))->where('is_active', true)->orderBy('name')->get();
 
         return view('accounting.trial-balance', compact('offices'));
     }

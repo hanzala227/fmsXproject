@@ -1677,4 +1677,319 @@
     color: #334155;
     padding: 0 4px;
 }
+
+/* ==========================================================================
+   RESPONSIVE LAYOUT ONLY (tablet + mobile).
+   Pure CSS, scoped to .frexo-* classes: no markup, no Alpine state, no JS is
+   changed, so extraction/preview/credit logic is untouched. Desktop (>900px)
+   rules above are not affected by anything in these blocks.
+   ========================================================================== */
+
+/* ---------- Tablet / small laptop: stack the review split pane ---------- */
+@media (max-width: 900px) {
+    .frexo-modal-container {
+        width: 96vw;
+        max-width: 96vw;
+        max-height: 92vh;
+    }
+
+    .frexo-modal-header {
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 12px 16px;
+    }
+
+    .frexo-header-right {
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 8px;
+    }
+
+    .frexo-brand-badge {
+        white-space: nowrap;
+    }
+
+    /* Review mode: preview on top, verification table below */
+    .frexo-split-layout {
+        flex-direction: column;
+        height: auto;
+        gap: 10px;
+    }
+
+    .frexo-pane-left {
+        flex: 0 0 auto;
+        min-height: 220px;
+    }
+
+    .frexo-pane-right {
+        flex: 1 1 auto;
+        min-height: 280px;
+    }
+
+    .frexo-preview-box {
+        min-height: 200px;
+    }
+
+    .frexo-table-container {
+        overflow: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+}
+
+/* ---------- Phone: full-screen sheet, compact header and cards ---------- */
+@media (max-width: 640px) {
+    .frexo-modal-overlay {
+        padding: 0;
+        align-items: stretch;
+        justify-content: center;
+    }
+
+    .frexo-modal-container {
+        width: 100%;
+        max-width: 100%;
+        max-height: 100vh;
+        max-height: 100dvh;
+        height: 100vh;
+        height: 100dvh;
+        border-radius: 0;
+        border-left: 0;
+        border-right: 0;
+        border-bottom: 0;
+    }
+
+    /* Header: brand block on one line, credits + close on the next */
+    .frexo-modal-header {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+        padding: 10px 12px 12px;
+    }
+
+    .frexo-brand-wrap {
+        gap: 9px;
+        min-width: 0;
+    }
+
+    .frexo-brand-info {
+        min-width: 0;
+    }
+
+    .frexo-logo-box {
+        width: 30px;
+        height: 30px;
+        font-size: 14px;
+        flex: 0 0 auto;
+    }
+
+    .frexo-brand-title-row {
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-bottom: 1px;
+    }
+
+    .frexo-brand-name {
+        font-size: 15px;
+    }
+
+    .frexo-brand-badge {
+        font-size: 9.5px;
+        padding: 1px 6px;
+        white-space: normal;
+        line-height: 1.3;
+    }
+
+    .frexo-brand-tagline {
+        font-size: 10px;
+        line-height: 1.35;
+    }
+
+    .frexo-header-right {
+        width: 100%;
+        justify-content: space-between;
+        gap: 8px;
+    }
+
+    /* Credits pill is inline-styled in markup: only constrain it to fit */
+    .frexo-header-right > div {
+        max-width: calc(100% - 46px);
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .frexo-status-live {
+        font-size: 10px;
+        padding: 3px 8px;
+    }
+
+    .frexo-close-btn {
+        flex: 0 0 auto;
+        width: 32px;
+        height: 32px;
+    }
+
+    .frexo-modal-body {
+        padding: 12px;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .frexo-upload-state {
+        gap: 10px;
+    }
+
+    /* Info notice: icon stays level with the first line of wrapped text */
+    .frexo-info-banner {
+        align-items: flex-start;
+        gap: 7px;
+        padding: 8px 10px;
+        font-size: 11.5px;
+        line-height: 1.45;
+    }
+
+    .frexo-info-banner i {
+        margin-top: 1px;
+        flex: 0 0 auto;
+    }
+
+    .frexo-info-banner span {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .frexo-dropzone {
+        padding: 22px 14px;
+    }
+
+    .frexo-dropzone-content {
+        gap: 7px;
+    }
+
+    .frexo-drop-icon {
+        width: 44px;
+        height: 44px;
+        font-size: 19px;
+    }
+
+    .frexo-drop-title {
+        font-size: 13.5px;
+        line-height: 1.4;
+    }
+
+    .frexo-drop-desc {
+        font-size: 11.5px;
+        line-height: 1.45;
+        max-width: 100%;
+    }
+
+    .frexo-formats-row {
+        gap: 6px;
+    }
+
+    .frexo-format-pill {
+        font-size: 10px;
+        padding: 3px 7px;
+    }
+
+    /* Capability cards: one per row, no horizontal squeeze */
+    .frexo-cards-row {
+        grid-template-columns: 1fr;
+        gap: 8px;
+    }
+
+    .frexo-card {
+        padding: 10px 12px;
+        gap: 9px;
+    }
+
+    .frexo-card-icon {
+        flex: 0 0 auto;
+    }
+
+    /* Review mode on phone */
+    .frexo-pane-left {
+        min-height: 180px;
+    }
+
+    .frexo-pane-right {
+        min-height: 320px;
+    }
+
+    .frexo-pane-toolbar,
+    .frexo-review-toolbar {
+        padding: 7px 9px;
+        gap: 6px;
+    }
+
+    .frexo-review-title {
+        font-size: 12px;
+        white-space: normal;
+    }
+
+    .frexo-bulk-buttons {
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    /* Verification table scrolls sideways instead of crushing columns */
+    .frexo-table {
+        min-width: 540px;
+    }
+
+    /* Document deck cards a touch narrower so more fit on screen */
+    .frexo-deck-card {
+        width: 152px;
+        min-width: 132px;
+        max-width: 168px;
+        margin-left: -20px;
+    }
+
+    /* Footer: buttons share the full width below the status text */
+    .frexo-modal-footer {
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 10px 12px;
+    }
+
+    .frexo-footer-status {
+        font-size: 11px;
+        flex: 1 1 100%;
+        min-width: 0;
+    }
+
+    .frexo-footer-actions {
+        width: 100%;
+        gap: 8px;
+    }
+
+    .frexo-btn-secondary,
+    .frexo-btn-primary {
+        flex: 1 1 0;
+        justify-content: center;
+        padding: 8px 10px;
+        font-size: 11.5px;
+    }
+}
+
+/* ---------- Very narrow phones (<=380px) ---------- */
+@media (max-width: 380px) {
+    .frexo-brand-badge {
+        font-size: 9px;
+        padding: 1px 5px;
+    }
+
+    .frexo-brand-tagline {
+        font-size: 9.5px;
+    }
+
+    .frexo-drop-title {
+        font-size: 12.5px;
+    }
+
+    .frexo-btn-secondary,
+    .frexo-btn-primary {
+        font-size: 11px;
+        padding: 8px 6px;
+    }
+}
 </style>

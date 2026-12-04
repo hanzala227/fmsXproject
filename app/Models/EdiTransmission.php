@@ -13,27 +13,40 @@ class EdiTransmission extends Model
 
     protected $fillable = [
         'company_id',
+        'edi_connection_id',
         'user_id',
         'shipment_type',
         'shipment_id',
         'message_type',
         'control_reference',
+        'external_transaction_id',
         'file_name',
         'carrier_scac',
         'protocol',
         'status',
         'ack_code',
+        'http_status',
         'payload_preview',
         'file_path',
+        'response_payload',
+        'ack_payload',
         'dispatched_at',
         'acknowledged_at',
         'error_message',
+        'attempts',
     ];
 
     protected $casts = [
         'dispatched_at'   => 'datetime',
         'acknowledged_at' => 'datetime',
+        'http_status'     => 'integer',
+        'attempts'        => 'integer',
     ];
+
+    public function connection()
+    {
+        return $this->belongsTo(EdiConnection::class, 'edi_connection_id');
+    }
 
     public function shipment()
     {

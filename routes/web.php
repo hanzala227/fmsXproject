@@ -250,6 +250,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/edi/air-export/{id}/fhl/download', [\App\Http\Controllers\EdiController::class, 'downloadFhl'])->name('edi.air-export.fhl.download');
     Route::post('/edi/air-export/{id}/fhl/transmit', [\App\Http\Controllers\EdiController::class, 'transmitFhl'])->name('edi.air-export.fhl.transmit');
     Route::get('/edi/transmissions', [\App\Http\Controllers\EdiController::class, 'transmissions'])->name('edi.transmissions');
+    Route::post('/edi/transmissions/{id}/retry', [\App\Http\Controllers\EdiController::class, 'retryTransmission'])->name('edi.transmissions.retry');
+    Route::post('/edi/connections', [\App\Http\Controllers\EdiController::class, 'saveConnection'])->name('edi.connections.save');
 
 
     // Alias for /ocean/export pattern
@@ -1213,58 +1215,67 @@ Route::middleware(['auth', 'verified'])->group(function () {
 // ============================================
 Route::middleware(['auth', 'verified', 'super-admin'])->prefix('super-admin')->name('super-admin.')->group(function () {
     // Dashboard
-    Route::get('/', [\App\Http\Controllers\SuperAdmin\DashboardController::class, 'index'])->name('dashboard');
+    Route::get('/', [\App\Http\Controllers\SuperAdmin\DashboardController::class, 'index'])->name('dashboard')->middleware('super-admin.perm:superadmin.dashboard');
     Route::get('/reports', [\App\Http\Controllers\SuperAdmin\DashboardController::class, 'reports'])->name('dashboard.reports');
     Route::get('/system-status', [\App\Http\Controllers\SuperAdmin\DashboardController::class, 'systemStatus'])->name('dashboard.system-status');
     Route::get('/export-metrics', [\App\Http\Controllers\SuperAdmin\DashboardController::class, 'export'])->name('dashboard.export');
 
     // HBL Stationery Alignment Presets (Super Admin Only)
+    Route::get('/hbl-alignment', [\App\Http\Controllers\SuperAdmin\HblAlignmentController::class, 'index'])->name('hbl-alignment.open');
     Route::post('/hbl-alignment', [\App\Http\Controllers\SuperAdmin\HblAlignmentController::class, 'store'])->name('hbl-alignment.store');
     Route::delete('/hbl-alignment/{preset}', [\App\Http\Controllers\SuperAdmin\HblAlignmentController::class, 'destroy'])->name('hbl-alignment.destroy');
     
-    // Company Management
-    Route::get('/companies', [SuperAdminCompanyController::class, 'index'])->name('companies.index');
-    Route::get('/companies/create', [SuperAdminCompanyController::class, 'create'])->name('companies.create');
-    Route::post('/companies', [SuperAdminCompanyController::class, 'store'])->name('companies.store');
-    Route::get('/companies/export-csv', [SuperAdminCompanyController::class, 'exportCsv'])->name('companies.export-csv');
-    Route::get('/companies/{company}', [SuperAdminCompanyController::class, 'show'])->name('companies.show');
-    Route::get('/companies/{company}/edit', [SuperAdminCompanyController::class, 'edit'])->name('companies.edit');
-    Route::put('/companies/{company}', [SuperAdminCompanyController::class, 'update'])->name('companies.update');
-    Route::patch('/companies/{company}/toggle-status', [SuperAdminCompanyController::class, 'toggleStatus'])->name('companies.toggle-status');
-    Route::post('/companies/{company}/reset-password', [SuperAdminCompanyController::class, 'resetPassword'])->name('companies.reset-password');
-    Route::post('/companies/{company}/recharge-ai-credits', [SuperAdminCompanyController::class, 'rechargeAiCredits'])->name('companies.recharge-ai-credits');
-    Route::post('/companies/{company}/toggle-ai-unlimited', [SuperAdminCompanyController::class, 'toggleAiUnlimited'])->name('companies.toggle-ai-unlimited');
+    // Company Management & Branch Management
+    Route::middleware('super-admin.perm:superadmin.companies')->group(function () {
+        Route::get('/companies', [SuperAdminCompanyController::class, 'index'])->name('companies.index');
+        Route::get('/companies/create', [SuperAdminCompanyController::class, 'create'])->name('companies.create');
+        Route::post('/companies', [SuperAdminCompanyController::class, 'store'])->name('companies.store');
+        Route::get('/companies/export-csv', [SuperAdminCompanyController::class, 'exportCsv'])->name('companies.export-csv');
+        Route::get('/companies/{company}', [SuperAdminCompanyController::class, 'show'])->name('companies.show');
+        Route::get('/companies/{company}/edit', [SuperAdminCompanyController::class, 'edit'])->name('companies.edit');
+        Route::put('/companies/{company}', [SuperAdminCompanyController::class, 'update'])->name('companies.update');
+        Route::patch('/companies/{company}/toggle-status', [SuperAdminCompanyController::class, 'toggleStatus'])->name('companies.toggle-status');
+        Route::post('/companies/{company}/reset-password', [SuperAdminCompanyController::class, 'resetPassword'])->name('companies.reset-password');
+        Route::post('/companies/{company}/recharge-ai-credits', [SuperAdminCompanyController::class, 'rechargeAiCredits'])->name('companies.recharge-ai-credits');
+        Route::post('/companies/{company}/toggle-ai-unlimited', [SuperAdminCompanyController::class, 'toggleAiUnlimited'])->name('companies.toggle-ai-unlimited');
 
-    // Branch Management (under Company Management)
-    Route::patch('/branches/{branch}/toggle-status', [\App\Http\Controllers\SuperAdmin\BranchController::class, 'toggleStatus'])->name('branches.toggle-status');
-    Route::resource('branches', \App\Http\Controllers\SuperAdmin\BranchController::class);
+        // Branch Management (under Company Management)
+        Route::patch('/branches/{branch}/toggle-status', [\App\Http\Controllers\SuperAdmin\BranchController::class, 'toggleStatus'])->name('branches.toggle-status');
+        Route::resource('branches', \App\Http\Controllers\SuperAdmin\BranchController::class);
+    });
 
     // Users (Accounts & Access)
-    Route::get('/users/export-csv', [App\Http\Controllers\SuperAdmin\SuperAdminUserController::class, 'exportCsv'])->name('users.export-csv');
-    Route::resource('users', App\Http\Controllers\SuperAdmin\SuperAdminUserController::class);
-    Route::patch('/users/{user}/toggle-status', [App\Http\Controllers\SuperAdmin\SuperAdminUserController::class, 'toggleStatus'])->name('users.toggle-status');
-    Route::post('/users/{user}/reset-password', [App\Http\Controllers\SuperAdmin\SuperAdminUserController::class, 'resetPassword'])->name('users.reset-password');
-    Route::post('/users/{user}/login-as', [App\Http\Controllers\SuperAdmin\SuperAdminUserController::class, 'loginAs'])->name('users.login-as');
+    Route::middleware('super-admin.perm:superadmin.users')->group(function () {
+        Route::get('/users/export-csv', [App\Http\Controllers\SuperAdmin\SuperAdminUserController::class, 'exportCsv'])->name('users.export-csv');
+        Route::resource('users', App\Http\Controllers\SuperAdmin\SuperAdminUserController::class);
+        Route::patch('/users/{user}/toggle-status', [App\Http\Controllers\SuperAdmin\SuperAdminUserController::class, 'toggleStatus'])->name('users.toggle-status');
+        Route::post('/users/{user}/reset-password', [App\Http\Controllers\SuperAdmin\SuperAdminUserController::class, 'resetPassword'])->name('users.reset-password');
+        Route::post('/users/{user}/login-as', [App\Http\Controllers\SuperAdmin\SuperAdminUserController::class, 'loginAs'])->name('users.login-as');
+    });
 
     // Roles & Rules
-    Route::resource('roles', App\Http\Controllers\SuperAdmin\SuperAdminRoleController::class);
-    Route::post('/roles/{role}/clone', [App\Http\Controllers\SuperAdmin\SuperAdminRoleController::class, 'clone'])->name('roles.clone');
-    Route::resource('permissions', App\Http\Controllers\SuperAdmin\SuperAdminPermissionController::class)->only(['index', 'store', 'update', 'destroy']);
-    Route::get('/role-permissions', [App\Http\Controllers\SuperAdmin\SuperAdminMatrixController::class, 'index'])->name('role-permissions.index');
-    Route::post('/role-permissions', [App\Http\Controllers\SuperAdmin\SuperAdminMatrixController::class, 'update'])->name('role-permissions.update');
+    Route::middleware('super-admin.perm:superadmin.roles')->group(function () {
+        Route::resource('roles', App\Http\Controllers\SuperAdmin\SuperAdminRoleController::class);
+        Route::post('/roles/{role}/clone', [App\Http\Controllers\SuperAdmin\SuperAdminRoleController::class, 'clone'])->name('roles.clone');
+        Route::resource('permissions', App\Http\Controllers\SuperAdmin\SuperAdminPermissionController::class)->only(['index', 'store', 'update', 'destroy']);
+        Route::get('/role-permissions', [App\Http\Controllers\SuperAdmin\SuperAdminMatrixController::class, 'index'])->name('role-permissions.index');
+        Route::post('/role-permissions', [App\Http\Controllers\SuperAdmin\SuperAdminMatrixController::class, 'update'])->name('role-permissions.update');
+    });
     
     // Audit Log
-    Route::get('/audit-log', [SuperAdminCompanyController::class, 'auditLog'])->name('audit-log');
+    Route::get('/audit-log', [SuperAdminCompanyController::class, 'auditLog'])->name('audit-log')->middleware('super-admin.perm:superadmin.audit');
 
     // Bugs & Issues
-    Route::get('/bugs', [\App\Http\Controllers\SuperAdmin\BugController::class, 'index'])->name('bugs.index');
-    Route::get('/bugs/export-csv', [\App\Http\Controllers\SuperAdmin\BugController::class, 'exportCsv'])->name('bugs.export-csv');
-    Route::get('/bugs/{ticket}', [\App\Http\Controllers\SuperAdmin\BugController::class, 'show'])->name('bugs.show');
-    Route::patch('/bugs/{ticket}/status', [\App\Http\Controllers\SuperAdmin\BugController::class, 'updateStatus'])->name('bugs.update-status');
-    Route::post('/bugs/{ticket}/message', [\App\Http\Controllers\SuperAdmin\BugController::class, 'message'])->name('bugs.message');
+    Route::middleware('super-admin.perm:superadmin.bugs')->group(function () {
+        Route::get('/bugs', [\App\Http\Controllers\SuperAdmin\BugController::class, 'index'])->name('bugs.index');
+        Route::get('/bugs/export-csv', [\App\Http\Controllers\SuperAdmin\BugController::class, 'exportCsv'])->name('bugs.export-csv');
+        Route::get('/bugs/{ticket}', [\App\Http\Controllers\SuperAdmin\BugController::class, 'show'])->name('bugs.show');
+        Route::patch('/bugs/{ticket}/status', [\App\Http\Controllers\SuperAdmin\BugController::class, 'updateStatus'])->name('bugs.update-status');
+        Route::post('/bugs/{ticket}/message', [\App\Http\Controllers\SuperAdmin\BugController::class, 'message'])->name('bugs.message');
+    });
 
     // Support Center
-    Route::prefix('support-center')->name('support-center.')->group(function () {
+    Route::middleware('super-admin.perm:superadmin.support')->prefix('support-center')->name('support-center.')->group(function () {
         Route::get('/', [\App\Http\Controllers\SuperAdmin\SupportCenterController::class, 'index'])->name('index');
         Route::get('/create', [\App\Http\Controllers\SuperAdmin\SupportCenterController::class, 'create'])->name('create');
         Route::post('/', [\App\Http\Controllers\SuperAdmin\SupportCenterController::class, 'store'])->name('store');
@@ -1281,7 +1292,7 @@ Route::middleware(['auth', 'verified', 'super-admin'])->prefix('super-admin')->n
     });
 
     // Module Management
-    Route::prefix('modules')->name('modules.')->group(function () {
+    Route::middleware('super-admin.perm:superadmin.settings')->prefix('modules')->name('modules.')->group(function () {
         Route::get('/', [\App\Http\Controllers\SuperAdmin\ModuleManagementController::class, 'index'])->name('index');
         Route::post('/', [\App\Http\Controllers\SuperAdmin\ModuleManagementController::class, 'store'])->name('store');
         Route::get('/packages', [\App\Http\Controllers\SuperAdmin\ModuleManagementController::class, 'packages'])->name('packages');
@@ -1298,7 +1309,7 @@ Route::middleware(['auth', 'verified', 'super-admin'])->prefix('super-admin')->n
     });
 
     // Universal AI Engine
-    Route::prefix('ai-settings')->name('ai-settings.')->group(function () {
+    Route::middleware('super-admin.perm:superadmin.integrations')->prefix('ai-settings')->name('ai-settings.')->group(function () {
         Route::get('/', [\App\Http\Controllers\SuperAdmin\AiIntegrationController::class, 'settings'])->name('index');
         Route::post('/update', [\App\Http\Controllers\SuperAdmin\AiIntegrationController::class, 'updateSettings'])->name('update');
         Route::post('/test', [\App\Http\Controllers\SuperAdmin\AiIntegrationController::class, 'testConnection'])->name('test');
@@ -1422,5 +1433,5 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/ocean-import/{id}/profit-detail', [App\Http\Controllers\OceanImportController::class, 'profitDetailView'])->name('ocean-import.profit-detail');
 });
 
-// Public Stripe Webhook (No CSRF & No Session Auth)
-Route::post('/stripe/webhook', [\App\Http\Controllers\Api\StripeWebhookController::class, 'handleWebhook'])->name('stripe.webhook');
+// Public Paddle Webhook (No CSRF & No Session Auth)
+Route::post('/paddle/webhook', [\App\Http\Controllers\Api\PaddleWebhookController::class, 'handleWebhook'])->name('paddle.webhook');

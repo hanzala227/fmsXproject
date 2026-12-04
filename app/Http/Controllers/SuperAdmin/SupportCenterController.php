@@ -32,14 +32,14 @@ class SupportCenterController extends Controller
         }
 
         $tickets = $query->orderBy('created_at', 'desc')->paginate(20);
-        $agents = User::whereIn('role', ['SuperAdmin', 'Support'])->get();
+        $agents = User::whereIn('role', ['SuperAdmin', 'Support', 'Developer'])->get();
 
         return view('super-admin.support-center.index', compact('tickets', 'agents'));
     }
 
     public function create()
     {
-        $agents = User::whereIn('role', ['SuperAdmin', 'Support'])->get();
+        $agents = User::whereIn('role', ['SuperAdmin', 'Support', 'Developer'])->get();
         return view('super-admin.support-center.create', compact('agents'));
     }
 
@@ -73,7 +73,7 @@ class SupportCenterController extends Controller
     public function show(Ticket $ticket)
     {
         $ticket->load(['company', 'user', 'assignedAgent', 'messages.user', 'attachments']);
-        $agents = User::whereIn('role', ['SuperAdmin', 'Support'])->get();
+        $agents = User::whereIn('role', ['SuperAdmin', 'Support', 'Developer'])->get();
         
         return view('super-admin.support-center.show', compact('ticket', 'agents'));
     }

@@ -390,7 +390,7 @@
                         @else
                             <span style="color: #cbd5e1;">--</span>
                             <br>
-                            <small style="font-size: 10px;">Last 6 Months</small>
+                            <small style="font-size: 10px;">{{ $kpi['key'] === 'lost' ? 'Last 12 Months' : 'Last 6 Months' }}</small>
                         @endif
                     </div>
                 </div>
@@ -642,8 +642,15 @@
                 },
 
                 handleKpiClick(key) {
-                    console.log('KPI clicked:', key);
-                    // Add navigation or drill-down functionality here
+                    const routes = {
+                        profit: "{{ route('accounting.invoices.index') }}",
+                        volume: "/ocean-export/list",
+                        customers: "{{ route('trade-partner.index') }}",
+                        lost: "{{ route('trade-partner.index') }}",
+                    };
+                    if (routes[key]) {
+                        window.location.href = routes[key];
+                    }
                 },
 
                 handleTodoClick(fileNo, type) {

@@ -1,4 +1,4 @@
-<aside class="flex-shrink-0 h-full" style="background: #405189; width: 220px;">
+<aside class="flex-shrink-0 h-full" style="background: #405189; width: 220px; flex-shrink: 0; height: 100%;">
     <div class="flex flex-col h-full" style="background: #405189; color: #fff;">
         {{-- Logo Area --}}
         <div style="height: 50px; display: flex; align-items: center; padding: 0 16px; border-bottom: 1px solid rgba(255,255,255,0.1); justify-content: space-between;">
@@ -11,16 +11,16 @@
         </div>
 
         {{-- Navigation --}}
-        <nav class="flex-1 overflow-y-auto custom-scrollbar" style="padding: 12px 0;">
+        <nav class="flex-1 overflow-y-auto sidebar-no-scrollbar" style="padding: 12px 0;">
             @php
                 $menuGroups = [
                     'Core' => [
                         [
-                            'label' => 'Dashboard', 'icon' => 'fa-dashboard', 'route' => 'super-admin.dashboard', 'match' => 'super-admin',
+                            'label' => 'Dashboard', 'icon' => 'fa-dashboard', 'route' => 'super-admin.dashboard', 'match' => 'super-admin', 'perm' => 'superadmin.dashboard',
                             'sub' => []
                         ],
                         [
-                            'label' => 'Companies', 'icon' => 'fa-building', 'route' => 'super-admin.companies.index', 'match' => ['super-admin/companies', 'super-admin/branches'],
+                            'label' => 'Companies', 'icon' => 'fa-building', 'route' => 'super-admin.companies.index', 'match' => ['super-admin/companies', 'super-admin/branches'], 'perm' => 'superadmin.companies',
                             'sub' => [
                                 ['label' => 'All Companies', 'route' => 'super-admin.companies.index', 'params' => []],
                                 ['label' => 'Add New Company', 'route' => 'super-admin.companies.create', 'params' => []],
@@ -28,7 +28,7 @@
                             ]
                         ],
                         [
-                            'label' => 'Accounts & Access', 'icon' => 'fa-users', 'route' => 'super-admin.users.index', 'match' => 'super-admin/users',
+                            'label' => 'Accounts & Access', 'icon' => 'fa-users', 'route' => 'super-admin.users.index', 'match' => 'super-admin/users', 'perm' => 'superadmin.users',
                             'sub' => [
                                 ['label' => 'All Users', 'route' => 'super-admin.users.index', 'params' => []],
                             ]
@@ -36,7 +36,7 @@
                     ],
                     'Operations' => [
                         [
-                            'label' => 'Roles & Rules', 'icon' => 'fa-shield', 'route' => 'super-admin.roles.index', 'match' => 'super-admin/role',
+                            'label' => 'Roles & Rules', 'icon' => 'fa-shield', 'route' => 'super-admin.roles.index', 'match' => 'super-admin/role', 'perm' => 'superadmin.roles',
                             'sub' => [
                                 ['label' => 'Roles', 'route' => 'super-admin.roles.index'],
                                 ['label' => 'Permissions', 'route' => 'super-admin.permissions.index'],
@@ -44,14 +44,14 @@
                             ]
                         ],
                         [
-                            'label' => 'Bug Management', 'icon' => 'fa-bug', 'route' => 'super-admin.bugs.index', 'match' => 'super-admin/bugs',
+                            'label' => 'Bug Management', 'icon' => 'fa-bug', 'route' => 'super-admin.bugs.index', 'match' => 'super-admin/bugs', 'perm' => 'superadmin.bugs',
                             'sub' => [
                                 ['label' => 'All Reported Bugs', 'route' => 'super-admin.bugs.index'],
                                 ['label' => 'Urgent Triage', 'route' => 'super-admin.bugs.index', 'params' => ['tab' => 'urgent']],
                             ]
                         ],
                         [
-                            'label' => 'Support Center', 'icon' => 'fa-life-ring', 'route' => 'super-admin.support-center.index', 'match' => 'super-admin/support-center',
+                            'label' => 'Support Center', 'icon' => 'fa-life-ring', 'route' => 'super-admin.support-center.index', 'match' => 'super-admin/support-center', 'perm' => 'superadmin.support',
                             'sub' => [
                                 ['label' => 'All Tickets', 'route' => 'super-admin.support-center.index'],
                                 ['label' => 'Log New Ticket', 'route' => 'super-admin.support-center.create'],
@@ -63,7 +63,7 @@
                     ],
                     'Platform' => [
                         [
-                            'label' => 'Module Management', 'icon' => 'fa-puzzle-piece', 'route' => 'super-admin.modules.index', 'match' => 'super-admin/modules',
+                            'label' => 'Module Management', 'icon' => 'fa-puzzle-piece', 'route' => 'super-admin.modules.index', 'match' => 'super-admin/modules', 'perm' => 'superadmin.settings',
                             'sub' => [
                                 ['label' => 'All Modules', 'route' => 'super-admin.modules.index'],
                                 ['label' => 'Module Packages', 'route' => 'super-admin.modules.packages'],
@@ -72,7 +72,7 @@
                             ]
                         ],
                         [
-                            'label' => 'Integration & API Management', 'icon' => 'fa-plug', 'route' => 'super-admin.carrier-tracking.index', 'match' => ['super-admin/carrier-tracking', 'super-admin/ai-settings', 'super-admin/integrations'],
+                            'label' => 'Integration & API Management', 'icon' => 'fa-plug', 'route' => 'super-admin.carrier-tracking.index', 'match' => ['super-admin/carrier-tracking', 'super-admin/ai-settings', 'super-admin/integrations'], 'perm' => 'superadmin.integrations',
                             'sub' => [
                                 ['label' => 'Carrier Tracking (ShipmentBeat)', 'route' => 'super-admin.carrier-tracking.index'],
                                 ['label' => 'AI Engine API (Gemini)', 'route' => 'super-admin.ai-settings.index'],
@@ -80,44 +80,53 @@
                                 ['label' => 'API Keys & Webhooks', 'route' => 'super-admin.integrations.api-keys'],
                             ]
                         ],
+                        [
+                            'label' => 'HBL Print Alignment', 'icon' => 'fa-crosshairs', 'route' => 'super-admin.hbl-alignment.open', 'match' => 'super-admin/hbl-alignment', 'perm' => 'superadmin.settings',
+                            'sub' => []
+                        ],
                     ],
                     'System' => [
                         [
-                            'label' => 'Billing & Plans', 'icon' => 'fa-credit-card', 'route' => 'super-admin.billing.index', 'match' => 'super-admin/billing',
+                            'label' => 'Billing & Plans', 'icon' => 'fa-credit-card', 'route' => 'super-admin.billing.index', 'match' => 'super-admin/billing', 'perm' => 'superadmin.billing',
                             'sub' => [
                                 ['label' => 'Tenant Subscriptions', 'route' => 'super-admin.billing.index'],
                                 ['label' => 'Commercial Packages', 'route' => 'super-admin.modules.packages'],
                             ]
                         ],
                         [
-                            'label' => 'Release & System', 'icon' => 'fa-code-fork', 'route' => 'super-admin.releases.index', 'match' => 'super-admin/releases',
+                            'label' => 'Release & System', 'icon' => 'fa-code-fork', 'route' => 'super-admin.releases.index', 'match' => 'super-admin/releases', 'perm' => 'superadmin.settings',
                             'sub' => [
                                 ['label' => 'Releases & Updates', 'route' => 'super-admin.releases.index'],
                                 ['label' => 'System Reports', 'route' => 'super-admin.dashboard.reports'],
                             ]
                         ],
                         [
-                            'label' => 'Audit Log', 'icon' => 'fa-history', 'route' => 'super-admin.audit-log', 'match' => 'super-admin/audit-log',
+                            'label' => 'Audit Log', 'icon' => 'fa-history', 'route' => 'super-admin.audit-log', 'match' => 'super-admin/audit-log', 'perm' => 'superadmin.audit',
                             'sub' => [
                                 ['label' => 'Security Audit Trail', 'route' => 'super-admin.audit-log'],
                             ]
                         ],
                         [
-                            'label' => 'Settings', 'icon' => 'fa-cog', 'route' => 'super-admin.settings.index', 'match' => 'super-admin/settings',
+                            'label' => 'Settings', 'icon' => 'fa-cog', 'route' => 'super-admin.settings.index', 'match' => 'super-admin/settings', 'perm' => 'superadmin.settings',
                             'sub' => [
                                 ['label' => 'Platform & Security', 'route' => 'super-admin.settings.index'],
                             ]
                         ],
                     ]
                 ];
+                $currentUser = auth()->user();
             @endphp
 
             @foreach($menuGroups as $groupName => $items)
+                @php
+                    $visibleItems = collect($items)->filter(fn($i) => $currentUser && ($currentUser->isSuperAdmin() || $currentUser->can($i['perm'])));
+                @endphp
+                @if($visibleItems->isNotEmpty())
                 <div style="padding: 12px 12px 4px; font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: 1.5px; color: rgba(195,203,228,0.7); margin-top: {{ $loop->first ? '0' : '8px' }};">
                     {{ $groupName }}
                 </div>
 
-                @foreach($items as $item)
+                @foreach($visibleItems as $item)
                     @php
                         if (is_array($item['match'])) {
                             $isActive = false;
@@ -182,6 +191,7 @@
                         @endif
                     </div>
                 @endforeach
+                @endif
             @endforeach
 
             {{-- Divider --}}

@@ -41,7 +41,7 @@
 </head>
 <body>
     @include('layouts.userSidebar')
-    <div class="main">
+    <div class="main" style="width: calc(100% - 200px); margin-left: 200px; min-height: calc(100vh / 0.9); transition: margin-left 0.25s ease, width 0.25s ease; padding: 10px;">
         @include('layouts.usertopBar')
         <main class="maincontext">
             @yield('content')

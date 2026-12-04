@@ -539,26 +539,32 @@ class ClientController extends Controller
             } else {
                 $matchedShipment = $recentShipments->first(function ($s) use ($searchNumber) {
                     if (strtoupper((string) $s->mbl_no) === $searchNumber) return true;
+                    if (strtoupper((string) $s->file_no) === $searchNumber) return true;
+                    if ($s->hbls && $s->hbls->contains(fn($h) => strtoupper((string) $h->hbl_no) === $searchNumber)) return true;
                     return $s->containers && $s->containers->contains(fn($c) => strtoupper((string) $c->container_no) === $searchNumber);
                 });
 
-                // ALWAYS query live carrier network on search via ShipmentBeat API
-                try {
-                    $activeTracking = \App\Services\Tracking\TrackingManager::syncTracking(
-                        trackingNumber: $searchNumber,
-                        type: 'container',
-                        shipment: $matchedShipment
-                    );
-                } catch (\Throwable $e) {
-                    // Fall back to database record if carrier network timed out or threw exception
-                    $activeTracking = \App\Models\ShipmentTracking::withoutGlobalScopes()
-                        ->with(['events'])
-                        ->where('company_id', $companyId)
-                        ->where('tracking_number', $searchNumber)
-                        ->first();
+                if (!$matchedShipment) {
+                    $errorMessage = 'Tracking number not found in your shipments.';
+                } else {
+                    // ALWAYS query live carrier network on search via ShipmentBeat API
+                    try {
+                        $activeTracking = \App\Services\Tracking\TrackingManager::syncTracking(
+                            trackingNumber: $searchNumber,
+                            type: 'container',
+                            shipment: $matchedShipment
+                        );
+                    } catch (\Throwable $e) {
+                        // Fall back to database record if carrier network timed out or threw exception
+                        $activeTracking = \App\Models\ShipmentTracking::withoutGlobalScopes()
+                            ->with(['events'])
+                            ->where('company_id', $companyId)
+                            ->where('tracking_number', $searchNumber)
+                            ->first();
 
-                    if (!$activeTracking) {
-                        $errorMessage = $e->getMessage();
+                        if (!$activeTracking) {
+                            $errorMessage = $e->getMessage();
+                        }
                     }
                 }
             }

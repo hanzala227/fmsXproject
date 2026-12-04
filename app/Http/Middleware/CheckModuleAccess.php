@@ -13,10 +13,10 @@ class CheckModuleAccess
         $user = auth()->user();
         if (!$user) return $next($request);
 
-        // SuperAdmin should only access super-admin routes (plus live HBL print calibration)
-        if ($user->isSuperAdmin()) {
+        // Internal staff (SuperAdmin, Developer, Support) should only access super-admin routes
+        if ($user->isInternalStaff()) {
             if (!$request->is('super-admin*') && !$request->is('logout') && !$request->is('api/*') && !$request->is('frex/*') && !$request->is('ocean-export/*/hbl-print*')) {
-                return redirect()->route('super-admin.dashboard');
+                return redirect()->route($user->isSuperAdmin() ? 'super-admin.dashboard' : 'super-admin.support-center.my-tickets');
             }
             return $next($request);
         }

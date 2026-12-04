@@ -23,7 +23,7 @@
         html, body { margin: 0; padding: 0; width: 100%; max-width: 100%; overflow-x: hidden; min-height: 100%; }
         body { font-family: 'Inter', sans-serif; background: #eef1f5; }
         .font-oswald { font-family: 'Oswald', sans-serif; }
-        .app-wrapper { display: flex; width: 100%; min-height: calc(100vh / 0.9); height: calc(100vh / 0.9); overflow: hidden; }
+        .app-wrapper { display: flex; flex-direction: row; flex-wrap: nowrap; width: 100%; min-height: calc(100vh / 0.9); height: calc(100vh / 0.9); overflow: hidden; }
         @media print {
             html { zoom: 100% !important; -moz-transform: none !important; }
             .app-wrapper { min-height: auto !important; height: auto !important; }
@@ -34,6 +34,8 @@
         .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
         .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
         .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 3px; }
+        .sidebar-no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+        .sidebar-no-scrollbar::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
         /* Toast */
         .toast-container { position: fixed; top: 56px; right: 16px; z-index: 9999; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
@@ -43,6 +45,14 @@
         .toast.info { border-left: 3px solid #3b82f6; }
         @keyframes toastIn { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: translateX(0); } }
 
+        /* Toast notifications disabled project-wide (global kill switch).
+           Remove these two rules to bring the popups back. */
+        .toast-container, #toast-container {
+            display: none !important;
+            visibility: hidden !important;
+            pointer-events: none !important;
+        }
+
         @media (max-width: 768px) {
             aside { display: none; }
             body.sidebar-mobile-open aside { display: flex; position: fixed; z-index: 2000; width: 220px; }
@@ -51,10 +61,10 @@
     @stack('styles')
 </head>
 <body class="h-full font-sans antialiased text-[#333] bg-[#eef1f5]">
-    <div class="app-wrapper">
+    <div class="app-wrapper" style="display: flex; flex-direction: row; flex-wrap: nowrap; width: 100%; min-height: calc(100vh / 0.9); height: calc(100vh / 0.9); overflow: hidden;">
         @include('super-admin.sidebar')
 
-        <div class="main-content-wrapper">
+        <div class="main-content-wrapper" style="display: flex; flex-direction: column; flex: 1; min-width: 0; overflow: hidden;">
             {{-- Mobile Overlay --}}
             <div onclick="document.body.classList.remove('sidebar-mobile-open')" class="fixed inset-0 bg-black/50 z-[1999] md:hidden hidden [.sidebar-mobile-open_&]:block cursor-pointer"></div>
 
@@ -85,7 +95,7 @@
                 </div>
             </header>
 
-            <main class="custom-scrollbar">
+            <main class="custom-scrollbar" style="flex: 1; overflow-y: auto; padding: 0; width: 100%;">
                 {{-- Flash Messages --}}
                 @if(session('success'))
                     <div style="margin: 12px 16px 0; padding: 10px 14px; background: #d1fae5; border: 1px solid #6ee7b7; border-radius: 4px; color: #065f46; font-size: 11px; display: flex; align-items: center; gap: 8px;">

@@ -143,10 +143,11 @@ class ReportController extends Controller
                 if ($rate <= 0) $rate = 1;
                 $amt = (float)($inv->total_amount_usd ?: ($inv->total_amount / $rate));
 
+                $docType = strtoupper((string) ($inv->document_type ?? 'INV'));
                 if ($inv->type === 'AR') {
-                    $totalAr += $amt;
+                    $totalAr += ($docType === 'CN') ? -$amt : $amt;
                 } else {
-                    $totalAp += $amt;
+                    $totalAp += in_array($docType, ['CN', 'DN'], true) ? -$amt : $amt;
                 }
 
                 $s = $inv->invoiceable;
@@ -212,10 +213,11 @@ class ReportController extends Controller
                     if ($rate <= 0) $rate = 1;
                     $amt = (float)($inv->total_amount_usd ?: ($inv->total_amount / $rate));
 
+                    $docType = strtoupper((string) ($inv->document_type ?? 'INV'));
                     if ($inv->type === 'AR') {
-                        $mAr += $amt;
+                        $mAr += ($docType === 'CN') ? -$amt : $amt;
                     } else {
-                        $mAp += $amt;
+                        $mAp += in_array($docType, ['CN', 'DN'], true) ? -$amt : $amt;
                     }
 
                     $s = $inv->invoiceable;
@@ -816,7 +818,7 @@ class ReportController extends Controller
     {
         $companyId = $this->getCompanyId(true);
         $source = $request->input('source', 'realized');
-        $dateFrom = $request->input('date_from', Carbon::now()->subMonths(6)->startOfMonth()->format('Y-m-d'));
+        $dateFrom = $request->input('date_from', Carbon::now()->startOfYear()->subYear()->format('Y-m-d'));
         $dateTo = $request->input('date_to', Carbon::now()->endOfMonth()->format('Y-m-d'));
         $shippingTypes = $request->input('shipping_types', []);
         $officeId = $request->input('office_id');
@@ -901,11 +903,12 @@ class ReportController extends Controller
                     $rate = (float)($inv->exchange_rate ?: ($inv->currency?->exchange_rate ?: 1));
                     if ($rate <= 0) $rate = 1;
                     $amt = (float)($inv->total_amount_usd ?: ($inv->total_amount / $rate));
+                    $docType = strtoupper((string) ($inv->document_type ?? 'INV'));
 
                     if ($inv->type === 'AR') {
-                        $ar += $amt;
+                        $ar += ($docType === 'CN') ? -$amt : $amt;
                     } elseif ($inv->type === 'AP') {
-                        $ap += $amt;
+                        $ap += in_array($docType, ['CN', 'DN'], true) ? -$amt : $amt;
                     }
 
                     $s = $inv->invoiceable;
@@ -1096,8 +1099,9 @@ class ReportController extends Controller
             $rate = 1;
         }
         $amt = (float) ($inv->total_amount_usd ?: ($inv->total_amount / $rate));
-        $ar = $inv->type === 'AR' ? $amt : 0.0;
-        $ap = $inv->type === 'AP' ? $amt : 0.0;
+        $docType = strtoupper((string) ($inv->document_type ?? 'INV'));
+        $ar = $inv->type === 'AR' ? (($docType === 'CN') ? -$amt : $amt) : 0.0;
+        $ap = $inv->type === 'AP' ? (in_array($docType, ['CN', 'DN'], true) ? -$amt : $amt) : 0.0;
 
         $vol = 0.0;
         $s = $inv->invoiceable;

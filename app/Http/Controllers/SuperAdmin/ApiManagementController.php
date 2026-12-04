@@ -74,8 +74,8 @@ class ApiManagementController extends Controller
         ];
 
         $webhookUrl = url('/api/webhooks/shipmentbeat');
-        $stripeWebhookUrl = url('/api/webhooks/stripe');
-        $stripeConfigured = app(\App\Services\StripePaymentService::class)->isConfigured();
+        $paddleWebhookUrl = url('/api/webhooks/paddle');
+        $paddleConfigured = app(\App\Services\PaddlePaymentService::class)->isConfigured();
 
         return view('super-admin.integrations.api-keys', compact(
             'shipmentBeat',
@@ -83,8 +83,8 @@ class ApiManagementController extends Controller
             'logs',
             'kpis',
             'webhookUrl',
-            'stripeWebhookUrl',
-            'stripeConfigured',
+            'paddleWebhookUrl',
+            'paddleConfigured',
             'companies',
             'tenantUsage'
         ));

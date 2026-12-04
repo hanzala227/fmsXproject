@@ -151,9 +151,9 @@
                     <h2 style="font-size: 16px; font-weight: 700; color: #0f172a; margin: 0;">Instant AI Credit Top-Up Packages</h2>
                     <p style="font-size: 12px; color: #64748b; margin: 2px 0 0;">Credits never expire and are shared across all operators in {{ $company->name }}</p>
                 </div>
-                @if(!empty($stripeConfigured))
-                <span style="font-size: 11px; font-weight: 700; color: #4338ca; background: #e0e7ff; padding: 4px 10px; border-radius: 9999px; border: 1px solid #c7d2fe;">
-                    <i class="fa fa-cc-stripe"></i> Live Stripe Gateway Ready
+                @if(!empty($paddleConfigured))
+                <span style="font-size: 11px; font-weight: 700; color: #0369a1; background: #e0f2fe; padding: 4px 10px; border-radius: 9999px; border: 1px solid #bae6fd;">
+                    <i class="fa fa-credit-card"></i> Live Paddle Gateway Ready
                 </span>
                 @else
                 <span style="font-size: 11px; font-weight: 600; color: #b45309; background: #fef3c7; padding: 4px 10px; border-radius: 9999px; border: 1px solid #fde68a;">
@@ -354,20 +354,20 @@
                                style="width: 100%; height: 38px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; box-sizing: border-box;">
                     </div>
 
-                    @if(!empty($stripeConfigured))
-                        {{-- REAL STRIPE CHECKOUT MODE (PCI-DSS LEVEL 1 COMPLIANT) --}}
+                    @if(!empty($paddleConfigured))
+                        {{-- REAL PADDLE BILLING CHECKOUT MODE --}}
                         <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; padding: 16px; margin-bottom: 20px;">
                             <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 8px;">
-                                <div style="width: 36px; height: 36px; border-radius: 8px; background: #6366f1; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 800;">
-                                    S
+                                <div style="width: 36px; height: 36px; border-radius: 8px; background: #0ea5e9; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 800;">
+                                    P
                                 </div>
                                 <div>
-                                    <div style="font-size: 13px; font-weight: 700; color: #0f172a;">Official Stripe 256-Bit SSL Checkout</div>
-                                    <div style="font-size: 11px; color: #15803d; font-weight: 600;"><i class="fa fa-shield"></i> PCI-DSS Level 1 Encrypted Payment Gateway</div>
+                                    <div style="font-size: 13px; font-weight: 700; color: #0f172a;">Official Paddle Billing 256-Bit SSL Checkout</div>
+                                    <div style="font-size: 11px; color: #15803d; font-weight: 600;"><i class="fa fa-shield"></i> Merchant of Record • PCI-DSS Level 1 Gateway</div>
                                 </div>
                             </div>
                             <p style="font-size: 12px; color: #475569; margin: 0; line-height: 1.4;">
-                                You will be redirected to Stripe to securely complete checkout using Credit/Debit Card, Apple Pay, or Google Pay. Credits are fulfilled automatically upon verification.
+                                You will be redirected to Paddle to securely complete checkout using Credit/Debit Card, PayPal, Apple Pay, or Google Pay. Credits are fulfilled automatically upon verification.
                             </p>
                         </div>
 
@@ -378,9 +378,9 @@
                                 Cancel
                             </button>
                             <button type="submit" 
-                                    style="height: 38px; padding: 0 24px; background: #6366f1; color: #fff; border: none; border-radius: 6px; font-size: 13px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 2px 4px rgba(99,102,241,0.3); transition: background 0.15s ease;"
-                                    onmouseover="this.style.background='#4f46e5'" onmouseout="this.style.background='#6366f1'">
-                                <i class="fa fa-lock"></i> Proceed to Stripe (<span id="btnPayAmount">$100.00</span>)
+                                    style="height: 38px; padding: 0 24px; background: #0ea5e9; color: #fff; border: none; border-radius: 6px; font-size: 13px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 2px 4px rgba(14,165,233,0.3); transition: background 0.15s ease;"
+                                    onmouseover="this.style.background='#0284c7'" onmouseout="this.style.background='#0ea5e9'">
+                                <i class="fa fa-lock"></i> Proceed to Paddle (<span id="btnPayAmount">$100.00</span>)
                             </button>
                         </div>
                     @else

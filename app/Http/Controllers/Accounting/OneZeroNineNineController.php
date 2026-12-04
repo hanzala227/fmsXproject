@@ -15,7 +15,7 @@ class OneZeroNineNineController extends Controller
     public function index()
     {
         $companyId = $this->getCompanyId();
-        $offices = Office::where('is_active', true)
+        $offices = Office::forCurrentTenant($this->getCompanyId(false))->where('is_active', true)
             ->where('company_id', $companyId)
             ->orderBy('name')
             ->get();

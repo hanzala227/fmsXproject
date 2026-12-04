@@ -25,7 +25,7 @@ class CheckDepositReportController extends Controller
             ->sort()
             ->values();
 
-        $offices = Office::where('is_active', true)->orderBy('code')->get();
+        $offices = Office::forCurrentTenant($this->getCompanyId(false))->where('is_active', true)->orderBy('code')->get();
         $vendors = TradePartner::where('company_id', $companyId)->orderBy('name')->get();
 
         return view('accounting.bank-check-deposit-report', compact('bankNames', 'offices', 'vendors'));

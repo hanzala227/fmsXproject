@@ -501,14 +501,15 @@
     flex-shrink: 0;
     width: 200px !important;
     min-width: 200px;
-    height: 100vh !important;
-    height: 100dvh !important;
+    height: auto !important;
+    min-height: 100% !important;
     background-color: #405189 !important;
     color: #ffffff !important;
     border-right: 1px solid rgba(255,255,255,0.10) !important;
     overflow: hidden;
     position: fixed;
     top: 0;
+    bottom: 0;
     left: 0;
     z-index: 2000;
 }

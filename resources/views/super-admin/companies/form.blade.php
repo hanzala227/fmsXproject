@@ -154,34 +154,91 @@
         </div>
 
         {{-- Permissions Access --}}
+        @php
+            $selectedPerms = old('permissions', $companyPermissions);
+        @endphp
         <div style="background: #fff; border: 1px solid #e2e8f0; border-radius: 6px; margin-bottom: 12px;">
             <div style="padding: 10px 14px; border-bottom: 1px solid #e2e8f0; font-size: 11px; font-weight: 600; color: #405189; display: flex; align-items: center; justify-content: space-between;">
                 <span><i class="fa fa-key" style="margin-right: 4px;"></i> Company Permissions</span>
-                <label style="font-size: 9px; color: #64748b; font-weight: 400; cursor: pointer; display: flex; align-items: center; gap: 4px;">
-                    <input type="checkbox" id="select-all-modules" onclick="toggleAllModules(this)" style="cursor: pointer;"> Select All
+                <label style="font-size: 10px; color: #475569; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 5px;">
+                    <input type="checkbox" id="select-all-modules" onclick="toggleAllModules(this)" style="cursor: pointer;"> Select All (Full Control)
                 </label>
             </div>
             
-            <div style="padding: 14px;">
-                @forelse($permissionsGrouped as $moduleName => $perms)
-                <div style="margin-bottom: 12px;">
-                    <div style="font-size: 10px; font-weight: 600; color: #64748b; margin-bottom: 8px; text-transform: uppercase;">{{ $moduleName ?: 'General' }}</div>
-                    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px;">
-                        @foreach($perms as $perm)
-                        <label style="display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid #e2e8f0; border-radius: 4px; cursor: pointer; transition: all 0.15s;
-                            {{ in_array($perm->name, old('permissions', $companyPermissions)) ? 'background: #eff6ff; border-color: #93c5fd;' : '' }}"
-                            onmouseover="this.style.borderColor='#93c5fd'" onmouseout="if(!this.querySelector('input').checked) this.style.borderColor='#e2e8f0';">
-                            <input type="checkbox" name="permissions[]" value="{{ $perm->name }}" class="module-checkbox"
-                                {{ in_array($perm->name, old('permissions', $companyPermissions)) ? 'checked' : '' }}
-                                onchange="this.closest('label').style.background = this.checked ? '#eff6ff' : ''; this.closest('label').style.borderColor = this.checked ? '#93c5fd' : '#e2e8f0';">
-                            <span style="font-size: 10px; font-weight: 500; color: #1e293b;">{{ $perm->name }}</span>
-                        </label>
-                        @endforeach
-                    </div>
+            <div style="padding: 12px 14px;">
+                @if($permissionsGrouped->isNotEmpty())
+                <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 10px;">
+                    @foreach($permissionsGrouped as $moduleName => $perms)
+                        @php
+                            $allNames = $perms->pluck('name')->values()->all();
+                            $viewNames = $perms->filter(function ($p) {
+                                $n = strtolower($p->name);
+                                return str_ends_with($n, '.view')
+                                    || str_contains($n, '.view')
+                                    || str_contains($n, 'view &')
+                                    || str_starts_with($n, 'module:')
+                                    || str_contains($n, 'profit_view');
+                            })->pluck('name')->values()->all();
+                            if (empty($viewNames) && !empty($allNames)) {
+                                $viewNames = [$allNames[0]];
+                            }
+                            $checkedCount = count(array_intersect($allNames, $selectedPerms));
+                            $isFull = count($allNames) > 0 && $checkedCount === count($allNames);
+                            $isViewOnly = !$isFull && $checkedCount > 0 && empty(array_diff(array_intersect($allNames, $selectedPerms), $viewNames));
+                            $isCustom = !$isFull && !$isViewOnly && $checkedCount > 0;
+                            $modId = 'mod_' . \Illuminate\Support\Str::slug($moduleName ?: 'general', '_');
+                        @endphp
+                        <div class="module-perm-card" data-module="{{ $modId }}"
+                             style="border: 1px solid {{ $checkedCount > 0 ? '#93c5fd' : '#e2e8f0' }}; background: {{ $checkedCount > 0 ? '#f8fbff' : '#fff' }}; border-radius: 6px; padding: 10px 12px;">
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+                                <div style="font-size: 11px; font-weight: 600; color: #1e293b;">
+                                    {{ $moduleName ?: 'General' }}
+                                    <span class="mod-custom-badge" style="display: {{ $isCustom ? 'inline-block' : 'none' }}; font-size: 9px; font-weight: 500; color: #405189; background: #e0e7ff; padding: 1px 6px; border-radius: 10px; margin-left: 4px;">Custom</span>
+                                </div>
+
+                                <div style="display: flex; align-items: center; gap: 10px;">
+                                    <label style="display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 500; color: #334155; cursor: pointer;">
+                                        <input type="checkbox" class="mod-full-cb"
+                                               {{ $isFull ? 'checked' : '' }}
+                                               onchange="setModuleMode('{{ $modId }}', 'full', this.checked)"
+                                               style="cursor: pointer; accent-color: #405189;">
+                                        Full Control
+                                    </label>
+                                    @if(count($allNames) > 1)
+                                    <label style="display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 500; color: #475569; cursor: pointer;">
+                                        <input type="checkbox" class="mod-view-cb"
+                                               {{ $isViewOnly ? 'checked' : '' }}
+                                               onchange="setModuleMode('{{ $modId }}', 'view', this.checked)"
+                                               style="cursor: pointer; accent-color: #0ab39c;">
+                                        View Only
+                                    </label>
+                                    <button type="button" onclick="toggleModuleDetails('{{ $modId }}')"
+                                            style="background: none; border: none; font-size: 9px; color: #64748b; cursor: pointer; padding: 0; text-decoration: underline;">
+                                        Details
+                                    </button>
+                                    @endif
+                                </div>
+                            </div>
+
+                            {{-- Underlying dynamic Spatie permission checkboxes --}}
+                            <div class="mod-details" id="{{ $modId }}_details" style="display: none; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #e2e8f0; gap: 6px; flex-wrap: wrap;">
+                                @foreach($perms as $perm)
+                                    @php $isViewPerm = in_array($perm->name, $viewNames, true); @endphp
+                                    <label style="display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border: 1px solid #e2e8f0; border-radius: 4px; font-size: 9px; color: #334155; background: #fff; cursor: pointer;">
+                                        <input type="checkbox" name="permissions[]" value="{{ $perm->name }}"
+                                               class="module-checkbox {{ $isViewPerm ? 'is-view-perm' : '' }}"
+                                               {{ in_array($perm->name, $selectedPerms) ? 'checked' : '' }}
+                                               onchange="syncModuleCardState('{{ $modId }}')">
+                                        <span>{{ $perm->name }}</span>
+                                    </label>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endforeach
                 </div>
-                @empty
+                @else
                 <div style="font-size: 11px; color: #94a3b8; text-align: center; padding: 10px;">No permissions available. Please create permissions first.</div>
-                @endforelse
+                @endif
             </div>
         </div>
 
@@ -216,10 +273,50 @@
 
 @push('scripts')
 <script>
+function setModuleMode(modId, mode, isChecked) {
+    const card = document.querySelector('.module-perm-card[data-module="' + modId + '"]');
+    if (!card) return;
+    const allCbs = card.querySelectorAll('.module-checkbox');
+    if (mode === 'full') {
+        allCbs.forEach(cb => { cb.checked = isChecked; });
+    } else if (mode === 'view') {
+        allCbs.forEach(cb => {
+            cb.checked = isChecked ? cb.classList.contains('is-view-perm') : false;
+        });
+    }
+    syncModuleCardState(modId);
+}
+
+function syncModuleCardState(modId) {
+    const card = document.querySelector('.module-perm-card[data-module="' + modId + '"]');
+    if (!card) return;
+    const allCbs = Array.from(card.querySelectorAll('.module-checkbox'));
+    const checked = allCbs.filter(cb => cb.checked);
+    const fullCb = card.querySelector('.mod-full-cb');
+    const viewCb = card.querySelector('.mod-view-cb');
+    const customBadge = card.querySelector('.mod-custom-badge');
+
+    const isFull = allCbs.length > 0 && checked.length === allCbs.length;
+    const isViewOnly = !isFull && checked.length > 0 && checked.every(cb => cb.classList.contains('is-view-perm'));
+    const isCustom = !isFull && !isViewOnly && checked.length > 0;
+
+    if (fullCb) fullCb.checked = isFull;
+    if (viewCb) viewCb.checked = isViewOnly;
+    if (customBadge) customBadge.style.display = isCustom ? 'inline-block' : 'none';
+
+    card.style.borderColor = checked.length > 0 ? '#93c5fd' : '#e2e8f0';
+    card.style.background = checked.length > 0 ? '#f8fbff' : '#fff';
+}
+
+function toggleModuleDetails(modId) {
+    const el = document.getElementById(modId + '_details');
+    if (!el) return;
+    el.style.display = el.style.display === 'none' ? 'flex' : 'none';
+}
+
 function toggleAllModules(el) {
-    document.querySelectorAll('.module-checkbox').forEach(function(cb) {
-        cb.checked = el.checked;
-        cb.dispatchEvent(new Event('change'));
+    document.querySelectorAll('.module-perm-card').forEach(function(card) {
+        setModuleMode(card.dataset.module, 'full', el.checked);
     });
 }
 </script>

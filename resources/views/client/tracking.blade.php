@@ -49,8 +49,7 @@
         width: 44px;
         height: 44px;
         border-radius: 50%;
-        background: rgba(37, 99, 235, 0.25);
-        animation: vesselRadarPulse 2.2s infinite ease-in-out;
+        background: rgba(37, 99, 235, 0.16);
     }
     .vessel-arrow-icon {
         position: relative;
@@ -255,6 +254,7 @@
                     </div>
 
                     <!-- Vertical Stepper List -->
+                    @if(!empty($journeySteps))
                     <div class="stepper-journey-container">
                         <div class="stepper-journey-line"></div>
 
@@ -264,7 +264,7 @@
                                     <div class="stepper-node-vessel" title="Vessel in transit">
                                         <i class="bi bi-water"></i>
                                     </div>
-                                    <div style="font-size: 13px; font-weight: 800; color: #ea580c; line-height: 1.4; padding-top: 3px;">
+                                    <div style="font-size: 13px; font-weight: 700; color: #ea580c; line-height: 1.4; padding-top: 3px;">
                                         {{ $st['label'] }}
                                     </div>
                                 @else
@@ -280,6 +280,14 @@
                             </div>
                         @endforeach
                     </div>
+                    @else
+                    <div style="padding: 20px 16px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; text-align: center;">
+                        <div style="font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 4px;">No carrier milestones yet</div>
+                        <div style="font-size: 12px; color: #64748b; line-height: 1.45;">
+                            Tracking <strong>{{ $activeTracking->tracking_number }}</strong> ({{ $activeTracking->carrier_code ?: 'Auto' }}) has no route milestones returned by the carrier yet.
+                        </div>
+                    </div>
+                    @endif
                 </div>
 
                 <!-- Footer Summary Info -->
@@ -291,7 +299,12 @@
 
             <!-- Right Panel: Maritime Map -->
             <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.03); position: relative; min-height: 540px;">
-                <div id="client-ocean-map" style="width: 100%; height: 100%; min-height: 540px;"></div>
+                <div id="client-ocean-map" style="width: 100%; height: 100%; min-height: 540px; background: #eef2f6;"></div>
+                @if(empty($mapData) || empty($mapData['has_route']))
+                <div style="position: absolute; top: 14px; right: 14px; z-index: 400; background: rgba(255, 255, 255, 0.94); padding: 8px 12px; border-radius: 8px; border: 1px solid #e2e8f0; font-size: 12px; color: #475569;">
+                    Awaiting carrier route coordinates
+                </div>
+                @endif
 
                 <!-- Map Legend -->
                 <div style="position: absolute; bottom: 14px; left: 14px; z-index: 400; background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(4px); padding: 6px 12px; border-radius: 6px; border: 1px solid #e2e8f0; font-size: 11px; color: #334155; display: flex; align-items: center; gap: 14px; box-shadow: 0 2px 6px rgba(0,0,0,0.08);">
@@ -379,8 +392,6 @@
                         <span id="btn-sync-text">Sync Live Updates</span>
                     </button>
                 </div>
-            </div>
-        </div>
     @endif
 
     <!-- ======================================================== -->
@@ -595,7 +606,7 @@ function refreshLiveTracking(trackingNumber) {
     }
 }
 
-@if($activeTracking && !empty($mapData) && !empty($mapData['has_route']))
+@if($activeTracking)
 function initClientOceanMap() {
     const mapContainer = document.getElementById('client-ocean-map');
     if (!mapContainer) return;
@@ -617,8 +628,9 @@ function initClientOceanMap() {
         delete mapContainer._leaflet_id;
     }
 
-    const origin = @json($mapData['origin']);
-    const dest = @json($mapData['destination']);
+    const hasRoute = @json(!empty($mapData) && !empty($mapData['has_route']));
+    const origin = @json($mapData['origin'] ?? null);
+    const dest = @json($mapData['destination'] ?? null);
     const waypoints = @json($mapData['waypoints'] ?? []);
     const vessel = @json($mapData['vessel'] ?? null);
 
@@ -632,6 +644,12 @@ function initClientOceanMap() {
         maxZoom: 16,
         attribution: '&copy; Esri &copy; OpenStreetMap'
     }).addTo(clientMapInstance);
+
+    if (!hasRoute || !origin || !dest) {
+        clientMapInstance.setView([22, 12], 2);
+        setTimeout(() => clientMapInstance && clientMapInstance.invalidateSize(), 200);
+        return;
+    }
 
     if (waypoints && waypoints.length > 1) {
         L.polyline(waypoints, {

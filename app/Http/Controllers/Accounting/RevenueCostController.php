@@ -30,7 +30,7 @@ class RevenueCostController extends Controller
     public function index()
     {
         $companyId     = $this->getCompanyId(false);
-        $offices       = Office::where('is_active', true)->orderBy('name')->get();
+        $offices       = Office::forCurrentTenant($companyId)->where('is_active', true)->orderBy('name')->get();
         $users         = $this->scopeTenant(User::query(), $companyId)->orderBy('name')->get();
         $tradePartners = $this->scopeTenant(TradePartner::query(), $companyId)->orderBy('name')->get();
 

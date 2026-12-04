@@ -169,6 +169,11 @@ class User extends Authenticatable
         return $this->role === 'SuperAdmin';
     }
 
+    public function isInternalStaff(): bool
+    {
+        return in_array($this->role, ['SuperAdmin', 'Developer', 'Support'], true);
+    }
+
     public function isCustomer(): bool
     {
         return $this->role === 'Customer';

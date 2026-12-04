@@ -1,7 +1,7 @@
 @extends('super-admin.layout')
 
 @section('content')
-<div style="padding: 16px 20px;" x-data="superAdminDashboard(@json($stats))" x-init="initDashboard()">
+<div style="padding: 16px 20px;" x-data='superAdminDashboard(@json($stats))' x-init="initDashboard()">
     {{-- Page Header & Actions --}}
     <div style="margin-bottom: 20px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
         <div>

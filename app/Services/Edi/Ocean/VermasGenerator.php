@@ -17,6 +17,8 @@ class VermasGenerator
     protected string $authorizedPerson;
     protected string $senderId;
     protected string $receiverId;
+    protected string $senderQualifier;
+    protected string $receiverQualifier;
 
     public function __construct(
         OceanExport $shipment,
@@ -25,7 +27,9 @@ class VermasGenerator
         string $weighingMethod = 'SM1',
         ?string $authorizedPerson = null,
         ?string $senderId = null,
-        ?string $receiverId = null
+        ?string $receiverId = null,
+        string $senderQualifier = 'ZZZ',
+        string $receiverQualifier = 'ZZZ'
     ) {
         $this->shipment = $shipment->loadMissing(['company', 'dmShipper', 'carrier', 'vessel', 'pol', 'pod']);
         $this->container = $container ?: $shipment->containers()->first();
@@ -38,6 +42,8 @@ class VermasGenerator
         $this->authorizedPerson = $authorizedPerson ?: (auth()->user()?->name ?: 'AUTHORIZED WEIGHING OFFICER');
         $this->senderId = $senderId ?: ($this->shipment->company?->name ? strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $this->shipment->company->name), 0, 15)) : 'FREIGHTX');
         $this->receiverId = $receiverId ?: ($this->shipment->carrier?->code ?: ($this->shipment->carrier?->name ? strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $this->shipment->carrier->name), 0, 15)) : 'CARRIER'));
+        $this->senderQualifier = $senderQualifier ?: 'ZZZ';
+        $this->receiverQualifier = $receiverQualifier ?: 'ZZZ';
     }
 
     public static function forContainer(
@@ -45,9 +51,13 @@ class VermasGenerator
         ?OceanExportContainer $container = null,
         ?float $verifiedWeight = null,
         string $weighingMethod = 'SM1',
-        ?string $authorizedPerson = null
+        ?string $authorizedPerson = null,
+        ?string $senderId = null,
+        ?string $receiverId = null,
+        string $senderQualifier = 'ZZZ',
+        string $receiverQualifier = 'ZZZ'
     ): self {
-        return new self($shipment, $container, $verifiedWeight, $weighingMethod, $authorizedPerson);
+        return new self($shipment, $container, $verifiedWeight, $weighingMethod, $authorizedPerson, $senderId, $receiverId, $senderQualifier, $receiverQualifier);
     }
 
     /**
@@ -65,7 +75,9 @@ class VermasGenerator
             'VERMAS',
             'D',
             '16A',
-            $controlRef
+            $controlRef,
+            $this->senderQualifier,
+            $this->receiverQualifier
         );
 
         // 1. BGM (Beginning of Message) - 7 = Verified Gross Mass, 9 = Original

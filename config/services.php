@@ -35,10 +35,11 @@ return [
         ],
     ],
 
-    'stripe' => [
-        'key' => env('STRIPE_KEY'),
-        'secret' => env('STRIPE_SECRET'),
-        'webhook' => env('STRIPE_WEBHOOK_SECRET'),
+    'paddle' => [
+        'env'            => env('PADDLE_ENV', 'sandbox'),
+        'client_token'   => env('PADDLE_CLIENT_TOKEN'),
+        'api_key'        => env('PADDLE_API_KEY'),
+        'webhook_secret' => env('PADDLE_WEBHOOK_SECRET'),
     ],
 
     'safepay' => [

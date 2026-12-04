@@ -2,6 +2,25 @@
 
 @section('content')
 <div style="padding: 8px 12px;" x-data="userList()">
+    @if(session('created_credentials'))
+        @php $creds = session('created_credentials'); @endphp
+        <div style="margin-bottom: 10px; padding: 10px 14px; background: #ecfdf5; border: 1px solid #6ee7b7; border-radius: 4px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+            <div style="font-size: 11px; color: #065f46;">
+                <strong><i class="fa fa-key"></i> One-Time Login Credentials ({{ $creds['role'] }}):</strong>
+                Email: <code style="background: #fff; padding: 2px 6px; border-radius: 3px; border: 1px solid #a7f3d0;">{{ $creds['email'] }}</code>
+                &nbsp;|&nbsp;
+                Password: <code style="background: #fff; padding: 2px 6px; border-radius: 3px; border: 1px solid #a7f3d0;">{{ $creds['password'] }}</code>
+                &nbsp;|&nbsp;
+                Login URL: <code style="background: #fff; padding: 2px 6px; border-radius: 3px; border: 1px solid #a7f3d0;">{{ url('/login') }}</code>
+            </div>
+            <button type="button"
+                    onclick="navigator.clipboard.writeText('Portal: {{ url('/login') }}\nRole: {{ $creds['role'] }}\nEmail: {{ $creds['email'] }}\nPassword: {{ $creds['password'] }}'); this.innerText='Copied!';"
+                    style="padding: 4px 10px; font-size: 11px; font-weight: 600; background: #059669; color: #fff; border: none; border-radius: 3px; cursor: pointer;">
+                Copy Credentials
+            </button>
+        </div>
+    @endif
+
     {{-- Portlet Container --}}
     <div style="background: #fff; border: 1px solid #cbd5e1; border-radius: 2px;">
         {{-- Top Toolbar --}}

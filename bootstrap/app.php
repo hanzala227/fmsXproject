@@ -14,6 +14,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
             'super-admin' => \App\Http\Middleware\SuperAdmin::class,
+            'super-admin.perm' => \App\Http\Middleware\SuperAdminPermission::class,
             'check-status' => \App\Http\Middleware\CheckAccountStatus::class,
             'module-access' => \App\Http\Middleware\CheckModuleAccess::class,
             'customer-access' => \App\Http\Middleware\CheckCustomerAccess::class,
@@ -24,7 +25,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->appendToGroup('web', \App\Http\Middleware\CheckAccountStatus::class);
         $middleware->appendToGroup('web', \App\Http\Middleware\CheckModuleAccess::class);
         $middleware->validateCsrfTokens(except: [
-            'stripe/*',
+            'paddle/*',
             'api/*',
             'webhooks/*',
         ]);

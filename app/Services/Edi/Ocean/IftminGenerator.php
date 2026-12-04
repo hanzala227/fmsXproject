@@ -12,9 +12,16 @@ class IftminGenerator
     protected OceanExport $shipment;
     protected string $senderId;
     protected string $receiverId;
+    protected string $senderQualifier;
+    protected string $receiverQualifier;
 
-    public function __construct(OceanExport $shipment, ?string $senderId = null, ?string $receiverId = null)
-    {
+    public function __construct(
+        OceanExport $shipment,
+        ?string $senderId = null,
+        ?string $receiverId = null,
+        string $senderQualifier = 'ZZZ',
+        string $receiverQualifier = 'ZZZ'
+    ) {
         $this->shipment = $shipment->loadMissing([
             'company',
             'dmShipper',
@@ -31,11 +38,18 @@ class IftminGenerator
 
         $this->senderId = $senderId ?: ($this->shipment->company?->name ? strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $this->shipment->company->name), 0, 15)) : 'FREIGHTX');
         $this->receiverId = $receiverId ?: ($this->shipment->carrier?->code ?: ($this->shipment->carrier?->name ? strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $this->shipment->carrier->name), 0, 15)) : 'CARRIER'));
+        $this->senderQualifier = $senderQualifier ?: 'ZZZ';
+        $this->receiverQualifier = $receiverQualifier ?: 'ZZZ';
     }
 
-    public static function forShipment(OceanExport $shipment, ?string $senderId = null, ?string $receiverId = null): self
-    {
-        return new self($shipment, $senderId, $receiverId);
+    public static function forShipment(
+        OceanExport $shipment,
+        ?string $senderId = null,
+        ?string $receiverId = null,
+        string $senderQualifier = 'ZZZ',
+        string $receiverQualifier = 'ZZZ'
+    ): self {
+        return new self($shipment, $senderId, $receiverId, $senderQualifier, $receiverQualifier);
     }
 
     /**
@@ -52,7 +66,9 @@ class IftminGenerator
             'IFTMIN',
             'D',
             '96A',
-            $controlRef
+            $controlRef,
+            $this->senderQualifier,
+            $this->receiverQualifier
         );
 
         // 1. BGM (Beginning of Message) - Code 340 = Shipping Instructions, Function 9 = Original

@@ -8,8 +8,28 @@ use Illuminate\Http\Request;
 
 class HblAlignmentController extends Controller
 {
+    public function index()
+    {
+        abort_unless(auth()->user()?->isSuperAdmin(), 403, 'Only Super Admin can manage HBL alignment.');
+
+        $presets = HblPrintPreset::orderBy('template_key')->orderBy('preset_name')->get();
+        $companies = \App\Models\Company::orderBy('name')->get(['id', 'name']);
+        $latestShipmentId = \App\Models\OceanExport::withoutGlobalScopes()->latest('id')->value('id');
+        $templates = [
+            ['key' => 'silk_container', 'name' => 'SILK CONTAINER LINES'],
+            ['key' => 'ntg_air', 'name' => 'NTG AIR'],
+            ['key' => 'united_american', 'name' => 'UNITED AMERICAN LINE'],
+            ['key' => 'ocean_blue', 'name' => 'OCEAN BLUE EXPRESS'],
+            ['key' => 'transamerica', 'name' => 'TRANSAMERICA LOGISTICS'],
+        ];
+
+        return view('super-admin.hbl-alignment.index', compact('presets', 'companies', 'latestShipmentId', 'templates'));
+    }
+
     public function store(Request $request)
     {
+        abort_unless(auth()->user()?->isSuperAdmin(), 403, 'Only Super Admin can manage HBL alignment.');
+
         $validated = $request->validate([
             'id'            => 'nullable|integer|exists:hbl_print_presets,id',
             'company_id'    => 'nullable|integer|exists:companies,id',
@@ -58,6 +78,8 @@ class HblAlignmentController extends Controller
 
     public function destroy(HblPrintPreset $preset)
     {
+        abort_unless(auth()->user()?->isSuperAdmin(), 403, 'Only Super Admin can manage HBL alignment.');
+
         $preset->delete();
 
         return response()->json(['success' => true]);

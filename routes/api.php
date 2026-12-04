@@ -148,5 +148,8 @@ Route::prefix('dropdown-options')->middleware(['web', 'auth'])->group(function (
 // ShipmentBeat Tracking Webhook (Public HTTPS endpoint, supports GET for health check and POST for events)
 Route::match(['get', 'post'], '/webhooks/shipmentbeat', [App\Http\Controllers\Api\ShipmentBeatWebhookController::class, 'handleWebhook']);
 
-// Stripe Billing & AI Credits Webhook (Public HTTPS endpoint)
-Route::post('/webhooks/stripe', [App\Http\Controllers\Api\StripeWebhookController::class, 'handleWebhook'])->name('api.stripe.webhook');
+// Paddle Billing & AI Credits Webhook (Public HTTPS endpoint)
+Route::post('/webhooks/paddle', [App\Http\Controllers\Api\PaddleWebhookController::class, 'handleWebhook'])->name('api.paddle.webhook');
+
+// Paid EDI API Aggregator Inbound Webhook (CONTRL, APERAK, FMA, FNA)
+Route::post('/webhooks/edi/{provider}', [App\Http\Controllers\EdiWebhookController::class, 'handle'])->name('api.edi.webhook');

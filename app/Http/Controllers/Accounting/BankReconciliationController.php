@@ -30,7 +30,7 @@ class BankReconciliationController extends Controller
             ->sort()
             ->values();
 
-        $offices = Office::where('is_active', true)->orderBy('code')->get();
+        $offices = Office::forCurrentTenant($this->getCompanyId(false))->where('is_active', true)->orderBy('code')->get();
 
         return view('accounting.bank-reconciliation', compact('bankNames', 'offices'));
     }

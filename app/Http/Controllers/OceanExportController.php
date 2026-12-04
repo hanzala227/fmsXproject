@@ -448,7 +448,7 @@ class OceanExportController extends Controller
             $data['sal'] = $charge->sal ?: 'Sea'; 
             $data['mbl_no'] = $oceanExport->file_no; 
             $data['eq_bl_no'] = $charge->remark ?? ''; 
-            $data['remark'] = $charge->remark ?? false;
+            $data['remark'] = ($charge->remark && $charge->remark !== 'false') ? $charge->remark : '';
             $data['_selected'] = false;
 
             return (object) $data;
@@ -515,7 +515,7 @@ class OceanExportController extends Controller
                     'is_invoiced' => $c->is_invoiced,
                     'financial_date' => $c->invoice_date ? (is_string($c->invoice_date) ? $c->invoice_date : $c->invoice_date->format('Y-m-d')) : '',
                     'eq_bl_no' => $c->remark ?? '',
-                    'remark' => (bool)($c->remark ?? false),
+                    'remark' => ($c->remark && $c->remark !== 'false') ? $c->remark : '',
                     'mbl_no' => '',
                 ];
             })
@@ -1217,7 +1217,7 @@ class OceanExportController extends Controller
 
         $hblPresets = \App\Models\HblPrintPreset::where(function ($q) use ($shipment) {
             $q->where('company_id', $shipment->company_id)->orWhereNull('company_id');
-        })->orderByDesc('is_default')->orderBy('preset_name')->get();
+        })->orderByDesc('is_default')->orderByRaw('company_id IS NULL ASC')->orderBy('preset_name')->get();
 
         return view('ocean-export.hbl-print', compact('data', 'templates', 'shipment', 'hbl', 'hblIndex', 'hblPresets'));
     }

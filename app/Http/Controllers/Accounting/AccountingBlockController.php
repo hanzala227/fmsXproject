@@ -13,7 +13,7 @@ class AccountingBlockController extends Controller
     public function index()
     {
         $companyId = $this->getCompanyId(false);
-        $offices = Office::where('is_active', true)->orderBy('name')->get();
+        $offices = Office::forCurrentTenant($this->getCompanyId(false))->where('is_active', true)->orderBy('name')->get();
 
         // Get latest block/unblock status per office (including global/all offices) scoped to current company
         $latestRecords = $this->scopeTenant(AccountingBlockDate::query(), $companyId)

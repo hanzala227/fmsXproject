@@ -20,8 +20,8 @@ class GeneralLedgerController extends Controller
      */
     public function index()
     {
-        $offices = Office::where('is_active', true)->orderBy('name')->get();
         $companyId = $this->getCompanyId();
+        $offices = Office::forCurrentTenant($companyId)->where('is_active', true)->orderBy('name')->get();
         $glAccounts = $this->getGLAccounts($companyId);
 
         return view('accounting.general-ledger', compact('offices', 'glAccounts'));

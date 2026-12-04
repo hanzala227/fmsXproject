@@ -136,6 +136,38 @@ class TrackingController extends Controller
             $type = $request->type ?: 'container';
             $carrierCode = $request->carrier_code;
 
+            // Strict customer isolation: clients/customers can only sync their own shipments/containers
+            if ($currentUser && ($currentUser->role === 'client' || $currentUser->isCustomer())) {
+                $companyId = $currentUser->company_id;
+                $customerId = $currentUser->trade_partner_id;
+                $ownsTracking = false;
+
+                if ($companyId && $customerId) {
+                    $ownsOceanImport = \App\Models\OceanImport::where('company_id', $companyId)
+                        ->where(fn($q) => $q->where('dm_customer_id', $customerId)->orWhereHas('hbls', fn($h) => $h->where('customer_id', $customerId)))
+                        ->where(fn($q) => $q->whereRaw('UPPER(mbl_no) = ?', [$number])
+                            ->orWhereRaw('UPPER(file_no) = ?', [$number])
+                            ->orWhereHas('containers', fn($c) => $c->whereRaw('UPPER(container_no) = ?', [$number])))
+                        ->exists();
+
+                    $ownsOceanExport = !$ownsOceanImport && \App\Models\OceanExport::where('company_id', $companyId)
+                        ->where(fn($q) => $q->where('dm_customer_id', $customerId)->orWhereHas('hbls', fn($h) => $h->where('customer_id', $customerId)))
+                        ->where(fn($q) => $q->whereRaw('UPPER(mbl_no) = ?', [$number])
+                            ->orWhereRaw('UPPER(file_no) = ?', [$number])
+                            ->orWhereHas('containers', fn($c) => $c->whereRaw('UPPER(container_no) = ?', [$number])))
+                        ->exists();
+
+                    $ownsTracking = $ownsOceanImport || $ownsOceanExport;
+                }
+
+                if (!$ownsTracking) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Unauthorized: Tracking number does not belong to your shipments.',
+                    ], 403);
+                }
+            }
+
             $shipment = null;
             $options = [];
 

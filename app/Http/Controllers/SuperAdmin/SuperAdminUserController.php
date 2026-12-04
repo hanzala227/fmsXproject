@@ -172,7 +172,12 @@ class SuperAdminUserController extends Controller
             'status' => $validated['status'],
             'access_expiry' => $validated['access_expiry'] ?? null,
             'mfa_enabled' => $request->has('mfa_enabled'),
+            'email_verified_at' => now(),
         ]);
+
+        if (\Spatie\Permission\Models\Role::where('name', $user->role)->exists()) {
+            $user->syncRoles([$user->role]);
+        }
 
         if ($request->hasFile('profile_photo')) {
             $path = $request->file('profile_photo')->store('profile-photos', 'public');
@@ -186,7 +191,13 @@ class SuperAdminUserController extends Controller
         ]);
 
         return redirect()->route('super-admin.users.index')
-            ->with('success', 'User created successfully.');
+            ->with('success', 'User created successfully.')
+            ->with('created_credentials', [
+                'name' => $user->name,
+                'email' => $user->email,
+                'password' => $validated['password'],
+                'role' => $user->role,
+            ]);
     }
 
     /**

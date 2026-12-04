@@ -488,10 +488,14 @@ class AccountingLedgerService
 
                 // Booked USD at invoice rate
                 $appliedUSD_inv = $toUSD($appliedForeign, $invCurr, $invRate);
-                // Settled USD at payment rate
-                $appliedUSD_pay = $toUSD($appliedForeign, $pCurr, $pRate);
-                // Overpayment in USD
-                $overUSD = $toUSD($overForeign, $pCurr, $pRate);
+                // Settled USD at payment rate — tie strictly to $totalUSD ($cashUSD + $tdsUSD + $discUSD) to prevent 1-cent split-rounding drift
+                if ($overForeign <= 0.000001) {
+                    $appliedUSD_pay = $totalUSD;
+                    $overUSD = 0.0;
+                } else {
+                    $appliedUSD_pay = $toUSD($appliedForeign, $pCurr, $pRate);
+                    $overUSD = round($totalUSD - $appliedUSD_pay, 2);
+                }
 
                 if ($p->type === 'RECEIVED') {
                     // Clears AR_TRADE for applied portion at invoice rate
@@ -697,6 +701,12 @@ class AccountingLedgerService
             ->whereNull('journal_entries.deleted_at')
             ->where('journal_entries.status', '=', 'POSTED')
             ->where('journal_entries.entry_date', '<=', $periodTo)
+            ->where(function ($q) {
+                // Realized FX is already computed in USD from payments in Section 2;
+                // FX_ADJUSTMENT journals are stored in local currency for audit trail.
+                $q->whereNull('journal_entries.entry_type')
+                  ->orWhere('journal_entries.entry_type', '!=', 'FX_ADJUSTMENT');
+            })
             ->when($ignoreClosing, function ($q) {
                 $q->where(function ($sub) {
                     $sub->whereNull('journal_entries.entry_type')

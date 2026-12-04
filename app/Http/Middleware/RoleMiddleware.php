@@ -48,10 +48,11 @@ class RoleMiddleware
     protected function getDashboardUrl($user): string
     {
         return match ($user->role) {
-            'SuperAdmin' => route('super-admin.dashboard'),
-            'Customer'   => route('customer.dashboard'),
-            'client'     => route('client.index'),
-            default      => route('dashboard'),
+            'SuperAdmin'            => route('super-admin.dashboard'),
+            'Developer', 'Support'  => route('super-admin.support-center.my-tickets'),
+            'Customer'              => route('customer.dashboard'),
+            'client'                => route('client.index'),
+            default                 => route('dashboard'),
         };
     }
 }

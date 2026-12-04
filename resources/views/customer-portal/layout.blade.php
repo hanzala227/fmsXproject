@@ -49,10 +49,10 @@
     @stack('styles')
 </head>
 <body class="h-full font-sans antialiased text-[#333] bg-[#eef1f5]">
-    <div class="app-wrapper">
+    <div class="app-wrapper" style="display: flex; flex-direction: row; flex-wrap: nowrap; width: 100%; min-height: calc(100vh / 0.9); height: calc(100vh / 0.9); overflow: hidden;">
         @include('customer-portal.sidebar')
 
-        <div class="main-content-wrapper">
+        <div class="main-content-wrapper" style="display: flex; flex-direction: column; flex: 1; min-width: 0; overflow: hidden;">
             {{-- Mobile Overlay --}}
             <div onclick="document.body.classList.remove('sidebar-mobile-open')" class="fixed inset-0 bg-black/50 z-[1999] md:hidden hidden [.sidebar-mobile-open_&]:block cursor-pointer"></div>
 
@@ -80,7 +80,7 @@
                 </div>
             </header>
 
-            <main class="custom-scrollbar">
+            <main class="custom-scrollbar" style="flex: 1; overflow-y: auto; padding: 0; width: 100%;">
                 {{-- Flash Messages --}}
                 @if(session('success'))
                     <div style="margin: 12px 16px 0; padding: 10px 14px; background: #d1fae5; border: 1px solid #6ee7b7; border-radius: 4px; color: #065f46; font-size: 11px; display: flex; align-items: center; gap: 8px;">

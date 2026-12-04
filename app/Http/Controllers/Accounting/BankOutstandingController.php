@@ -13,7 +13,7 @@ class BankOutstandingController extends Controller
     public function index()
     {
         $companyId = $this->getCompanyId(false);
-        $offices = Office::where('is_active', true)->orderBy('code')->get();
+        $offices = Office::forCurrentTenant($this->getCompanyId(false))->where('is_active', true)->orderBy('code')->get();
         $bankNames = $this->scopeTenant(AccountingPayment::whereNull('clear_date')
             ->whereNull('void_date')
             ->whereNull('cancelled_at')

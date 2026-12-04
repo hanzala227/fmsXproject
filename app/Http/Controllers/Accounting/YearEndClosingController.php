@@ -18,7 +18,7 @@ class YearEndClosingController extends Controller
     public function index()
     {
         $companyId = $this->getCompanyId();
-        $offices = Office::where('is_active', true)->orderBy('name')->get();
+        $offices = Office::forCurrentTenant($companyId)->where('is_active', true)->orderBy('name')->get();
         $changeLog = YearEndClosing::where('company_id', $companyId)
             ->with(['office', 'creator'])
             ->orderByDesc('created_at')

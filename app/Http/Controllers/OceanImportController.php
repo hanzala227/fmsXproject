@@ -591,7 +591,7 @@ class OceanImportController extends Controller
             $data['sal'] = $charge->sal ?: 'Sea'; 
             $data['mbl_no'] = $oceanImport->file_no; 
             $data['eq_bl_no'] = $charge->remark ?? ''; 
-            $data['remark'] = $charge->remark ?? false;
+            $data['remark'] = ($charge->remark && $charge->remark !== 'false') ? $charge->remark : '';
             $data['_selected'] = false;
 
             return (object) $data;

@@ -21,7 +21,7 @@ class GeneralJournalController extends Controller
         $query = $this->applyFilters($query, $request);
         $entries = $query->orderByDesc('entry_date')->orderByDesc('id')->paginate(25);
 
-        $offices = Office::where('is_active', true)->orderBy('name')->get(['id', 'name', 'code']);
+        $offices = Office::forCurrentTenant($companyId)->where('is_active', true)->orderBy('name')->get(['id', 'name', 'code']);
 
         return view('accounting.general-journal', compact('entries', 'offices'));
     }

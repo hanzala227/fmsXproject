@@ -3050,9 +3050,14 @@
                             <table class="table-custom" style="font-size: 10px; width: 100%; border-collapse: collapse;">
                                 <thead>
                                     <tr style="background: #f1f3f6;">
-                                        <th style="padding: 4px 3px; width: 22px; text-align: center;">
-                                <input type="checkbox" @change="toggleAllCharges()" style="width: 13px; height: 13px; cursor: pointer; accent-color: #3b82f6;" title="Select All">
-                            </th>
+                                        <th style="padding: 4px 3px; width: 42px; text-align: center;">
+                                            <div style="display: flex; align-items: center; justify-content: center; gap: 4px;">
+                                                <button type="button" @click="addNewCharge" class="btn-tool-icon-blue" style="border:none; padding: 2px 4px; border-radius: 2px; cursor: pointer; display: inline-block;" title="Add Row">
+                                                    <i class="fa fa-plus"></i>
+                                                </button>
+                                                <input type="checkbox" @change="toggleAllCharges($event)" style="width: 13px; height: 13px; cursor: pointer; accent-color: #3b82f6;" title="Select All">
+                                            </div>
+                                        </th>
                                         <th style="padding: 4px 3px;">Party Type</th>
                                         <th style="padding: 4px 3px;">Party Name</th>
                                         <th style="padding: 4px 3px;">SAL</th>
@@ -3069,18 +3074,19 @@
                                         <th style="padding: 4px 3px;">L.Amnt</th>
                                         <th style="padding: 4px 3px;">Inv/Dr/Cr/No</th>
                                         <th style="padding: 4px 3px;">Remark</th>
-                                        <th style="padding: 4px 3px; width: 22px; text-align: center;">
-                                <button type="button" @click="addNewCharge" class="btn-tool-icon-blue" style="border:none; padding: 2px 4px; border-radius: 2px; cursor: pointer; display: inline-block;" title="Add Row">
-                                    <i class="fa fa-plus"></i>
-                                </button>
-                            </th>
+                                        <th style="padding: 4px 3px; width: 22px; text-align: center;"></th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     <template x-for="(charge, idx) in chargesList" :key="idx">
                                         <tr x-show="shouldShowChargeRow(charge)" :class="{ 'bg-blue-50': charge._selected }">
                                             <td style="padding: 3px 2px; text-align: center;">
-                                                <input type="checkbox" x-model="charge._selected" style="width: 13px; height: 13px; cursor: pointer; accent-color: #3b82f6; display: block; margin: 0 auto;" title="Select for Invoicing">
+                                                <template x-if="!(charge.is_invoiced || (charge.inv_no && charge.inv_no.trim() !== '' && charge.inv_no !== '-'))">
+                                                    <input type="checkbox" x-model="charge._selected" style="width: 13px; height: 13px; cursor: pointer; accent-color: #3b82f6; display: block; margin: 0 auto;" title="Select for Invoicing">
+                                                </template>
+                                                <template x-if="charge.is_invoiced || (charge.inv_no && charge.inv_no.trim() !== '' && charge.inv_no !== '-')">
+                                                    <i class="fa fa-lock" style="color: #94a3b8; font-size: 11px; cursor: not-allowed; display: block; margin: 0 auto;" :title="'Already Invoiced (' + (charge.inv_no || 'Locked') + ')'"></i>
+                                                </template>
                                                 <input type="hidden" :name="'charges[' + idx + '][id]'" :value="charge.id">
                                             </td>
                                             <td style="padding: 3px 2px;">

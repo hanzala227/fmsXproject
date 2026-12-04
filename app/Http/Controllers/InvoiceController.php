@@ -201,7 +201,7 @@ class InvoiceController extends Controller
     {
         $tradePartners = TradePartner::all();
         $currencies = Currency::all();
-        $offices = Office::where('is_active', true)->get();
+        $offices = Office::forCurrentTenant($this->getCompanyId(false))->where('is_active', true)->get();
         $companyId = $this->getCompanyId(false);
         $users = $this->scopeTenant(User::query(), $companyId)->orderBy('name')->get();
         $defaultType = $request->input('type', 'AR');
@@ -1169,7 +1169,7 @@ class InvoiceController extends Controller
         $invoice->load(['lines', 'documents.uploader']);
         $tradePartners = TradePartner::all();
         $currencies = Currency::all();
-        $offices = Office::where('is_active', true)->get();
+        $offices = Office::forCurrentTenant($this->getCompanyId(false))->where('is_active', true)->get();
         $companyId = $this->getCompanyId(false);
         $users = $this->scopeTenant(User::query(), $companyId)->orderBy('name')->get();
         $originalInvoices = $this->scopeTenant(Invoice::query(), $companyId)
@@ -1432,7 +1432,7 @@ class InvoiceController extends Controller
         $invoice->load(['billTo', 'currency', 'office', 'issuer', 'lines']);
         $tradePartners = TradePartner::all();
         $currencies = Currency::all();
-        $offices = Office::where('is_active', true)->get();
+        $offices = Office::forCurrentTenant($this->getCompanyId(false))->where('is_active', true)->get();
         $companyId = $this->getCompanyId(false);
         $users = $this->scopeTenant(User::query(), $companyId)->orderBy('name')->get();
 

@@ -1,5 +1,5 @@
 <!-- Global Searchable Select Enhancement Component -->
-<style>
+<style id="fms-ss-global-styles">
     /* Styling for the custom searchable dropdown wrapper */
     .fms-searchable-select-wrapper {
         position: relative !important;
@@ -656,6 +656,7 @@ if (search.length > 0 && search.length < 2) {
 
     // Scan and enhance all selects
     window.enhanceAllSelects = function(root) {
+        if (!document.getElementById('fms-ss-global-styles') || document.querySelector('.fx-sidebar') || window.location.pathname.startsWith('/super-admin')) return;
         const container = root || document.body;
         if (!container) return;
         const selects = container.querySelectorAll('select:not([multiple]):not(.no-search)');

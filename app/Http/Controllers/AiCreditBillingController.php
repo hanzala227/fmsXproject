@@ -6,7 +6,7 @@ use App\Models\Company;
 use App\Models\CompanyAiCreditTransaction;
 use App\Models\FrexoAiCreditSetting;
 use App\Services\FrexoAiCreditService;
-use App\Services\StripePaymentService;
+use App\Services\PaddlePaymentService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
@@ -16,7 +16,7 @@ class AiCreditBillingController extends Controller
     /**
      * Display tenant AI Credits & Billing dashboard in ERP Settings.
      */
-    public function index(Request $request, StripePaymentService $stripeService)
+    public function index(Request $request, PaddlePaymentService $paddleService)
     {
         $user = Auth::user();
         if (!$user || !$user->company_id) {
@@ -63,9 +63,9 @@ class AiCreditBillingController extends Controller
             return $pkg;
         })->toArray();
 
-        // Check if real Stripe is configured
-        $stripeConfigured = $stripeService->isConfigured();
-        $stripePublishableKey = $stripeService->getPublishableKey();
+        $paddleConfigured = $paddleService->isConfigured();
+        $paddleClientToken = $paddleService->getClientToken();
+        $paddleEnv = $paddleService->getEnvironment();
 
         return view('settings.ai-credits', compact(
             'company',
@@ -77,20 +77,21 @@ class AiCreditBillingController extends Controller
             'transactions',
             'packages',
             'creditSettings',
-            'stripeConfigured',
-            'stripePublishableKey'
+            'paddleConfigured',
+            'paddleClientToken',
+            'paddleEnv'
         ));
     }
 
     /**
      * Process credit card payment.
-     * When Stripe keys are configured in .env: Redirects to official Stripe Checkout Session.
-     * When Stripe keys are NOT configured: Falls back to Developer Sandbox simulation.
+     * When Paddle API keys are configured in .env: Redirects to Paddle Billing Checkout.
+     * When Paddle keys are NOT configured: Falls back to Developer Sandbox simulation.
      */
     public function createCheckout(
         Request $request,
         FrexoAiCreditService $creditService,
-        StripePaymentService $stripeService
+        PaddlePaymentService $paddleService
     ) {
         $user = Auth::user();
         if (!$user || !$user->company_id) {
@@ -131,10 +132,10 @@ class AiCreditBillingController extends Controller
         }
 
         // =========================================================================
-        // CASE 1: REAL STRIPE IS CONFIGURED (Production Live / Test with API keys)
+        // CASE 1: REAL PADDLE IS CONFIGURED (Production Live / Sandbox with API key)
         // =========================================================================
-        if ($stripeService->isConfigured()) {
-            $sessionResult = $stripeService->createCheckoutSession(
+        if ($paddleService->isConfigured()) {
+            $txResult = $paddleService->createCheckoutTransaction(
                 $company,
                 $user,
                 $packageId ?: 'custom',
@@ -143,15 +144,15 @@ class AiCreditBillingController extends Controller
                 $amountUsd
             );
 
-            if ($sessionResult['success'] && !empty($sessionResult['url'])) {
-                return redirect()->away($sessionResult['url']);
+            if ($txResult['success'] && !empty($txResult['url'])) {
+                return redirect()->away($txResult['url']);
             }
 
-            return back()->with('error', $sessionResult['message'] ?? 'Unable to initialize Stripe Checkout Session. Please try again.');
+            return back()->with('error', $txResult['message'] ?? 'Unable to initialize Paddle Checkout. Please try again.');
         }
 
         // =========================================================================
-        // CASE 2: DEVELOPER SANDBOX SIMULATION (Fallback when no STRIPE_SECRET in .env)
+        // CASE 2: DEVELOPER SANDBOX SIMULATION (Fallback when no PADDLE_API_KEY in .env)
         // =========================================================================
         $validated = $request->validate([
             'cardholder_name' => ['required', 'string', 'min:3', 'max:100'],
@@ -204,7 +205,7 @@ class AiCreditBillingController extends Controller
             "Developer Test API Payment (Visa •••• {$last4}) - $" . number_format($amountUsd, 2) . " USD",
             'RECHARGE',
             [
-                'gateway' => 'stripe_developer_sandbox',
+                'gateway' => 'paddle_developer_sandbox',
                 'charge_id' => $chargeId,
                 'payment_intent' => $paymentIntentId,
                 'cardholder_name' => $validated['cardholder_name'],
@@ -213,27 +214,27 @@ class AiCreditBillingController extends Controller
                 'amount_paid' => $amountUsd,
                 'currency' => 'USD',
                 'status' => 'succeeded',
-                'notice' => 'Processed via Developer Sandbox simulation. Configure STRIPE_SECRET in .env for live Stripe payments.',
+                'notice' => 'Processed via Developer Sandbox simulation. Configure PADDLE_API_KEY in .env for live Paddle payments.',
             ]
         );
 
         return redirect()->route('settings.ai-credits')->with(
             'success',
-            "[SANDBOX MODE] Payment Simulated! Charged $" . number_format($amountUsd, 2) . " USD. Added " . number_format($creditsToRecharge) . " credits. (Add STRIPE_SECRET in .env for official Stripe Checkout)."
+            "[SANDBOX MODE] Payment Simulated! Charged $" . number_format($amountUsd, 2) . " USD. Added " . number_format($creditsToRecharge) . " credits. (Add PADDLE_API_KEY in .env for official Paddle Checkout)."
         );
     }
 
     /**
-     * Handle return from official Stripe Checkout Session.
+     * Handle return from official Paddle Billing Checkout.
      */
-    public function callback(Request $request, StripePaymentService $stripeService)
+    public function callback(Request $request, PaddlePaymentService $paddleService)
     {
-        $sessionId = $request->query('session_id');
-        if (!$sessionId) {
-            return redirect()->route('settings.ai-credits')->with('error', 'No checkout session ID provided.');
+        $transactionId = $request->query('_ptxn') ?? $request->query('transaction_id');
+        if (!$transactionId) {
+            return redirect()->route('settings.ai-credits')->with('error', 'No checkout transaction ID provided.');
         }
 
-        $fulfillment = $stripeService->verifyAndFulfillSession($sessionId);
+        $fulfillment = $paddleService->verifyAndFulfillTransaction($transactionId);
 
         if ($fulfillment['success']) {
             return redirect()->route('settings.ai-credits')->with('success', $fulfillment['message']);

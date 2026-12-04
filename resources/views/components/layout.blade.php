@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="turbo-cache-control" content="no-cache">
+    <meta name="turbo-visit-control" content="reload">
     <title>FreightX</title>
     <link href="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/css/tom-select.css" rel="stylesheet">
     
@@ -299,11 +300,11 @@
 <body class="h-full font-sans antialiased text-[#333] bg-[#eef1f5]">
     <script>window.__turbo_tracking_listeners = true;</script>
     @include('components.global-preloader')
-    <div class="app-wrapper">
+    <div class="app-wrapper" style="display: flex; flex-direction: row; flex-wrap: nowrap; width: 100%; max-width: 100%; min-height: calc(100vh / 0.9); height: calc(100vh / 0.9); overflow: hidden;">
         <!-- Sidebar -->
         <x-sidebar :type="$type ?? 'admin'" />
 
-        <div class="main-content-wrapper">
+        <div class="main-content-wrapper" style="display: flex; flex-direction: column; flex: 1; min-width: 0; max-width: 100%; overflow: hidden;">
             <!-- Mobile Overlay -->
             <div onclick="document.body.classList.remove('sidebar-mobile-open')" class="fixed inset-0 bg-black/50 z-[1999] md:hidden transition-opacity cursor-pointer hidden [.sidebar-mobile-open_&]:block"></div>
             
@@ -311,7 +312,7 @@
             <x-navbar :type="$type ?? 'admin'" />
 
             <!-- Content Area -->
-            <main class="custom-scrollbar focus:outline-none">
+            <main class="custom-scrollbar focus:outline-none" style="flex: 1; overflow-y: auto; overflow-x: visible; padding: 0; width: 100%; max-width: 100%;">
                 {{ $slot }}
             </main>
         </div>

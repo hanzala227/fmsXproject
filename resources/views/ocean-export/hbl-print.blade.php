@@ -52,7 +52,10 @@ body { background:#e2e8f0; font-family:-apple-system, BlinkMacSystemFont, "Segoe
     padding:4px 8px; border-radius:4px; display:inline-flex; align-items:center; gap:5px;
 }
 
-.page-wrapper { margin:76px auto 32px; position:relative; }
+.page-wrapper { margin:{{ request()->boolean('embed') ? '16px auto' : '76px auto 32px' }}; position:relative; }
+@if(request()->boolean('embed'))
+.hbl-case-layer { display: none !important; }
+@endif
 
 /* Per-input dedicated case-conversion controls */
 .hbl-case-layer {
@@ -251,7 +254,7 @@ body.stationery-text-mode .template-container > div {
 </head>
 <body>
 
-@if(!request('pdf'))
+@if(!request('pdf') && !request('embed'))
 <div class="toolbar" id="toolbar">
   <a href="/ocean-export/{{ $shipment->id }}/edit" class="btn-nav btn-secondary" title="Return to Ocean Export Shipment">
     <i class="fa fa-arrow-left"></i> Back
@@ -641,7 +644,7 @@ let selectedAlignFieldEl = null;
 
 function getActiveTemplateKey() {
     const sel = document.getElementById('templateSelect');
-    return sel ? sel.value : 'silk_container';
+    return sel ? sel.value : @json($selectedTpl ?: ($templates[0]['key'] ?? 'silk_container'));
 }
 
 function populatePresetDropdown(templateKey) {
@@ -683,7 +686,7 @@ function applySelectedPreset(presetId) {
 function applyCalibrationTransform() {
     const activeContainer = document.querySelector('.template-container.active');
     if (!activeContainer) return;
-    const sheet = activeContainer.firstElementChild;
+    const sheet = Array.from(activeContainer.children).find(el => el.tagName !== 'STYLE' && el.tagName !== 'SCRIPT');
     if (sheet) {
         const scale = (currentAlignState.scale_pct || 100) / 100;
         const x = currentAlignState.offset_x_mm || 0;
@@ -852,8 +855,52 @@ window.addEventListener('resize', () => {
     requestAnimationFrame(renderCaseControls);
 });
 
+function notifyParentTemplateFields() {
+    if (window.parent === window) return;
+    const activeContainer = document.querySelector('.template-container.active');
+    if (!activeContainer) return;
+    const fields = getEditableFields(activeContainer)
+        .filter(el => !!el.id)
+        .map(el => ({ id: el.id, label: el.id.replace(/[_-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) }));
+    window.parent.postMessage({ type: 'hbl-align-fields', fields }, window.location.origin);
+}
+
+window.applyAlignPreview = function({ templateKey, offsetX, offsetY, scalePct, fieldOffsets }) {
+    if (templateKey) {
+        document.querySelectorAll('.template-container').forEach(el => el.classList.remove('active'));
+        const activeEl = document.getElementById('tpl-' + templateKey);
+        if (activeEl) activeEl.classList.add('active');
+        notifyParentTemplateFields();
+    }
+    currentAlignState = {
+        ...currentAlignState,
+        offset_x_mm: Number(offsetX || 0),
+        offset_y_mm: Number(offsetY || 0),
+        scale_pct: Number(scalePct || 100),
+        field_offsets: fieldOffsets ? JSON.parse(JSON.stringify(fieldOffsets)) : (currentAlignState.field_offsets || {}),
+    };
+    applyCalibrationTransform();
+};
+
+window.addEventListener('message', (event) => {
+    if (event.origin !== window.location.origin || !event.data || event.data.type !== 'hbl-align-preview') return;
+    window.applyAlignPreview(event.data);
+});
+
 document.addEventListener('DOMContentLoaded', () => {
-    switchTemplate(document.getElementById('templateSelect').value);
+    const initialTpl = document.getElementById('templateSelect')?.value || @json(request('template', $templates[0]['key'] ?? 'silk_container'));
+    switchTemplate(initialTpl);
+    notifyParentTemplateFields();
+    if (window.parent !== window) {
+        document.querySelectorAll('.template-container').forEach(c => {
+            getEditableFields(c).forEach(el => {
+                if (!el.id) return;
+                el.addEventListener('focus', () => {
+                    window.parent.postMessage({ type: 'hbl-align-field-selected', fieldId: el.id }, window.location.origin);
+                });
+            });
+        });
+    }
 });
 </script>
 </body>

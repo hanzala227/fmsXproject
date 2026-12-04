@@ -10,8 +10,8 @@ class SuperAdmin
 {
     public function handle(Request $request, Closure $next): Response
     {
-        if (!auth()->check() || !auth()->user()->isSuperAdmin()) {
-            abort(403, 'Unauthorized. Super Admin access required.');
+        if (!auth()->check() || !auth()->user()->isInternalStaff()) {
+            abort(403, 'Unauthorized. Internal portal access required.');
         }
 
         return $next($request);

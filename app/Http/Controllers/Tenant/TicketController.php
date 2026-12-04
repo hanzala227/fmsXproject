@@ -67,7 +67,11 @@ class TicketController extends Controller
             abort(403);
         }
         
-        $ticket->load(['messages.user', 'attachments']);
+        $ticket->load([
+            'messages' => fn($q) => $q->orderBy('created_at'),
+            'messages.user',
+            'attachments',
+        ]);
         return view('support.tickets.show', compact('ticket'));
     }
 

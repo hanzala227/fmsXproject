@@ -90,7 +90,10 @@ class CompanyController extends Controller
      */
     public function create()
     {
-        $permissionsGrouped = \Spatie\Permission\Models\Permission::orderBy('module_name')->get()->groupBy('module_name');
+        $permissionsGrouped = \Spatie\Permission\Models\Permission::where('name', 'not like', 'superadmin.%')
+            ->orderBy('module_name')
+            ->get()
+            ->groupBy('module_name');
         $timezones = \App\Services\TimezoneService::getTimezones();
         return view('super-admin.companies.form', [
             'company' => null,
@@ -185,7 +188,10 @@ class CompanyController extends Controller
     public function edit(Company $company)
     {
         $adminUser = $company->users()->orderBy('id')->first();
-        $permissionsGrouped = \Spatie\Permission\Models\Permission::orderBy('module_name')->get()->groupBy('module_name');
+        $permissionsGrouped = \Spatie\Permission\Models\Permission::where('name', 'not like', 'superadmin.%')
+            ->orderBy('module_name')
+            ->get()
+            ->groupBy('module_name');
         
         $companyPermissions = [];
         if ($adminUser) {

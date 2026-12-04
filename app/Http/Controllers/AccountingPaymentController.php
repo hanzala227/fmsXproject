@@ -399,7 +399,7 @@ class AccountingPaymentController extends Controller
         $companyId = $this->getCompanyId(false);
         $tradePartners = $this->scopeTenant(TradePartner::query(), $companyId)->orderBy('name')->get();
         $currencies = Currency::all();
-        $offices = Office::where('is_active', true)->orderBy('name')->get();
+        $offices = Office::forCurrentTenant($this->getCompanyId(false))->where('is_active', true)->orderBy('name')->get();
         
         // Filter invoices based on payment type and status
         $invoiceType = $type === 'RECEIVED' ? 'AR' : 'AP';
@@ -620,7 +620,7 @@ class AccountingPaymentController extends Controller
         $companyId = $this->getCompanyId(false);
         $tradePartners = $this->scopeTenant(TradePartner::query(), $companyId)->orderBy('name')->get();
         $currencies = Currency::all();
-        $offices = Office::where('is_active', true)->orderBy('name')->get();
+        $offices = Office::forCurrentTenant($this->getCompanyId(false))->where('is_active', true)->orderBy('name')->get();
 
         $invoiceType = $payment->type === 'MADE' ? 'AP' : 'AR';
         $selectedInvoiceId = $payment->invoice_id;

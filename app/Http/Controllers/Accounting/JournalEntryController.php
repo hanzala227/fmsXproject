@@ -346,7 +346,8 @@ class JournalEntryController extends Controller
             return response()->json(['success' => false, 'message' => 'Unauthorized: Only an Administrator can approve journal entries.'], 403);
         }
 
-        $entry = AccountingJournal::findOrFail($id);
+        $companyId = $this->getCompanyId(true);
+        $entry = $this->scopeTenant(AccountingJournal::query(), $companyId)->findOrFail($id);
         $entry->update([
             'status' => 'POSTED',
         ]);

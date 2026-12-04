@@ -259,7 +259,7 @@ class AirImportController extends Controller
             $data['sal'] = $charge->sal ?: 'Air'; 
             $data['mbl_no'] = $airImport->file_no; 
             $data['eq_bl_no'] = $charge->remark ?? ''; 
-            $data['remark'] = $charge->remark ?? false;
+            $data['remark'] = ($charge->remark && $charge->remark !== 'false') ? $charge->remark : '';
             $data['_selected'] = false;
 
             return (object) $data;

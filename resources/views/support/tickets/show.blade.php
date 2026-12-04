@@ -82,6 +82,60 @@
             @endif
         </div>
 
+        {{-- Conversation / Messages Thread --}}
+        <div style="background: #fff; border-radius: 8px; border: 1px solid #e2e8f0; box-shadow: 0 1px 3px rgba(0,0,0,0.05); margin-top: 20px; overflow: hidden;">
+            <div style="padding: 16px 24px; border-bottom: 1px solid #e2e8f0; background: #f8fafc; display: flex; justify-content: space-between; align-items: center;">
+                <h4 style="margin: 0; font-size: 13px; font-weight: 700; color: #0f172a;">
+                    <i class="fa fa-comments-o" style="color: #3b82f6; margin-right: 6px;"></i> Conversation ({{ $ticket->messages->count() }})
+                </h4>
+            </div>
+
+            <div style="padding: 20px 24px; display: flex; flex-direction: column; gap: 14px;">
+                @if(session('success'))
+                    <div style="background: #dcfce7; border: 1px solid #86efac; color: #166534; padding: 10px 14px; border-radius: 6px; font-size: 12.5px;">
+                        <i class="fa fa-check-circle"></i> {{ session('success') }}
+                    </div>
+                @endif
+
+                @forelse($ticket->messages as $msg)
+                    @php
+                        $isSupport = $msg->user && $msg->user->isSuperAdmin();
+                    @endphp
+                    <div style="padding: 14px 16px; border-radius: 8px; border: 1px solid {{ $isSupport ? '#bfdbfe' : '#e2e8f0' }}; background: {{ $isSupport ? '#eff6ff' : '#f8fafc' }};">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px;">
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <strong style="font-size: 12.5px; color: #0f172a;">{{ $msg->user->name ?? 'Support Team' }}</strong>
+                                @if($isSupport)
+                                    <span style="background: #2563eb; color: #fff; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 10px; text-transform: uppercase;">Support / Admin</span>
+                                @else
+                                    <span style="background: #e2e8f0; color: #475569; font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 10px;">You</span>
+                                @endif
+                            </div>
+                            <span style="font-size: 11px; color: #64748b;">{{ $msg->created_at?->format('d M, Y h:i A') }}</span>
+                        </div>
+                        <div style="font-size: 13px; color: #1e293b; line-height: 1.55;">
+                            {!! nl2br(e($msg->message)) !!}
+                        </div>
+                    </div>
+                @empty
+                    <div style="text-align: center; padding: 20px; color: #94a3b8; font-size: 13px;">
+                        No replies yet. Support replies will appear here.
+                    </div>
+                @endforelse
+
+                <form action="{{ route('support.tickets.message', $ticket->id) }}" method="POST" style="margin-top: 8px; border-top: 1px solid #e2e8f0; padding-top: 16px;">
+                    @csrf
+                    <label style="display: block; font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 6px;">Add Reply</label>
+                    <textarea name="message" rows="3" required placeholder="Write a message to Support..." style="width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; box-sizing: border-box;"></textarea>
+                    <div style="display: flex; justify-content: flex-end; margin-top: 10px;">
+                        <button type="submit" style="background: #2563eb; color: #fff; border: none; padding: 8px 18px; border-radius: 6px; font-size: 12.5px; font-weight: 600; cursor: pointer;">
+                            <i class="fa fa-paper-plane"></i> Send Message
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
     </div>
 </div>
 </x-layout>

@@ -40,7 +40,7 @@
                 <input type="text" name="search" class="input-inline" style="width:180px;"
                        placeholder="Quote no / commodity" value="{{ request('search') }}">
 
-                <select name="status" class="input-inline">
+                <select name="status" class="input-inline no-search">
                     <option value="">All Status</option>
                     @foreach($statuses as $s)
                         <option value="{{ $s }}" @selected(request('status') === $s)>{{ $s }}</option>

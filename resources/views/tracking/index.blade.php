@@ -830,9 +830,9 @@
     <!-- Add Manual Event Note Modal -->
     <div x-show="showManualModal" 
          x-cloak
-         style="position: fixed; inset: 0; background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(2px); z-index: 100000; display: flex; align-items: center; justify-content: center;"
+         style="position: fixed; inset: 0; background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(2px); z-index: 100000; overflow-y: auto;"
          @keydown.escape.window="showManualModal = false">
-        
+        <div style="min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 24px;">
         <div @click.away="showManualModal = false"
              style="background: #ffffff; border-radius: 12px; width: 440px; max-width: 94vw; box-shadow: 0 20px 40px rgba(0,0,0,0.25); overflow: hidden;">
             
@@ -878,6 +878,7 @@
                     <button type="button" @click="submitManualEvent()" style="padding: 8px 18px; background: #2563eb; border: none; border-radius: 6px; font-size: 12px; font-weight: 700; color: #ffffff; cursor: pointer;">Save Event</button>
                 </div>
             </div>
+        </div>
         </div>
     </div>
 </div>

@@ -141,7 +141,7 @@ class CargoImpGenerator
                 $hblNo = strtoupper(self::sanitize($hbl->hawb_no ?: ('HBL' . $hbl->id)));
                 $hblPieces = (int) ($hbl->pkg_qty ?: 1);
                 $hblWeight = (float) ($hbl->gross_weight ?: 50.0);
-                $hblDesc = strtoupper(substr(self::sanitize($hbl->nature_of_goods ?: 'GENERAL CARGO'), 0, 15));
+                $hblDesc = strtoupper(substr(self::sanitize($hbl->description ?: ($hbl->commodity ?: 'GENERAL CARGO')), 0, 15));
 
                 $lines[] = "HBS/{$hblNo}/{$origin}{$dest}/{$hblPieces}/K" . number_format($hblWeight, 1, '.', '') . "/{$hblDesc}";
 
