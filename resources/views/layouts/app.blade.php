@@ -16,7 +16,7 @@
         <script src="{{ asset('js/safe-toast.js') }}"></script>
         <style>
             html {
-                zoom: 90%;
+                zoom: 100%;
                 -moz-transform: scale(0.9);
                 -moz-transform-origin: top left;
             }

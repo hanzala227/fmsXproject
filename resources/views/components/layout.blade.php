@@ -22,7 +22,7 @@
         * { box-sizing: border-box; }
         .turbo-progress-bar, #nprogress, .pace { display: none !important; opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; height: 0 !important; width: 0 !important; }
         html {
-            zoom: 90%;
+            zoom: 100%;
             -moz-transform: scale(0.9);
             -moz-transform-origin: top left;
         }

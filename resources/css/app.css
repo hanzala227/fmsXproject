@@ -7,7 +7,7 @@
    Scales down the entire ERP application interface to 90% for high-density layout
    ========================================================================== */
 html {
-    zoom: 90%;
+    zoom: 100%;
     -moz-transform: scale(0.9);
     -moz-transform-origin: top left;
 }

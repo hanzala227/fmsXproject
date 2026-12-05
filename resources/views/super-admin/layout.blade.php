@@ -16,7 +16,7 @@
         [x-cloak] { display: none !important; }
         * { box-sizing: border-box; }
         html {
-            zoom: 90%;
+            zoom: 100%;
             -moz-transform: scale(0.9);
             -moz-transform-origin: top left;
         }
