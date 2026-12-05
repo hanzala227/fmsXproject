@@ -10,6 +10,7 @@ html {
     zoom: 100%;
     -moz-transform: scale(0.9);
     -moz-transform-origin: top left;
+    margin-bottom: 10%;
 }
 
 @media print {

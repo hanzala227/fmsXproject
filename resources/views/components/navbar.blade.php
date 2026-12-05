@@ -225,9 +225,10 @@
 
     @if($type === 'admin')
     <!-- Center: Desktop Global Command Palette & Search Bar (hidden on mobile) -->
-    <div class="hidden sm:flex absolute left-1/2 -translate-x-1/2 items-center z-[1002]"
+    <!-- NOTE: sits in normal flex flow (not absolute) so it can never overlap the right-side icons -->
+    <div class="hidden sm:flex flex-1 items-center justify-center min-w-0 px-1 sm:px-2 z-[1002] relative"
          @click.away="openDropdown = false; moduleOpen = false">
-        <div class="flex items-center bg-gray-50 border border-gray-300 rounded-lg px-3 h-[40px] focus-within:ring-2 focus-within:ring-gray-300 focus-within:border-gray-400 transition-all relative w-[420px] lg:w-[560px]">
+        <div class="flex items-center bg-gray-50 border border-gray-300 rounded-lg px-3 h-[40px] focus-within:ring-2 focus-within:ring-gray-300 focus-within:border-gray-400 transition-all relative w-full max-w-[440px] min-w-0">
             <!-- Module Dropdown Selector -->
             <div class="relative flex items-center h-full border-r border-gray-300 pr-2 mr-2 cursor-pointer select-none flex-shrink-0" @click.stop="moduleOpen = !moduleOpen">
                 <span class="text-[13px] font-bold text-gray-600 whitespace-nowrap" x-text="selectedModule"></span>
@@ -274,14 +275,14 @@
              x-transition:enter="transition ease-out duration-100"
              x-transition:enter-start="opacity-0 translate-y-1"
              x-transition:enter-end="opacity-100 translate-y-0"
-             class="absolute left-0 top-[calc(100%+8px)] w-[460px] max-w-[90vw] bg-white border border-gray-200 shadow-2xl rounded-lg py-2 z-[10000] max-h-[60vh] overflow-y-auto">
+             class="absolute left-1/2 -translate-x-1/2 top-[calc(100%+8px)] w-[460px] max-w-[90vw] bg-white border border-gray-200 shadow-2xl rounded-lg py-2 z-[10000] max-h-[60vh] overflow-y-auto">
             @include('partials.search-dropdown-results')
         </div>
     </div>
     @endif
 
     <!-- Right: Menus -->
-    <div class="flex items-center space-x-1.5 sm:space-x-3 flex-shrink-0 justify-end">
+    <div class="flex items-center space-x-1.5 sm:space-x-3 flex-shrink-0 justify-end relative z-[1003] pl-1">
         @if($type === 'admin')
         <!-- Mobile Search Trigger Button (sm:hidden) -->
         <button type="button" 
