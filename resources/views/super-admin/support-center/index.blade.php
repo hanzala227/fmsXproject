@@ -74,7 +74,7 @@
     @endif
 
     @if(session('success'))
-    <div style="background: #dcfce7; color: #166534; padding: 12px 16px; border-radius: 4px; margin-bottom: 20px; font-size: 13px; display: flex; justify-content: space-between; align-items: center;">
+    <div style="display: none; background: #dcfce7; color: #166534; padding: 12px 16px; border-radius: 4px; margin-bottom: 20px; font-size: 13px; justify-content: space-between; align-items: center;">
         <div><i class="fa fa-check-circle" style="margin-right: 6px;"></i> {{ session('success') }}</div>
         <button onclick="this.parentElement.style.display='none'" style="background: none; border: none; color: #166534; cursor: pointer;"><i class="fa fa-times"></i></button>
     </div>

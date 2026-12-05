@@ -91,7 +91,7 @@
 
     {{-- Flash Notifications --}}
     @if(session('success'))
-    <div style="margin-bottom: 20px; padding: 12px 18px; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; color: #065f46; font-size: 13px; display: flex; align-items: center; justify-content: space-between; box-shadow: 0 1px 2px rgba(0,0,0,0.02);">
+    <div style="display: none; margin-bottom: 20px; padding: 12px 18px; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; color: #065f46; font-size: 13px; align-items: center; justify-content: space-between; box-shadow: 0 1px 2px rgba(0,0,0,0.02);">
         <div style="display: flex; align-items: center; gap: 8px;">
             <i class="fa fa-check-circle" style="font-size: 16px; color: #10b981;"></i>
             <span>{{ session('success') }}</span>

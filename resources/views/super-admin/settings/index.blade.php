@@ -27,7 +27,7 @@
 
     {{-- Alert Messages --}}
     @if(session('success'))
-    <div style="background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; padding: 12px 16px; border-radius: 8px; margin-bottom: 20px; font-size: 13px; font-weight: 500; display: flex; align-items: center; gap: 10px;">
+    <div style="display: none; background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; padding: 12px 16px; border-radius: 8px; margin-bottom: 20px; font-size: 13px; font-weight: 500; align-items: center; gap: 10px;">
         <i class="fa fa-check-circle" style="color: #059669; font-size: 16px;"></i>
         <span>{{ session('success') }}</span>
     </div>

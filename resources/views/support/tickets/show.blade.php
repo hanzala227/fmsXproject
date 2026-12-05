@@ -92,7 +92,7 @@
 
             <div style="padding: 20px 24px; display: flex; flex-direction: column; gap: 14px;">
                 @if(session('success'))
-                    <div style="background: #dcfce7; border: 1px solid #86efac; color: #166534; padding: 10px 14px; border-radius: 6px; font-size: 12.5px;">
+                    <div style="display: none; background: #dcfce7; border: 1px solid #86efac; color: #166534; padding: 10px 14px; border-radius: 6px; font-size: 12.5px;">
                         <i class="fa fa-check-circle"></i> {{ session('success') }}
                     </div>
                 @endif

@@ -32,7 +32,7 @@
     </div>
 
     @if(session('success'))
-        <div style="margin-bottom: 20px; padding: 12px 16px; background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; border-radius: 6px; font-size: 13px; display: flex; align-items: center; justify-content: space-between;">
+        <div style="display: none; margin-bottom: 20px; padding: 12px 16px; background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; border-radius: 6px; font-size: 13px; align-items: center; justify-content: space-between;">
             <div style="display: flex; align-items: center; gap: 8px;">
                 <i class="fa fa-check-circle" style="font-size: 16px;"></i>
                 <span>{{ session('success') }}</span>

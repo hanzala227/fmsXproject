@@ -28,7 +28,7 @@
 
     {{-- Session Flash Notifications --}}
     @if(session('success'))
-    <div style="margin-bottom: 16px; padding: 10px 14px; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 6px; color: #065f46; font-size: 12px; display: flex; align-items: center; justify-content: space-between;">
+    <div style="display: none; margin-bottom: 16px; padding: 10px 14px; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 6px; color: #065f46; font-size: 12px; align-items: center; justify-content: space-between;">
         <span><i class="fa fa-check-circle" style="margin-right: 6px;"></i> {{ session('success') }}</span>
         <button onclick="this.parentElement.remove()" style="background: none; border: none; color: #065f46; cursor: pointer;"><i class="fa fa-times"></i></button>
     </div>

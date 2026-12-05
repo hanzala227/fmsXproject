@@ -1,7 +1,7 @@
 @extends('super-admin.layout')
 
 @section('content')
-<div style="padding: 16px 20px; width: 100%;">
+<div style="padding: 16px 20px 100px; width: 100%;">
     {{-- Page Header --}}
     <div style="margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between;">
         <div>
