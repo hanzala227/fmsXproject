@@ -222,10 +222,14 @@
 
             printQuotation() {
                 this.ToolsOpen = false;
-                if (this.saved && this.q && this.q.id) {
-                    window.open('/sales/quotations/' + this.q.id + '/print', '_blank');
+                if (this.saved && this.editId) {
+                    window.open('/sales/quotations/' + this.editId + '/print', '_blank');
                 } else {
-                    this.previewOpen = true;
+                    if (typeof showCardPopup === 'function') {
+                        showCardPopup('Please save the record first.');
+                    } else {
+                        alert('Please save the record first.');
+                    }
                 }
             },
 
@@ -625,7 +629,7 @@
             </ul>
 
             <!-- Tools Dropdown on Right Side of Tabs -->
-            <div style="position:relative;display:flex;align-items:center;padding:0 8px;" @click.away="ToolsOpen = false">
+            <div style="display:none !important; position:relative; align-items:center; padding:0 8px;" @click.away="ToolsOpen = false">
                 <button type="button" @click="ToolsOpen = !ToolsOpen"
                     style="display:flex;align-items:center;gap:6px;background:#fff;border:1px solid #d1d5db;border-radius:4px;padding:4px 12px;font-size:12px;color:#374151;cursor:pointer;white-space:nowrap;height:26px;">
                     <i class="fa fa-cogs" style="color:#6b7280;"></i> Docs

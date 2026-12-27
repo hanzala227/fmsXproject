@@ -320,13 +320,6 @@ async function searchRemoteOptions(wrapper, query) {
     const search = query.trim();
 
  
-if (search.length > 0 && search.length < 2) {
-    showSearchMessage(
-        wrapper,
-        'Type at least 2 characters to search'
-    );
-    return;
-}
 
     showSearchMessage(wrapper, 'Searching...');
 
@@ -489,6 +482,8 @@ if (search.length > 0 && search.length < 2) {
         // Don't enhance multiple-selects, hidden, or explicitly excluded selects
         if (select.multiple || select.classList.contains('no-search') || select.classList.contains('fms-ss-ignore')) return;
         if (select.closest('.fms-searchable-select-wrapper')) return;
+        // Keep the compact charge-grid selects native so their values stay readable.
+        if (select.closest('[data-cg-grid]')) return;
 
         select.__fmsEnhanced = true;
 

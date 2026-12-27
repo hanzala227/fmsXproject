@@ -419,7 +419,7 @@
         <!-- Stepper Modal -->
        <template x-teleport="body">
     <!-- QUOTE MODAL (Restyled to match the reference "perfect" form exactly) -->
-    <div x-show="showQuoteModal" class="modal-overlay" style="display:none; z-index: 999999;" x-cloak>
+    <div x-show="false" class="modal-overlay" style="display:none; z-index: 999999;" x-cloak>
         <div class="modal-container" style="max-width: 950px; display: flex; flex-direction: column;" @click.away="closeModal()">
 
             <!-- Header -->
@@ -607,7 +607,7 @@
                 <div class="form-grid-4" style="padding: 15px; padding-bottom: 0;">
                 <!-- Column 1 -->
                 <div class="flex flex-col">
-                    <div class="form-group-gf"><label class="form-label-gf" style="color:red;">*Booking No.</label><div class="form-input-container"><input type="text" name="booking_no" class="form-control-gf" value="{{ old('booking_no', isset($booking) ? $booking->booking_no : $nextBookingNo) }}" style="font-weight: 700;" required></div></div>
+                    <div class="form-group-gf"><label class="form-label-gf" style="color:red;">*Booking No.</label><div class="form-input-container"><input type="text" name="booking_no" class="form-control-gf" value="{{ old('booking_no', isset($booking) ? $booking->booking_no : '') }}" placeholder="{{ isset($booking) ? '' : 'Assigned on save' }}" style="font-weight: 700;" {{ isset($booking) ? 'required' : 'readonly' }}></div></div>
                     <div class="form-group-gf"><label class="form-label-gf" style="color:red;">*Booking Date</label><div class="form-input-container"><input type="date" name="booking_date" class="form-control-gf" value="{{ old('booking_date', isset($booking) && $booking->booking_date ? $booking->booking_date->format('Y-m-d') : date('Y-m-d')) }}" required></div></div>
                     <div class="form-group-gf"><label class="form-label-gf">MAWB Reference</label><div class="form-input-container">
                         <select name="mawb_reference" class="form-control-gf">

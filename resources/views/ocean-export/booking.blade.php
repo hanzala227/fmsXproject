@@ -9,12 +9,9 @@
             return {
                 activeTab: (function() {
                     const validTabs = ['basic', 'accounting', 'doc', 'work', 'status'];
+                    const logTabs = ['status'];
                     const urlTab = new URLSearchParams(window.location.search).get('tab');
-                    if (urlTab && validTabs.includes(urlTab)) return urlTab;
-                    const sessionTab = '{{ session("active_tab", old("active_tab", "")) }}';
-                    if (sessionTab && validTabs.includes(sessionTab)) return sessionTab;
-                    const hash = window.location.hash.replace('#', '');
-                    if (hash && validTabs.includes(hash)) return hash;
+                    if (urlTab && validTabs.includes(urlTab) && !logTabs.includes(urlTab)) return urlTab;
                     return 'basic';
                 })(),
                 workOrders: [],
@@ -80,6 +77,7 @@
                     }
                 },
                 saved: @json(isset($booking) ? true : false),
+                isEdit: @json(isset($booking) ? true : false),
                 containerTypes: @json($containerTypes->map(function($ct) { return ['id' => $ct->id, 'code' => $ct->code]; })),
                 showTpSzCard: false,
                 tpSzForm: { type_id: '', qty: 1 },
@@ -130,7 +128,7 @@
                     this.form.containers.splice(idx, 1);
                 },
                 form: {
-                    booking_no: @json(old('booking_no', $booking->booking_no ?? 'OBE-' . rand(100000, 999999))),
+                    booking_no: @json(old('booking_no', $booking->booking_no ?? '')),
                     booking_date: @json(old('booking_date', isset($booking) && $booking->booking_date ? $booking->booking_date->format('Y-m-d') : date('Y-m-d'))),
                     quotation_no: @json(old('quotation_no', $booking->quotation_no ?? '')),
                     itn_no: @json(old('itn_no', $booking->itn_no ?? '')),
@@ -210,7 +208,7 @@
                 },
                 validateForm() {
                     this.form.booking_no = this.form.booking_no ? this.form.booking_no.trim() : '';
-                    if (!this.form.booking_no) {
+                    if (this.isEdit && !this.form.booking_no) {
                         this.showToast('error', 'Booking No. is required');
                         return false;
                     }
@@ -225,12 +223,8 @@
                     return true;
                 },
                 openAddNewModal(module, selectName) {
-                    if (module === 'trade-partner') {
-                        window.open('/trade-partner/create', '_blank');
-                    } else if (module === 'port') {
-                        window.open('/port/create', '_blank');
-                    } else if (module === 'vessel') {
-                        window.open('/vessel/create', '_blank');
+                    if (typeof window.openAddNewModal === 'function') {
+                        window.openAddNewModal(module, selectName);
                     }
                 },
                 addCommodity() {
@@ -461,7 +455,7 @@
                                     Booking No.</label>
                                 <div class="form-input-container">
                                     <input type="hidden" name="booking_no" :value="form.booking_no">
-                                    <input type="text" class="form-control-gf" x-model="form.booking_no" disabled style="background:#f5f5f5;">
+                                    <input type="text" class="form-control-gf" x-model="form.booking_no" placeholder="Assigned on save" disabled style="background:#f5f5f5;">
                                 </div>
                             </div>
                             <div class="form-group-gf"><label class="form-label-gf"><span style="color:red">*</span>
@@ -742,6 +736,7 @@
                             <div class="form-group-gf"><label class="form-label-gf">POR</label>
                                 <div class="form-input-container"><select class="form-control-gf"
                                         name="por_id" x-model="form.por_id" data-ajax-search="true"
+    data-type="SEA"
     data-search-url="{{ route('ports.search') }}">
                                         <option value="">Select...</option>
                                         @foreach($ports as $p)
@@ -751,6 +746,7 @@
                             </div>
                             <div class="form-group-gf"><label class="form-label-gf">POL</label>
                                 <div class="form-input-container"><select class="form-control-gf" name="pol_id" x-model="form.pol_id" data-ajax-search="true"
+    data-type="SEA"
     data-search-url="{{ route('ports.search') }}">
                                         <option value="">Select...</option>
                                         @foreach($ports as $p)
@@ -760,6 +756,7 @@
                             </div>
                             <div class="form-group-gf"><label class="form-label-gf">POD</label>
                                 <div class="form-input-container"><select class="form-control-gf" name="pod_id" x-model="form.pod_id" data-ajax-search="true"
+    data-type="SEA"
     data-search-url="{{ route('ports.search') }}">
                                         <option value="">Select...</option>
                                         @foreach($ports as $p)
@@ -770,6 +767,7 @@
                             <div class="form-group-gf"><label class="form-label-gf">DEL</label>
                                 <div class="form-input-container"><select class="form-control-gf"
                                         name="del_id" x-model="form.del_id" data-ajax-search="true"
+    data-type="SEA"
     data-search-url="{{ route('ports.search') }}">
                                         <option value="">Select...</option>
                                         @foreach($ports as $p)
@@ -780,6 +778,7 @@
                             <div class="form-group-gf"><label class="form-label-gf">F. Dest</label>
                                 <div class="form-input-container"><select class="form-control-gf"
                                         name="fdest_id" x-model="form.fdest_id" data-ajax-search="true"
+    data-type="SEA"
     data-search-url="{{ route('ports.search') }}">
                                         <option value="">Select...</option>
                                         @foreach($ports as $p)
@@ -1115,7 +1114,7 @@
                         <hc-accounting-instruction-video-btn><button type="button" class="btn btn-default btn-sm" onclick="showToast('info', 'Instruction video not available.')"
                                 style="padding: 2px 8px; height: 24px;"><i
                                     class="fa fa-info"></i></button></hc-accounting-instruction-video-btn>
-                        <div class="btn-group" style="display: inline-block; margin-left: 5px;">
+                        <div class="btn-group" style="display: none !important; margin-left: 5px;">
                             <button type="button" class="btn-default-gf" style="height: 24px; padding: 0 10px; font-size: 11px;" onclick="showToast('info', 'Docs menu is disabled in Booking mode.')"><i
                                     class="fa fa-cogs"></i> Docs <i class="fa fa-angle-down"></i></button>
                         </div>
@@ -1281,7 +1280,7 @@
                         <span class="caption-subject" x-text="'Booking ' + form.booking_no"></span>
                     </div>
                     <div class="actions">
-                        <div class="btn-group" style="display: inline-block;">
+                        <div class="btn-group" style="display: none !important;">
                             <button type="button" class="btn-default-gf" style="height: 24px; padding: 0 10px; font-size: 11px;" onclick="showToast('info', 'Docs menu is disabled in Booking mode.')"><i
                                     class="fa fa-cogs"></i> Docs <i class="fa fa-angle-down"></i></button>
                         </div>

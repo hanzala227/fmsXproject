@@ -155,6 +155,16 @@
             height: 26px;
         }
 
+        /* Label that must show its full text without clipping */
+        .form-label-gf.label-full {
+            width: auto !important;
+            max-width: none !important;
+            overflow: visible !important;
+            text-overflow: clip !important;
+            padding-right: 6px;
+            color: #1e293b;
+        }
+
         .form-group-gf {
             display: flex;
             align-items: center;

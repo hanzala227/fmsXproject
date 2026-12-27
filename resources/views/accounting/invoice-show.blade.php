@@ -236,11 +236,12 @@
                     $hasSettlements = $invoice->hasActiveSettlements();
                     $isApproved = in_array(strtoupper($invoice->status ?? ''), ['POSTED', 'PARTIAL', 'PAID', 'VOID']) || $invoice->verification_status === 'Verified' || $invoice->verification_status === 'Cancelled';
                     $isCancelled = strtoupper($invoice->status ?? '') === 'VOID' || $invoice->verification_status === 'Cancelled';
+                    $isLocked = (bool) ($invoice->is_locked ?? false);
                     $isAdmin = auth()->check() && (auth()->user()->isAdmin() || auth()->user()->isSuperAdmin());
                 @endphp
 
-                @if($hasSettlements)
-                    <button type="button" class="btn-ui btn-ui-locked" disabled title="Locked: Money Receipt / Settlement active. Editing is disabled.">
+                @if($isLocked || $hasSettlements)
+                    <button type="button" class="btn-ui btn-ui-locked" disabled title="{{ $isLocked ? 'Locked: Unlock this document to edit, delete, or print it.' : 'Locked: Money Receipt / Settlement active. Editing is disabled.' }}">
                         <i class="fa fa-lock" style="color:#ef4444;"></i> LOCKED
                     </button>
                 @else
@@ -249,6 +250,11 @@
                     </a>
                 @endif
 
+                @if($isLocked)
+                    <button type="button" class="btn-ui btn-ui-secondary" disabled title="Locked: Unlock this document to print it.">
+                        <i class="fa fa-print"></i> PRINT (LOCKED)
+                    </button>
+                @else
                 {{-- PRINT SPLIT DROPDOWN --}}
                 <div class="ui-dropdown-wrapper" id="printDropdownWrapper">
                     <a href="{{ route('accounting.invoices.print', $invoice) }}" target="_blank" class="btn-ui btn-ui-secondary btn-split-main" title="Print document (Auto layout)">
@@ -282,8 +288,9 @@
                         </a>
                     </div>
                 </div>
+                @endif
 
-                @if(!$isApproved)
+                @if(!$isApproved && !$isLocked)
                 <form action="{{ route('accounting.invoices.destroy', $invoice) }}" method="POST" onsubmit="return confirmDelete()" style="display:inline;margin:0;">
                     @csrf
                     @method('DELETE')
@@ -291,7 +298,7 @@
                         <i class="fa fa-trash"></i> DELETE
                     </button>
                 </form>
-                @elseif($isAdmin && !$isCancelled)
+                @elseif($isAdmin && !$isCancelled && !$isLocked)
                 <button type="button" onclick="openCancelModal()" class="btn-ui btn-ui-danger">
                     <i class="fa fa-ban"></i> CANCEL
                 </button>
@@ -551,7 +558,7 @@
                 <div style="margin-top:8px;padding:6px 10px;background:#fef2f2;border:1px solid #fecaca;border-radius:3px;display:flex;align-items:center;gap:6px;">
                     <i class="fa fa-exclamation-triangle" style="color:#ef4444;font-size:11px;"></i>
                     <span style="font-size:10px;color:#991b1b;font-weight:600;">
-                        OVERDUE — Due {{ $invoice->due_date->format('M d, Y') }} ({{ $invoice->due_date->diffInDays(now()) }} days past)
+                        OVERDUE — Due {{ $invoice->due_date->format('M d, Y') }} ({{ (int) $invoice->due_date->diffInDays(now()) }} days past)
                     </span>
                 </div>
                 @elseif($invoice->status === 'PAID')
@@ -616,7 +623,11 @@
 
         {{-- ═══════════════════ ACTION BAR ═══════════════════ --}}
         <div class="action-bar">
-            @if($hasSettlements)
+            @if($isLocked)
+                <button type="button" class="btn-ui btn-ui-locked" disabled title="Locked: Unlock this document to edit, delete, or print it.">
+                    <i class="fa fa-lock" style="color:#ef4444;"></i> Locked
+                </button>
+            @elseif($hasSettlements)
                 <button type="button" class="btn-ui btn-ui-locked" disabled title="Locked: Money Receipt / Settlement active. Editing is disabled.">
                     <i class="fa fa-lock" style="color:#ef4444;"></i> Locked (Receipt Active)
                 </button>
@@ -625,16 +636,22 @@
                     <i class="fa fa-pencil"></i> Edit Invoice
                 </a>
             @endif
+            @if($isLocked)
+            <button type="button" class="btn-ui btn-ui-secondary" disabled title="Locked: Unlock this document to print it.">
+                <i class="fa fa-print"></i> Print Document (Locked)
+            </button>
+            @else
             <a href="{{ route('accounting.invoices.print', $invoice) }}" target="_blank" class="btn-ui btn-ui-secondary">
                 <i class="fa fa-print" style="color:#2563eb;"></i> Print Document
             </a>
-            @if(!$isApproved)
+            @endif
+            @if(!$isApproved && !$isLocked)
             <form action="{{ route('accounting.invoices.destroy', $invoice) }}" method="POST" onsubmit="return confirmDelete()" style="display:inline;margin:0;">
                 @csrf
                 @method('DELETE')
                 <button type="submit" class="btn-ui btn-ui-danger"><i class="fa fa-trash"></i> Delete Invoice</button>
             </form>
-            @elseif($isAdmin && !$isCancelled)
+            @elseif($isAdmin && !$isCancelled && !$isLocked)
             <button type="button" onclick="openCancelModal()" class="btn-ui btn-ui-danger"><i class="fa fa-ban"></i> Cancel Invoice</button>
             @endif
             <a href="{{ route('accounting.invoices.index') }}" class="btn-ui btn-ui-secondary"><i class="fa fa-arrow-left"></i> Back to List</a>

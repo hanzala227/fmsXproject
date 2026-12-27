@@ -22,6 +22,10 @@ class OceanImportService
                 $data['op_id'] = auth()->id();
             }
 
+            if (empty($data['file_no'])) {
+                $data['file_no'] = \App\Services\DocumentSequenceService::generateBookingNo('MOI', OceanImport::class, $data['company_id'] ?? null);
+            }
+
             $oceanImport = OceanImport::create($data);
             \Log::info('OceanImport created with ID:', ['id' => $oceanImport->id]);
 

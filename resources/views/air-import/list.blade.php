@@ -420,6 +420,7 @@
         var row = el.closest('tr');
         var id = row.dataset.id;
         var locked = el.classList.contains('fa-lock');
+        if (!confirm(locked ? 'Are you sure you want to unblock this shipment?' : 'Are you sure you want to block this shipment?')) return;
         var url = locked ? '{{ route("air-import.bulk-unblock") }}' : '{{ route("air-import.bulk-block") }}';
         fetch(url, {
             method:'POST',
@@ -463,6 +464,7 @@
     function copySelected() {
         if (_isCopying) return;
         var ids = getSelectedIds(); if (ids.length!==1) return;
+        if (!confirm('Are you sure you want to copy this shipment?')) return;
         _isCopying = true;
         var cp = document.getElementById('btn-copy'); if (cp) cp.disabled = true;
         showToast('info', 'Copying shipment...');
@@ -470,10 +472,11 @@
     }
 
     /* ── BLOCK / UNBLOCK ── */
-    function blockSelected()   { bulkAction('{{ route("air-import.bulk-block") }}',   'Blocked'); }
-    function unblockSelected() { bulkAction('{{ route("air-import.bulk-unblock") }}', 'Unblocked'); }
-    function bulkAction(url, label) {
+    function blockSelected()   { bulkAction('{{ route("air-import.bulk-block") }}',   'Blocked', 'block'); }
+    function unblockSelected() { bulkAction('{{ route("air-import.bulk-unblock") }}', 'Unblocked', 'unblock'); }
+    function bulkAction(url, label, action) {
         var ids = getSelectedIds(); if (!ids.length) return;
+        if (!confirm('Are you sure you want to ' + action + ' ' + ids.length + ' shipment(s)?')) return;
         showToast('info', label+'...');
         fetch(url, {
             method:'POST',

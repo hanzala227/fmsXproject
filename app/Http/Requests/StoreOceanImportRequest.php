@@ -116,7 +116,7 @@ class StoreOceanImportRequest extends FormRequest
         return [
             // Core
             'file_no' => [
-                'required',
+                'nullable',
                 'string',
                 'max:255',
                 Rule::unique('ocean_imports', 'file_no')->where(fn($q) => $q->where('company_id', $companyId)),

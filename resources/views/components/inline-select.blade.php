@@ -1,9 +1,22 @@
 @props(['name', 'options' => [], 'valueField' => 'id', 'labelField' => 'name', 'xModel' => '', 'module' => '', 'class' => 'form-control-gf', 'required' => false, 'placeholder' => 'Select...', 'type' => ''])
 
+@php
+    $defaultType = 'CS';
+    if (in_array($type, ['consignee', 'notify'], true)) $defaultType = 'CN';
+    elseif ($type === 'shipper') $defaultType = 'SH';
+    elseif ($type === 'agent') $defaultType = 'PR';
+    elseif ($type === 'carrier') $defaultType = 'CR';
+    elseif ($type === 'trucker') $defaultType = 'TK';
+    elseif ($type === 'vendor') $defaultType = 'VR';
+    elseif ($type === 'warehouse') $defaultType = 'WH';
+@endphp
+
 <div style="flex: 1; min-width: 0; width: 100%; display: flex; align-items: center;" x-data="{
     openModal() {
         @if($module === 'trade-partner')
-            window.open('/trade-partner/create', '_blank');
+            window.dispatchEvent(new CustomEvent('open-partner-modal', {
+                detail: { mode: 'add', module: 'trade-partner', targetModel: '{{ $xModel }}', targetSelect: this.$el.parentElement.querySelector('select')?.name || '{{ $name }}', defaultType: '{{ $defaultType }}' }
+            }));
         @else
             window.dispatchEvent(new CustomEvent('open-add-new-modal', {
                 detail: { module: '{{ $module }}', targetModel: '{{ $xModel }}', targetSelect: '{{ $name }}' }

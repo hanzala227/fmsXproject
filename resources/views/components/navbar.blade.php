@@ -190,7 +190,7 @@
 >
     <!-- Left: Sidebar Toggler & Branch Selection -->
     <div class="flex items-center space-x-2 flex-shrink-0">
-        <button onclick="if(window.innerWidth > 768) { document.body.classList.toggle('sidebar-collapsed'); window.dispatchEvent(new CustomEvent('sidebar-toggled')); } else { document.body.classList.toggle('sidebar-mobile-open'); }" class="text-gray-500 hover:text-gray-700 focus:outline-none p-1.5 rounded hover:bg-gray-100 flex items-center justify-center">
+        <button onclick="if(window.innerWidth > 768) { var _c = document.body.classList.toggle('sidebar-collapsed'); try { localStorage.setItem('sidebarCollapsed', _c ? '1' : '0'); } catch (e) {} window.dispatchEvent(new CustomEvent('sidebar-toggled')); } else { document.body.classList.toggle('sidebar-mobile-open'); }" class="text-gray-500 hover:text-gray-700 focus:outline-none p-1.5 rounded hover:bg-gray-100 flex items-center justify-center">
             <i class="fa fa-bars text-base text-gray-500"></i>
         </button>
 

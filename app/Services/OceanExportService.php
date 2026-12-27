@@ -20,6 +20,10 @@ class OceanExportService
                 }
             }
 
+            if (empty($data['file_no'])) {
+                $data['file_no'] = \App\Services\DocumentSequenceService::generateBookingNo('MOE', OceanExport::class, $data['company_id'] ?? null);
+            }
+
             // We rely on OceanExportController's sanitization for foreign key existence
             $oceanExport = OceanExport::create($data);
 

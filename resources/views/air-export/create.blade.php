@@ -177,14 +177,9 @@
                 },
                 activeTab: (function() {
                     const validTabs = ['basic', 'charges', 'doc', 'workorder', 'status'];
+                    const logTabs = ['history', 'status'];
                     const urlTab = new URLSearchParams(window.location.search).get('tab');
-                    if (urlTab && validTabs.includes(urlTab)) return urlTab;
-                    const sessionTab = '{{ session("active_tab", old("active_tab", "")) }}';
-                    if (sessionTab && validTabs.includes(sessionTab)) return sessionTab;
-                    const hash = window.location.hash.replace('#', '');
-                    if (hash && validTabs.includes(hash)) return hash;
-                    const stored = sessionStorage.getItem('air_export_active_tab_{{ $airExport->id ?? "new" }}');
-                    if (stored && validTabs.includes(stored)) return stored;
+                    if (urlTab && validTabs.includes(urlTab) && !logTabs.includes(urlTab)) return urlTab;
                     return 'basic';
                 })(),
                 saved: {{ isset($airExport) && $airExport->id ? 'true' : 'false' }},
@@ -203,11 +198,11 @@
                 
                 form: {
                     id: '{{ isset($airExport) ? $airExport->id : "" }}',
-                    file_no: @json(old('file_no') ?: (!empty($airExport?->file_no) ? $airExport->file_no : \App\Services\DocumentSequenceService::generateBookingNo("MAE", \App\Models\AirExport::class))),
+                    file_no: @json(old('file_no') ?: ($airExport?->file_no ?? '')),
                     mawb_no: @json(old('mawb_no', isset($airExport) ? ($airExport->mawb_no ?? "") : "")),
-                    office: '{{ old('office_id', isset($airExport) && !empty($airExport->office_id) ? $airExport->office_id : (auth()->check() ? (auth()->user()->assigned_office_id ?? '') : '')) }}',
+                    office: '{{ old('office_id', isset($airExport) && !empty($airExport->office_id) ? $airExport->office_id : (auth()->check() ? (auth()->user()->assigned_office_id ?: ($offices->first()->id ?? '')) : '')) }}',
                     carrier: @json((string) old('carrier_id', isset($airExport) ? ($airExport->carrier_id ?? "") : "")),
-                    issuing_carrier: @json(old('issuing_carrier', isset($airExport) && $airExport->issuing_carrier ? $airExport->issuing_carrier : "FREIGHTX")),
+                    issuing_carrier: @json(old('issuing_carrier', isset($airExport) && $airExport->issuing_carrier ? $airExport->issuing_carrier : (isset($airExport) && $airExport->carrier ? $airExport->carrier->name : ""))),
                     awb_type: @json(old('awb_type', isset($airExport) && $airExport->awb_type ? $airExport->awb_type : "NORMAL")),
                     awb_date: @json((string) old('awb_date', isset($airExport) && $airExport->awb_date ? \Carbon\Carbon::parse($airExport->awb_date)->format("Y-m-d") : "")),
                     shipper: @json((string) old('shipper_id', isset($airExport) ? ($airExport->shipper_id ?? "") : "")),
@@ -242,6 +237,8 @@
                     volume: @json((string) old('volume', isset($airExport) ? ($airExport->volume ?? "") : "")),
                     buying_rate: @json((string) old('buying_rate', isset($airExport) ? ($airExport->buying_rate ?? "") : "")),
                     selling_rate: @json((string) old('selling_rate', isset($airExport) ? ($airExport->selling_rate ?? "") : "")),
+                    buying_rate_unit: @json((string) old('buying_rate_unit', isset($airExport) && $airExport->buying_rate_unit ? $airExport->buying_rate_unit : "KG")),
+                    selling_rate_unit: @json((string) old('selling_rate_unit', isset($airExport) && $airExport->selling_rate_unit ? $airExport->selling_rate_unit : "KG")),
                     sales_type: @json((string) old('sales_type', isset($airExport) ? ($airExport->sales_type ?? "") : "")),
                     internal_remark: @json(old('internal_remark', isset($airExport) ? ($airExport->internal_remark ?? "") : "")),
                     dm_customer_id: @json((string) old('dm_customer_id', isset($airExport) ? ($airExport->dm_customer_id ?? "") : "")),
@@ -441,7 +438,7 @@
                 },
 
                 applyTemplate() {
-                    if (!this.form.id) { showToast('error', 'Please save shipment first.'); return; }
+                    if (!this.form.id) { showCardPopup('Please save the record first.'); return; }
                     if (!confirm('Are you sure you want to load default template charges?')) return;
                     fetch(`/air-export/${this.form.id}/charges/template`, {
                         method: 'POST',
@@ -459,7 +456,7 @@
 
                 createInvoice() {
                     if (!this.form.id) {
-                        showToast('error', 'Please save shipment first.');
+                        showCardPopup('Please save the record first.');
                         return;
                     }
                     
@@ -472,7 +469,7 @@
                     // 1. Check for unsaved charges (new rows that haven't been saved yet)
                     let unsavedCharges = selectedCharges.filter(c => !c.id);
                     if (unsavedCharges.length > 0) {
-                        showToast('warning', 'You have ' + unsavedCharges.length + ' unsaved charge(s). Please click "Save" first before generating an invoice.');
+                        showCardPopup('Please save the record first.');
                         return;
                     }
 
@@ -542,6 +539,10 @@
                 },
 
                 processInvoiceModal() {
+                    if (!this.form.id) {
+                        showCardPopup('Please save the record first.');
+                        return;
+                    }
                     if (!this.invoiceModalData.selected_ids || this.invoiceModalData.selected_ids.length === 0) {
                         showToast('error', 'No charges selected.');
                         return;
@@ -563,6 +564,7 @@
                             due_date: this.invoiceModalData.due_date,
                             internal_ref: this.invoiceModalData.internal_ref,
                             type: this.invoiceModalData.type,
+                            currency: this.invoiceModalData.currency,
                             remarks: this.invoiceModalData.remarks,
                             bank_details: this.invoiceModalData.bank_details
                         })
@@ -586,10 +588,10 @@
 
                 previewInvoiceModal() {
                     if (!this.form.id) {
-                        showToast('error', 'Please save shipment first.');
+                        showCardPopup('Please save the record first.');
                         return;
                     }
-                    window.open(`/shipments/air-export/${this.form.id}/freight-invoice`, '_blank');
+                    window.open(`/shipments/air-export/${this.form.id}/freight-invoice?currency=${encodeURIComponent(this.invoiceModalData.currency || 'USD')}&auto=0`, '_blank');
                 },
 
                 handleInvoiceModalFile(event) {
@@ -616,7 +618,7 @@
                 },
 
                 prorataCharges() {
-                    if (!this.form.id) { showToast('error', 'Please save shipment first.'); return; }
+                    if (!this.form.id) { showCardPopup('Please save the record first.'); return; }
                     let chargeId = prompt('Enter Charge ID to prorate:');
                     if (!chargeId) return;
                     let basis = prompt('Enter prorate basis (volume / weight):', 'volume');
@@ -643,12 +645,12 @@
                 },
 
                 exportChargesToExcel() {
-                    if (!this.form.id) { showToast('error', 'Please save shipment first.'); return; }
+                    if (!this.form.id) { showCardPopup('Please save the record first.'); return; }
                     window.location.href = `/air-export/${this.form.id}/charges/export`;
                 },
 
                 printCharges() {
-                    if (!this.form.id) { showToast('error', 'Please save shipment first.'); return; }
+                    if (!this.form.id) { showCardPopup('Please save the record first.'); return; }
                     window.open(`/air-export/${this.form.id}/charges/print`, '_blank');
                 },
 
@@ -674,7 +676,7 @@
                 },
 
                 duplicateSelectedCharges() {
-                    if (!this.form.id) { showToast('error', 'Please save shipment first.'); return; }
+                    if (!this.form.id) { showCardPopup('Please save the record first.'); return; }
                     let ids = this.chargesList.filter(c => c._selected || c.selected).map(c => c.id);
                     if (ids.length === 0) {
                         let chargeId = prompt('Enter charge ID to duplicate:');
@@ -778,6 +780,7 @@
                         show: true,
                         showMemo: false,
                         showMore: false,
+                        is_blocked: false,
                         hawb_no: '',
                         booking_no: '',
                         booking_date: '',
@@ -788,8 +791,9 @@
                         consignee: '',
                         notify: '',
                         oversea_agent: '',
-                        issuing_carrier: 'FREIGHTX',
-                        trucker: '',
+                                                             issuing_carrier: '',
+                                     awb_acct_carrier: '',
+                                     trucker: '',
                         sales: '',
                         op: this.form.op,
                         itn_no: '',
@@ -815,6 +819,8 @@
                         volume: '',
                         buying_rate: '',
                         selling_rate: '',
+                        buying_rate_unit: 'KG',
+                        selling_rate_unit: 'KG',
                         commodity: '',
                         incoterms_id: '',
                         hbl_remark: '',
@@ -825,7 +831,6 @@
                         remark: '',
                         memo: ''
                     });
-                    this.showMblSection = false;
                 },
                 removeHawb(idx) {
                     if(confirm('Are you sure you want to delete this HAWB?')) {
@@ -1353,6 +1358,7 @@
                                     show: true,
                                     showMemo: false,
                                     showMore: false,
+                                    is_blocked: false,
                                     hawb_no: '',
                                     booking_no: '',
                                     booking_date: '',
@@ -1363,7 +1369,8 @@
                                     consignee: '',
                                     notify: '',
                                     oversea_agent: '',
-                                    issuing_carrier: 'FREIGHTX',
+                                    issuing_carrier: '',
+                                    awb_acct_carrier: '',
                                     trucker: '',
                                     sales: '',
                                     op: this.form.op || '',
@@ -1390,6 +1397,8 @@
                                     volume: '',
                                     buying_rate: '',
                                     selling_rate: '',
+                                    buying_rate_unit: 'KG',
+                                    selling_rate_unit: 'KG',
                                     accounting_info: [],
                                     commodities: []
                                 };
@@ -1408,7 +1417,6 @@
                             targetHawb.chargeable_weight = chgWeight;
                             targetHawb.volume = volume;
                             targetHawb.op = this.form.op || '';
-                            targetHawb.sales_type = this.form.sales_type || '';
                             targetHawb.ship_type = this.form.ship_type || 'NORMAL';
                             if (h.incoterms_id) {
                                 targetHawb.incoterms_id = h.incoterms_id;
@@ -1427,6 +1435,19 @@
 
                 init() {
                     const shipmentId = {{ isset($airExport) && $airExport->id ? $airExport->id : 0 }};
+
+                    // Keep the *_id lookups and the bound form keys in sync, so a picked
+                    // partner is saved even when another action fills the *_id value.
+                    this.form.office_id = this.form.office;
+                    this.form.shipper_id = this.form.shipper;
+                    this.form.consignee_id = this.form.consignee;
+                    this.form.notify_id = this.form.notify;
+                    this.form.actual_shipper_id = this.form.actual_shipper;
+                    [['office', 'office_id'], ['shipper', 'shipper_id'], ['consignee', 'consignee_id'],
+                     ['notify', 'notify_id'], ['actual_shipper', 'actual_shipper_id']].forEach(([a, b]) => {
+                        this.$watch('form.' + a, (v) => { if (String(this.form[b] ?? '') !== String(v ?? '')) this.form[b] = v; });
+                        this.$watch('form.' + b, (v) => { if (String(this.form[a] ?? '') !== String(v ?? '')) this.form[a] = v; });
+                    });
                     
                     // Load existing HAWBs if any
                     @if(old('hbls') && is_array(old('hbls')))
@@ -1436,6 +1457,7 @@
                                 'show' => true,
                                 'showMore' => false,
                                 'showMemo' => false,
+                                'is_blocked' => !empty($hbl['is_blocked']),
                                 'hawb_no' => $hbl['hawb_no'] ?? '',
                                 'booking_no' => $hbl['booking_no'] ?? '',
                                 'booking_date' => $hbl['booking_date'] ?? '',
@@ -1446,7 +1468,7 @@
                                 'consignee' => $hbl['consignee_id'] ?? '',
                                 'notify' => $hbl['notify_party_id'] ?? '',
                                 'sales' => $hbl['sales_person_id'] ?? '',
-                                'op' => auth()->user()?->name ?? '',
+                                'op' => $hbl['op_id'] ?? ($airExport->op_id ?? auth()->id()),
                                 'oversea_agent' => $hbl['oversea_agent_id'] ?? '',
                                 'sales_type' => $hbl['sales_type'] ?? '',
                                 'departure' => $hbl['departure'] ?? '',
@@ -1465,11 +1487,14 @@
                                 'volume' => $hbl['volume'] ?? '',
                                 'buying_rate' => $hbl['buying_rate'] ?? '',
                                 'selling_rate' => $hbl['selling_rate'] ?? '',
+                                'buying_rate_unit' => $hbl['buying_rate_unit'] ?? 'KG',
+                                'selling_rate_unit' => $hbl['selling_rate_unit'] ?? 'KG',
                                 'commodity' => $hbl['commodity'] ?? '',
                                 'incoterms_id' => $hbl['incoterms_id'] ?? '',
                                 'freight_term' => $hbl['freight_term'] ?? 'P',
                                 'other_charge_term' => $hbl['other_charge_term'] ?? 'P',
-                                'issuing_carrier' => $hbl['issuing_carrier'] ?? 'FREIGHTX',
+                                'issuing_carrier' => $hbl['issuing_carrier'] ?? '',
+                                'awb_acct_carrier' => $hbl['acct_carrier_id'] ?? '',
                                 'trucker' => $hbl['trucker'] ?? '',
                                 'dv_carriage' => $hbl['dv_carriage'] ?? 'N.V.D.',
                                 'dv_customs' => $hbl['dv_customs'] ?? 'N.C.V.',
@@ -1489,6 +1514,7 @@
                                 'show' => true,
                                 'showMore' => false,
                                 'showMemo' => false,
+                                'is_blocked' => (bool) ($hbl->is_blocked ?? false),
                                 'hawb_no' => $airExport->id ? $hbl->hawb_no : ($hbl->hawb_no ? $hbl->hawb_no . '-COPY' : ''),
                                 'booking_no' => $hbl->booking_no ?? '',
                                 'booking_date' => $hbl->booking_date ? \Carbon\Carbon::parse($hbl->booking_date)->format('Y-m-d') : '',
@@ -1499,7 +1525,7 @@
                                 'consignee' => $hbl->consignee_id,
                                 'notify' => $hbl->notify_party_id,
                                 'sales' => $hbl->sales_person_id,
-                                'op' => $airExport->operator?->name ?? (auth()->user()?->name ?? ''),
+                                'op' => $hbl->op_id ?? ($airExport->op_id ?? null),
                                 'oversea_agent' => $hbl->oversea_agent_id ?? '',
                                 'sales_type' => $hbl->sales_type ?? '',
                                 'departure' => $hbl->departure ?? '',
@@ -1518,11 +1544,14 @@
                                 'volume' => $hbl->volume,
                                 'buying_rate' => $hbl->buying_rate ?? '',
                                 'selling_rate' => $hbl->selling_rate ?? '',
+                                'buying_rate_unit' => $hbl->buying_rate_unit ?? 'KG',
+                                'selling_rate_unit' => $hbl->selling_rate_unit ?? 'KG',
                                 'commodity' => $hbl->commodity ?? '',
                                 'incoterms_id' => $hbl->incoterms_id ?? '',
                                 'freight_term' => $hbl->freight_term ?? 'P',
                                 'other_charge_term' => $hbl->other_charge_term ?? 'P',
-                                'issuing_carrier' => $hbl->issuing_carrier ?? 'FREIGHTX',
+                                'issuing_carrier' => $hbl->issuing_carrier ?? '',
+                                'awb_acct_carrier' => $hbl->acct_carrier_id ?? '',
                                 'trucker' => $hbl->trucker ?? '',
                                 'dv_carriage' => $hbl->dv_carriage ?? 'N.V.D.',
                                 'dv_customs' => $hbl->dv_customs ?? 'N.C.V.',
@@ -1547,13 +1576,13 @@
                     // Check URL for tab parameter
                     const urlParams = new URLSearchParams(window.location.search);
                     const tabParam = urlParams.get('tab');
-                    if (tabParam) {
+                    if (tabParam && ['basic', 'charges', 'doc', 'workorder', 'status'].includes(tabParam)) {
                         this.activeTab = tabParam;
                     }
                     
                     // Watch for tab changes - persist and fetch work orders EVERY TIME workorder tab opens
                     this.$watch('activeTab', (newTab) => {
-                        if (newTab) {
+                        if (newTab && !['history', 'status'].includes(newTab)) {
                             sessionStorage.setItem('air_export_active_tab_{{ $airExport->id ?? "new" }}', newTab);
                             if (window.history && window.history.replaceState) {
                                 const url = new URL(window.location.href);
@@ -2006,6 +2035,11 @@
                 get subAgentName() {
                     return @json(isset($airExport) && $airExport->forwardingAgent ? $airExport->forwardingAgent->name : "SUB AGENT LOGISTICS INC.");
                 },
+                usersMap: {
+                    @foreach($users as $u)
+                    "{{ $u->id }}": @json($u->name),
+                    @endforeach
+                },
                 portsMap: {
                     @foreach($ports as $port)
                     "{{ $port->id }}": @json($port->name),
@@ -2310,8 +2344,21 @@
                     window.open(`/air-export/${shipmentId}/profit-detail`, '_blank');
                 },
                 openTrackTrace() {
-                    const mawb = (this.form && this.form.mawb_no) ? this.form.mawb_no : (this.hawbs && this.hawbs.length > 0 ? this.hawbs[0].hawb_no : '');
-                    window.openTrackTrace({ type: 'aircargo', number: mawb });
+                    const mawb = (this.form && this.form.mawb_no) ? this.form.mawb_no : '';
+                    const hawb = (this.hawbs && this.hawbs.length > 0) ? (this.hawbs[0].hawb_no || '') : '';
+                    const number = mawb || hawb;
+                    if (!number) {
+                        if (typeof showToast === 'function') showToast('warning', 'Enter MAWB or HAWB number first.');
+                        return;
+                    }
+                    const shipmentId = '{{ isset($airExport) && $airExport->id ? $airExport->id : '' }}';
+                    window.openTrackTrace({
+                        type: 'aircargo',
+                        number: number,
+                        fallbackNumbers: [mawb, hawb].filter(Boolean),
+                        shipmentId: shipmentId || null,
+                        shipmentType: 'App\\Models\\AirExport'
+                    });
                 }
             };
         };
@@ -2322,6 +2369,7 @@
             @csrf
             @if(isset($airExport) && $airExport->id) @method('PUT') @endif
             <input type="hidden" name="active_tab" :value="activeTab">
+            <input type="hidden" name="is_blocked" :value="isBlocked ? 1 : 0">
             @include('partials.shipment-success-popup')
         <!-- Breadcrumbs -->
         <div style="font-size: 11px; color: #8e9eae; margin-bottom: 15px;">
@@ -2342,7 +2390,7 @@
                    title="Download IATA e-MAWB (FWB/16) Cargo-IMP file">
                     <i class="fa fa-plane" style="color: #0284c7;"></i> <span>IATA e-AWB</span>
                 </a>
-                <button type="submit"
+                <button type="submit" data-turbo="false"
                         style="background: rgba(16, 185, 129, 0.12); color: #065f46; border: 1px solid rgba(16, 185, 129, 0.35); padding: 5px 14px; border-radius: 4px; font-size: 11px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 0.15s ease;">
                     <i class="fa fa-save"></i> <span>SAVE SHIPMENT</span>
                 </button>
@@ -2352,12 +2400,13 @@
 
         <!-- Alerts -->
         @if(session('error'))
-            <div class="alert alert-danger" style="background:#fce4e4;border:1px solid #e57373;color:#c62828;padding:10px 15px;border-radius:4px;margin-bottom:15px;display:flex;align-items:center;gap:8px;">
+            <div id="validation-alert" class="alert alert-danger" style="background:#fce4e4;border:1px solid #e57373;color:#c62828;padding:10px 15px;border-radius:4px;margin-bottom:15px;display:flex;align-items:center;gap:8px;">
                 <i class="fa fa-exclamation-circle"></i> {{ session('error') }}
             </div>
+            <script>window.scrollTo(0,0);</script>
         @endif
         @if($errors->any())
-            <div class="alert alert-danger" style="background:#fce4e4;border:1px solid #e57373;color:#c62828;padding:10px 15px;border-radius:4px;margin-bottom:15px;">
+            <div id="validation-alert" class="alert alert-danger" style="background:#fce4e4;border:1px solid #e57373;color:#c62828;padding:10px 15px;border-radius:4px;margin-bottom:15px;">
                 <strong>Validation Errors:</strong>
                 <ul style="margin:5px 0 0 15px;padding:0;">
                     @foreach($errors->all() as $error)
@@ -2365,6 +2414,7 @@
                     @endforeach
                 </ul>
             </div>
+            <script>window.scrollTo(0,0);</script>
         @endif
 
         <!-- Main Tabs + Tools Dropdown (Ocean Import Pattern) -->
@@ -2398,6 +2448,7 @@
                             <li><button type="button" @click="saved ? openDocPackage() : null; showToolsMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; cursor:pointer;"><i class="fa fa-folder-open-o" style="width:14px; text-align:center; margin-right:4px;"></i> Document Package</button></li>
                             <li><button type="button" @click="saved ? printMawb() : null; showToolsMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; cursor:pointer;"><i class="fa fa-print" style="width:14px; text-align:center; margin-right:4px;"></i> MAWB Print</button></li>
                             <li><button type="button" @click="saved ? openConsolidatedManifest() : null; showToolsMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; cursor:pointer;"><i class="fa fa-file-text-o" style="width:14px; text-align:center; margin-right:4px;"></i> Consolidated Manifest</button></li>
+                            <li><button type="button" @click="saved && form && form.id ? window.open('/air-export/' + form.id + '/shipping-advice', '_blank') : null; showToolsMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; cursor:pointer;"><i class="fa fa-paper-plane-o" style="width:14px; text-align:center; margin-right:4px;"></i> Shipping Advice</button></li>
                             <li><button type="button" @click="saved ? openBookingConfirmation() : null; showToolsMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; cursor:pointer;"><i class="fa fa-check-square-o" style="width:14px; text-align:center; margin-right:4px;"></i> Booking Confirmation</button></li>
                             <li><button type="button" @click="saved ? openMawbPackageLabel() : null; showToolsMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; cursor:pointer;"><i class="fa fa-tags" style="width:14px; text-align:center; margin-right:4px;"></i> MAWB Package Label</button></li>
                             <li><button type="button" @click="saved ? openPackageLabelList() : null; showToolsMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; cursor:pointer;"><i class="fa fa-list-alt" style="width:14px; text-align:center; margin-right:4px;"></i> Package Label List</button></li>
@@ -2434,7 +2485,7 @@
                     <div class="portlet-body" x-show="showMblSection">
                         <div class="form-grid-4">
                             <!-- Row 1 -->
-                            <div class="form-group-gf"><label class="form-label-gf">Booking No.</label><div class="form-input-container"><input type="text" name="file_no" class="form-control-gf" readonly x-model="form.file_no" required></div></div>
+                            <div class="form-group-gf"><label class="form-label-gf">Booking No.</label><div class="form-input-container"><input type="text" name="file_no" class="form-control-gf" readonly x-model="form.file_no" placeholder="Assigned on save"></div></div>
                             <div class="form-group-gf"><label class="form-label-gf" style="color:red;">*MAWB No.</label><div class="form-input-container"><input type="text" name="mawb_no" class="form-control-gf" x-model="form.mawb_no" required></div></div>
                             <div class="form-group-gf"><label class="form-label-gf">Notify</label><div class="form-input-container"><x-inline-select name="notify_id" :options="$agents" module="trade-partner" x-model="form.notify" class="form-control-gf" /><button type="button" class="btn-default-gf" style="height:18px; padding:0 4px;" @click="openAddNewModal('trade-partner', 'notify_id')"><i class="fa fa-external-link" style="font-size:9px;"></i></button></div></div>
                             <div class="form-group-gf"><label class="form-label-gf">Co-loader</label><div class="form-input-container"><x-inline-select name="forwarding_agent_id" :options="$agents" module="trade-partner" x-model="form.co_loader" class="form-control-gf" /></div></div>
@@ -2443,7 +2494,7 @@
                             <div class="form-group-gf"><label class="form-label-gf">AWB Date</label><div class="form-input-container"><input type="date" name="awb_date" class="form-control-gf" x-model="form.awb_date"></div></div>
                             <div class="form-group-gf"><label class="form-label-gf">Post Date</label><div class="form-input-container"><input type="date" name="post_date" class="form-control-gf" x-model="form.post_date"></div></div>
                             <div class="form-group-gf"><label class="form-label-gf">Actual Shipper</label><div class="form-input-container"><x-inline-select name="actual_shipper_id" :options="$agents" module="trade-partner" x-model="form.actual_shipper" class="form-control-gf" /><button type="button" class="btn-default-gf" style="height:18px; padding:0 4px;" @click="openAddNewModal('trade-partner', 'actual_shipper_id')"><i class="fa fa-external-link" style="font-size:9px;"></i></button></div></div>
-                            <div class="form-group-gf"><label class="form-label-gf">Issuing Carrier</label><div class="form-input-container"><input type="text" name="issuing_carrier" class="form-control-gf" x-model="form.issuing_carrier"><button type="button" class="btn-default-gf" style="height:18px; padding:0 4px;"><i class="fa fa-external-link" style="font-size:9px;"></i></button></div></div>
+                            <div class="form-group-gf"><label class="form-label-gf">Issuing Carrier</label><div class="form-input-container"><select name="issuing_carrier" class="form-control-gf" x-model="form.issuing_carrier"><option value="">Select...</option>@foreach($carriers as $c)<option value="{{ $c->name }}">{{ $c->name }}</option>@endforeach<template x-if="form.issuing_carrier && !{{ json_encode($carriers->pluck('name')->values()->all()) }}.includes(form.issuing_carrier)"><option :value="form.issuing_carrier" x-text="form.issuing_carrier"></option></template></select></div></div>
 
                             <!-- Row 3 -->
                             <div class="form-group-gf"><label class="form-label-gf">Shipper</label><div class="form-input-container"><x-inline-select name="shipper_id" :options="$agents" module="trade-partner" x-model="form.shipper" class="form-control-gf" /><button type="button" class="btn-default-gf" style="height:18px; padding:0 4px;" @click="openAddNewModal('trade-partner', 'shipper_id')"><i class="fa fa-external-link" style="font-size:9px;"></i></button></div></div>
@@ -2517,7 +2568,7 @@
                             <div class="form-group-gf"><label class="form-label-gf">ATA</label><div class="form-input-container"><input type="date" name="ata" class="form-control-gf" x-model="form.ata"></div></div>
 
                             <!-- Row 3 -->
-                            <div class="form-group-gf"><label class="form-label-gf">Cargo Ready Date</label><div class="form-input-container"><input type="date" class="form-control-gf" x-model="form.cargo_ready_date"></div></div>
+                            <div class="form-group-gf"><label class="form-label-gf">Cargo Ready Date</label><div class="form-input-container"><input type="date" name="cargo_ready_date" class="form-control-gf" x-model="form.cargo_ready_date"></div></div>
                         </div>
 
                         <!-- DYNAMIC ROUTE / TRANSPORTATION SECTION -->
@@ -2627,13 +2678,13 @@
                             <div class="form-group-gf"><label class="form-label-gf"></label><div class="form-input-container"><button type="button" class="btn-default-gf" style="width:100%;" @click="openDimensionsModal('mawb')">Set Dimensions</button></div></div>
 
                             <!-- Row 2 -->
-                            <div class="form-group-gf"><label class="form-label-gf">Buying Rate</label><div class="form-input-container" style="gap:4px; align-items:center;"><input type="text" name="buying_rate" class="form-control-gf" style="flex:1; min-width:70px;" x-model="form.buying_rate"> <span style="font-size:11px; color:#64748b; flex-shrink:0;">per</span> <select name="buying_rate_unit" class="form-control-gf no-search fms-ss-ignore" style="width:58px !important; min-width:58px; max-width:58px; flex-shrink:0; height:26px; padding:2px 4px;"><option value="KG">KG</option><option value="LB">LB</option></select></div></div>
+                            <div class="form-group-gf"><label class="form-label-gf">Buying Rate</label><div class="form-input-container" style="gap:4px; align-items:center;"><input type="text" name="buying_rate" class="form-control-gf" style="flex:1; min-width:70px;" x-model="form.buying_rate"> <span style="font-size:11px; color:#64748b; flex-shrink:0;">per</span> <select name="buying_rate_unit" x-model="form.buying_rate_unit" class="form-control-gf no-search fms-ss-ignore" style="width:58px !important; min-width:58px; max-width:58px; flex-shrink:0; height:26px; padding:2px 4px;"><option value="KG">KG</option><option value="LB">LB</option></select></div></div>
                             <div class="form-group-gf"><label class="form-label-gf">AWB Gross Weight</label><div class="form-input-container" style="gap:4px; align-items:center;"><input type="text" class="form-control-gf" style="flex:1;"> <span style="font-size:10px;">KG</span> <input type="text" class="form-control-gf" style="flex:1;"> <span style="font-size:10px;">LB</span></div></div>
                             <div class="form-group-gf"><label class="form-label-gf">Amount</label><div class="form-input-container"><input type="text" class="form-control-gf" style="text-align:right;"></div></div>
                             <div class="form-group-gf"><label class="form-label-gf"></label><div class="form-input-container"><button type="button" class="btn-default-gf" style="width:100%;" @click="sumPackageWeight()">Sum Package & Weight</button></div></div>
 
                             <!-- Row 3 -->
-                            <div class="form-group-gf"><label class="form-label-gf">Selling Rate</label><div class="form-input-container" style="gap:4px; align-items:center;"><input type="text" name="selling_rate" class="form-control-gf" style="flex:1; min-width:70px;" x-model="form.selling_rate"> <span style="font-size:11px; color:#64748b; flex-shrink:0;">per</span> <select name="selling_rate_unit" class="form-control-gf no-search fms-ss-ignore" style="width:58px !important; min-width:58px; max-width:58px; flex-shrink:0; height:26px; padding:2px 4px;"><option value="KG">KG</option><option value="LB">LB</option></select></div></div>
+                            <div class="form-group-gf"><label class="form-label-gf">Selling Rate</label><div class="form-input-container" style="gap:4px; align-items:center;"><input type="text" name="selling_rate" class="form-control-gf" style="flex:1; min-width:70px;" x-model="form.selling_rate"> <span style="font-size:11px; color:#64748b; flex-shrink:0;">per</span> <select name="selling_rate_unit" x-model="form.selling_rate_unit" class="form-control-gf no-search fms-ss-ignore" style="width:58px !important; min-width:58px; max-width:58px; flex-shrink:0; height:26px; padding:2px 4px;"><option value="KG">KG</option><option value="LB">LB</option></select></div></div>
                             <div class="form-group-gf">
                                 <label class="form-label-gf">Chargeable Weight</label>
                                 <div class="form-input-container" style="gap:4px; align-items:center;">
@@ -2725,7 +2776,7 @@
                             <span class="caption-subject" style="color: #fff; font-size: 11px;">
                                 <i class="fa fa-user"></i> HAWB Information
                                 <span x-show="hawb.hawb_no || hawb.hbl_no" style="margin-left: 8px; color: #854d0e; font-weight: 700; background: #fef08a; padding: 1px 7px; border-radius: 3px; font-size: 11px;" x-text="hawb.hawb_no || hawb.hbl_no"></span>
-                                <small style="color:rgba(255,255,255,0.8); margin-left: 10px; font-weight: normal;" x-text="'OP: ' + hawb.op"></small>
+                                <small style="color:rgba(255,255,255,0.8); margin-left: 10px; font-weight: normal;" x-text="'OP: ' + (usersMap[hawb.op] || hawb.op || '')"></small>
                             </span>
                             <div class="actions" style="display: flex; gap: 8px; align-items: center;" @click.stop>
                                 <button type="button" @click="showAiModal = true; typeof refreshAiCredits === 'function' && refreshAiCredits()" class="frexo-trigger-btn" style="height: 22px; padding: 2px 8px; font-size: 10px; border-radius: 3px;" title="Auto-fill with Frexo AI">
@@ -2773,6 +2824,7 @@
 
                             <div style="padding: 5px 0;">
                                 <input type="hidden" :name="'hbls[' + index + '][id]'" :value="hawb.id">
+                                <input type="hidden" :name="'hbls[' + index + '][is_blocked]'" :value="hawb.is_blocked ? 1 : 0">
                             <div class="form-grid-4">
                                 <!-- Row 1 -->
                                 <div class="form-group-gf"><label class="form-label-gf" style="color:red;">*HAWB No.</label><div class="form-input-container"><input type="text" :name="'hbls[' + index + '][hawb_no]'" class="form-control-gf" x-model="hawb.hawb_no" :required="!isDirectMaster"></div></div>
@@ -2797,6 +2849,8 @@
                                 </div>
                                 <div class="form-group-gf"><label class="form-label-gf">Consignee</label><div class="form-input-container"><x-inline-select name="" x-bind:name="'hbls[' + index + '][consignee_id]'" :options="$agents" module="trade-partner" x-model="hawb.consignee" class="form-control-gf" /><button type="button" class="btn-default-gf" style="height:18px; padding:0 4px;"><i class="fa fa-external-link" style="font-size:9px;"></i></button></div></div>
                                 <div class="form-group-gf"><label class="form-label-gf">Oversea Agent</label><div class="form-input-container"><x-inline-select name="" x-bind:name="'hbls[' + index + '][oversea_agent_id]'" :options="$agents" module="trade-partner" x-model="hawb.oversea_agent" class="form-control-gf" /><button type="button" class="btn-default-gf" style="height:18px; padding:0 4px;"><i class="fa fa-external-link" style="font-size:9px;"></i></button></div></div>
+                                <div class="form-group-gf"><label class="form-label-gf">Issuing Carrier</label><div class="form-input-container"><select :name="'hbls[' + index + '][issuing_carrier]'" class="form-control-gf" x-model="hawb.issuing_carrier"><option value="">Select...</option>@foreach($carriers as $c)<option value="{{ $c->name }}">{{ $c->name }}</option>@endforeach<template x-if="hawb.issuing_carrier && !{{ json_encode($carriers->pluck('name')->values()->all()) }}.includes(hawb.issuing_carrier)"><option :value="hawb.issuing_carrier" x-text="hawb.issuing_carrier"></option></template></select></div></div>
+                                <div class="form-group-gf"><label class="form-label-gf">AWB Acct. Carrier</label><div class="form-input-container"><x-inline-select name="" x-bind:name="'hbls[' + index + '][acct_carrier_id]'" :options="$agents" module="trade-partner" x-model="hawb.awb_acct_carrier" class="form-control-gf" /><button type="button" class="btn-default-gf" style="height:18px; padding:0 4px;" @click="openAddNewModal('trade-partner', 'hbls[' + index + '][acct_carrier_id]')"><i class="fa fa-external-link" style="font-size:9px;"></i></button></div></div>
                                 
                                 <!-- Row 3 -->
                                 <div class="form-group-gf">
@@ -2808,7 +2862,6 @@
                                                 <option value="{{ $q->quote_no }}">{{ $q->quote_no }} - {{ $q->customer->name ?? '' }}</option>
                                             @endforeach
                                         </select>
-                                        <button type="button" class="btn-default-gf" style="height:20px; padding: 0 4px;" @click="showQuoteModal = true" title="Load Quotation Data"><i class="fa fa-folder-open-o" style="font-size:10px;"></i></button>
                                         <button type="button" class="btn-default-gf" style="height:20px; padding: 0 4px;" onclick="window.open('/sales/quotation/create', '_blank')" title="Create Quotation"><i class="fa fa-external-link" style="font-size:10px;"></i></button>
                                     </div>
                                 </div>
@@ -2825,7 +2878,7 @@
 
                                 <!-- Row 4 -->
                                 <div class="form-group-gf"><label class="form-label-gf">ITN No.</label><div class="form-input-container"><input type="text" :name="'hbls[' + index + '][itn_no]'" class="form-control-gf" x-model="hawb.itn_no"></div></div>
-                                <div class="form-group-gf"><label class="form-label-gf">OP</label><div class="form-input-container"><input type="text" class="form-control-gf" x-model="hawb.op" disabled style="background:#eee;"></div></div>
+                                <div class="form-group-gf"><label class="form-label-gf">OP</label><div class="form-input-container"><input type="hidden" :name="'hbls[' + index + '][op_id]'" :value="hawb.op"><input type="text" class="form-control-gf" :value="usersMap[hawb.op] || hawb.op || ''" disabled style="background:#eee;"></div></div>
                                 <div></div>
                                 <div></div>
                             </div>
@@ -2881,13 +2934,13 @@
         </select>
     </div>
 </div>
-<div class="form-group-gf"><label class="form-label-gf">Final ETA</label><div class="form-input-container"><input type="date" class="form-control-gf" x-model="hawb.feta"></div></div>
-                                <div class="form-group-gf"><label class="form-label-gf">Cargo Type</label><div class="form-input-container"><select class="form-control-gf" x-model="hawb.cargo_type"><option value="GENERAL CARGO">GENERAL CARGO</option></select></div></div>
+<div class="form-group-gf"><label class="form-label-gf">Final ETA</label><div class="form-input-container"><input type="date" :name="'hbls[' + index + '][feta]'" class="form-control-gf" x-model="hawb.feta"></div></div>
+                                <div class="form-group-gf"><label class="form-label-gf">Cargo Type</label><div class="form-input-container"><select :name="'hbls[' + index + '][cargo_type]'" class="form-control-gf" x-model="hawb.cargo_type"><option value="GENERAL CARGO">GENERAL CARGO</option></select></div></div>
 
                                 <!-- Row 2 -->
                                 <div class="form-group-gf"><label class="form-label-gf">Cargo Pickup</label><div class="form-input-container"><x-inline-select name="" x-bind:name="'hbls[' + index + '][cargo_pickup]'" :options="$agents" module="trade-partner" x-model="hawb.cargo_pickup" class="form-control-gf" /></div></div>
                                 <div class="form-group-gf"><label class="form-label-gf">Delivery To/Pier</label><div class="form-input-container"><x-inline-select name="" x-bind:name="'hbls[' + index + '][delivery_to]'" :options="$agents" module="trade-partner" x-model="hawb.delivery_to" class="form-control-gf" /></div></div>
-                                <div class="form-group-gf"><label class="form-label-gf">Sales Type</label><div class="form-input-container"><x-inline-select name="" x-bind:name="'hbls[' + index + '][sales_type]'" :options="$agents" module="trade-partner" x-model="hawb.sales_type" class="form-control-gf" /></div></div>
+                                <div class="form-group-gf"><label class="form-label-gf">Sales Type</label><div class="form-input-container"><select class="form-control-gf" :name="'hbls[' + index + '][sales_type]'" x-model="hawb.sales_type"><option value="">Select...</option><option value="CO-LOAD">CO-LOAD</option><option value="FREE CARGO">FREE CARGO</option><option value="NOMI">NOMI</option></select></div></div>
                                 <div class="form-group-gf"><label class="form-label-gf">Ship Type</label><div class="form-input-container"><select :name="'hbls[' + index + '][ship_type]'" class="form-control-gf" x-model="hawb.ship_type"><option value="NORMAL">NORMAL</option><option value="DIRECT">DIRECT</option></select></div></div>
                             </div>
 
@@ -2917,13 +2970,13 @@
                                 <div class="form-group-gf"><label class="form-label-gf">Volume Weight</label><div class="form-input-container" style="gap:4px; align-items:center;"><input type="number" step="any" :name="'hbls[' + index + '][volume]'" class="form-control-gf" style="flex:1;" x-model="hawb.volume"> <span style="font-size:10px;">CBM</span></div></div>
 
                                 <!-- Row 2 -->
-                                <div class="form-group-gf"><label class="form-label-gf">Buying Rate</label><div class="form-input-container" style="gap:4px; align-items:center;"><input type="text" :name="'hbls[' + index + '][buying_rate]'" class="form-control-gf" style="flex:1; min-width:70px;" x-model="hawb.buying_rate"> <span style="font-size:11px; color:#64748b; flex-shrink:0;">per</span> <select class="form-control-gf no-search fms-ss-ignore" style="width:58px !important; min-width:58px; max-width:58px; flex-shrink:0; height:26px; padding:2px 4px;"><option value="KG">KG</option><option value="LB">LB</option></select></div></div>
+                                <div class="form-group-gf"><label class="form-label-gf">Buying Rate</label><div class="form-input-container" style="gap:4px; align-items:center;"><input type="text" :name="'hbls[' + index + '][buying_rate]'" class="form-control-gf" style="flex:1; min-width:70px;" x-model="hawb.buying_rate"> <span style="font-size:11px; color:#64748b; flex-shrink:0;">per</span> <select :name="'hbls[' + index + '][buying_rate_unit]'" x-model="hawb.buying_rate_unit" class="form-control-gf no-search fms-ss-ignore" style="width:58px !important; min-width:58px; max-width:58px; flex-shrink:0; height:26px; padding:2px 4px;"><option value="KG">KG</option><option value="LB">LB</option></select></div></div>
                                 <div class="form-group-gf"><label class="form-label-gf">Gross Weight (CNEE)</label><div class="form-input-container" style="gap:4px; align-items:center;"><input type="text" class="form-control-gf" style="flex:1;"> <span style="font-size:10px;">KG</span> <input type="text" class="form-control-gf" style="flex:1;"> <span style="font-size:10px;">LB</span></div></div>
                                 <div class="form-group-gf"><label class="form-label-gf">Amount</label><div class="form-input-container"><input type="text" class="form-control-gf" style="text-align:right;"></div></div>
                                 <div class="form-group-gf"><label class="form-label-gf"></label><div class="form-input-container"><button type="button" class="btn-default-gf" style="width:100%;" @click="openDimensionsModal(index)">Set Dimensions</button></div></div>
 
                                 <!-- Row 3 -->
-                                <div class="form-group-gf"><label class="form-label-gf">Selling Rate</label><div class="form-input-container" style="gap:4px; align-items:center;"><input type="text" :name="'hbls[' + index + '][selling_rate]'" class="form-control-gf" style="flex:1; min-width:70px;" x-model="hawb.selling_rate"> <span style="font-size:11px; color:#64748b; flex-shrink:0;">per</span> <select class="form-control-gf no-search fms-ss-ignore" style="width:58px !important; min-width:58px; max-width:58px; flex-shrink:0; height:26px; padding:2px 4px;"><option value="KG">KG</option><option value="LB">LB</option></select></div></div>
+                                <div class="form-group-gf"><label class="form-label-gf">Selling Rate</label><div class="form-input-container" style="gap:4px; align-items:center;"><input type="text" :name="'hbls[' + index + '][selling_rate]'" class="form-control-gf" style="flex:1; min-width:70px;" x-model="hawb.selling_rate"> <span style="font-size:11px; color:#64748b; flex-shrink:0;">per</span> <select :name="'hbls[' + index + '][selling_rate_unit]'" x-model="hawb.selling_rate_unit" class="form-control-gf no-search fms-ss-ignore" style="width:58px !important; min-width:58px; max-width:58px; flex-shrink:0; height:26px; padding:2px 4px;"><option value="KG">KG</option><option value="LB">LB</option></select></div></div>
                                 <div class="form-group-gf">
                                     <label class="form-label-gf">Chargeable Weight</label>
                                     <div class="form-input-container" style="gap:4px; align-items:center;">
@@ -3046,7 +3099,8 @@
                         </div>
 
                         <!-- Charges Table -->
-                        <div class="table-responsive charges-table-container" style="margin-bottom: 15px; min-height: 250px; overflow-x: auto;">
+                        @include('partials.charges-keyboard')
+<div class="table-responsive charges-table-container" data-cg-grid style="margin-bottom: 15px; min-height: 250px; overflow-x: auto;">
                             <table class="table-custom" style="font-size: 10px; width: 100%; border-collapse: collapse;">
                                 <thead>
                                     <tr style="background: #f1f3f6;">
@@ -3067,7 +3121,6 @@
                                         <th style="padding: 4px 3px;">Curr.</th>
                                         <th style="padding: 4px 3px;">Rate</th>
                                         <th style="padding: 4px 3px;">Qty</th>
-                                        <th style="padding: 4px 3px;">Q.Type</th>
                                         <th style="padding: 4px 3px;">F.Amnt</th>
                                         <th style="padding: 4px 3px;">ROE</th>
                                         <th style="padding: 4px 3px;">VAT</th>
@@ -3079,7 +3132,7 @@
                                 </thead>
                                 <tbody>
                                     <template x-for="(charge, idx) in chargesList" :key="idx">
-                                        <tr x-show="shouldShowChargeRow(charge)" :class="{ 'bg-blue-50': charge._selected }">
+                                        <tr x-show="shouldShowChargeRow(charge)" :data-cg-row="idx" :class="{ 'bg-blue-50': charge._selected }">
                                             <td style="padding: 3px 2px; text-align: center;">
                                                 <template x-if="!(charge.is_invoiced || (charge.inv_no && charge.inv_no.trim() !== '' && charge.inv_no !== '-'))">
                                                     <input type="checkbox" x-model="charge._selected" style="width: 13px; height: 13px; cursor: pointer; accent-color: #3b82f6; display: block; margin: 0 auto;" title="Select for Invoicing">
@@ -3090,7 +3143,7 @@
                                                 <input type="hidden" :name="'charges[' + idx + '][id]'" :value="charge.id">
                                             </td>
                                             <td style="padding: 3px 2px;">
-                                                <select class="form-control-gf" style="width: 62px; font-size: 10px; padding: 2px 2px; height: 24px;" x-model="charge.party" :name="'charges[' + idx + '][party]'">
+                                                <select class="form-control-gf" style="width: 62px; font-size: 10px; padding: 2px 2px; height: 24px;" data-cg-col="0" x-model="charge.party" :name="'charges[' + idx + '][party]'">
                                                     <option value="Freight">Freight</option>
                                                     <option value="THC">THC</option>
                                                     <option value="Handling">Handling</option>
@@ -3101,7 +3154,7 @@
                                             <td style="padding: 3px 2px;">
                                                 <div x-data="{ 
                                                     open: false, 
-                                                    search: charge.party_name || '',
+                                                    activeIndex: -1, search: charge.party_name || '',
                                                     get filteredAgents() {
                                                         let list = window.tradePartnersList || [];
                                                         let q = (this.search || '').toLowerCase();
@@ -3111,7 +3164,7 @@
                                                 }" @click.away="open = false" style="position: relative;">
                                                     <div style="position: relative;">
                                                         <input type="text" class="form-control-gf" style="width: 90px; font-size: 10px; padding: 2px 14px 2px 3px; height: 24px;" x-model="search" 
-                                                            @input="charge.party_name = search; open = true"
+                                                            data-cg-col="1" data-cg-combo="1" @input="charge.party_name = search; open = true; activeIndex = -1" @keydown.down.prevent="open = true; activeIndex = Math.min(activeIndex + 1, filteredAgents.length - 1)" @keydown.up.prevent="activeIndex = Math.max(activeIndex - 1, 0)" @keydown.enter="if (open && activeIndex >= 0 && filteredAgents[activeIndex]) { charge.party_name = filteredAgents[activeIndex].name; charge.party_name_id = filteredAgents[activeIndex].id; search = filteredAgents[activeIndex].name; activeIndex = -1; } open = false;" @keydown.escape="open = false; activeIndex = -1"
                                                             @focus="open = true"
                                                             @click="open = true"
                                                             :name="'charges[' + idx + '][party_name]'" 
@@ -3122,11 +3175,11 @@
                                                     </div>
                                                     
                                                     <div x-show="open" style="display: none; position: absolute; z-index: 9999; background: white; border: 1px solid #ccc; max-height: 150px; overflow-y: auto; width: 180px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); border-radius: 2px;">
-                                                        <template x-for="tp in filteredAgents" :key="tp.name">
+                                                        <template x-for="(tp, tpIdx) in filteredAgents" :key="tp.name">
                                                             <div style="padding: 6px 10px; font-size: 10px; cursor: pointer; border-bottom: 1px solid #eee;" 
-                                                                 @click="charge.party_name = tp.name; charge.party_name_id = tp.id; search = tp.name; open = false"
-                                                                 @mouseover="$el.style.backgroundColor='#f3f4f6'"
-                                                                 @mouseout="$el.style.backgroundColor='transparent'"
+                                                                 :class="activeIndex === tpIdx ? 'bg-blue-50' : ''" @click="charge.party_name = tp.name; charge.party_name_id = tp.id; search = tp.name; open = false; activeIndex = -1"
+                                                                 @mouseover="activeIndex = tpIdx"
+                                                                 @mouseout="activeIndex = -1"
                                                                  x-text="tp.label"></div>
                                                         </template>
                                                         <div x-show="filteredAgents.length === 0" style="padding: 6px 10px; font-size: 10px; color: #999;">No match found</div>
@@ -3134,30 +3187,30 @@
                                                 </div>
                                             </td>
                                             <td style="padding: 3px 2px;">
-                                                <select class="form-control-gf" style="width: 42px; font-size: 10px; padding: 2px 1px; height: 24px;" x-model="charge.sal" :name="'charges[' + idx + '][sal]'">
+                                                <select class="form-control-gf" style="width: 42px; font-size: 10px; padding: 2px 1px; height: 24px;" data-cg-col="2" x-model="charge.sal" :name="'charges[' + idx + '][sal]'">
                                                     <option value="Sea">Sea</option>
                                                     <option value="Air">Air</option>
                                                     <option value="Land">Land</option>
                                                 </select>
                                             </td>
                                             <td style="padding: 3px 2px;">
-                                                <select class="form-control-gf" style="width: 44px; font-size: 10px; padding: 2px 1px; height: 24px;" x-model="charge.pr" :name="'charges[' + idx + '][pr]'">
+                                                <select class="form-control-gf" style="width: 44px; font-size: 10px; padding: 2px 1px; height: 24px;" data-cg-col="3" x-model="charge.pr" :name="'charges[' + idx + '][pr]'">
                                                     <option value="Rec">Rec</option>
                                                     <option value="Pay">Pay</option>
                                                 </select>
                                             </td>
                                             <td style="padding: 3px 2px;">
-                                                <select class="form-control-gf" style="width: 46px; font-size: 10px; padding: 2px 1px; height: 24px;" x-model="charge.ppc" :name="'charges[' + idx + '][ppc]'">
+                                                <select class="form-control-gf" style="width: 46px; font-size: 10px; padding: 2px 1px; height: 24px;" data-cg-col="4" x-model="charge.ppc" :name="'charges[' + idx + '][ppc]'">
                                                     <option value="Colle">Colle</option>
                                                     <option value="Proj">Proj</option>
                                                     <option value="Prepaid">Prepaid</option>
                                                 </select>
                                             </td>
                                             <td style="padding: 3px 2px;">
-                                                <input type="text" class="form-control-gf" style="width: 40px; font-size: 10px; padding: 2px 2px; height: 24px;" x-model="charge.chrg_code" :name="'charges[' + idx + '][chrg_code]'" placeholder="Code">
+                                                <input type="text" class="form-control-gf" style="width: 40px; font-size: 10px; padding: 2px 2px; height: 24px;" data-cg-col="5" x-model="charge.chrg_code" :name="'charges[' + idx + '][chrg_code]'" placeholder="Code">
                                             </td>
                                             <td style="padding: 3px 2px;">
-                                                <select class="form-control-gf" style="width: 46px; font-size: 10px; padding: 2px 1px; height: 24px;" x-model="charge.currency" :name="'charges[' + idx + '][currency]'">
+                                                <select class="form-control-gf" style="width: 46px; font-size: 10px; padding: 2px 1px; height: 24px;" data-cg-col="6" x-model="charge.currency" :name="'charges[' + idx + '][currency]'">
                                                     <option value="">Select...</option>
                                                     @foreach($currencies as $currency)
                                                         <option value="{{ $currency->code }}">{{ $currency->code }}</option>
@@ -3165,27 +3218,22 @@
                                                 </select>
                                             </td>
                                             <td style="padding: 3px 2px;">
-                                                <input type="number" class="form-control-gf" style="width: 44px; text-align: right; font-size: 10px; padding: 2px 2px; height: 24px;" x-model="charge.rate" :name="'charges[' + idx + '][rate]'" @input="updateChargeAmount(idx)">
+                                                <input type="number" class="form-control-gf" style="width: 44px; text-align: right; font-size: 10px; padding: 2px 2px; height: 24px;" data-cg-col="7" x-model="charge.rate" :name="'charges[' + idx + '][rate]'" @input="updateChargeAmount(idx)">
                                             </td>
                                             <td style="padding: 3px 2px;">
-                                                <input type="number" class="form-control-gf" style="width: 34px; text-align: right; font-size: 10px; padding: 2px 2px; height: 24px;" x-model="charge.qty" :name="'charges[' + idx + '][qty]'" @input="updateChargeAmount(idx)">
+                                                <input type="number" class="form-control-gf" style="width: 34px; text-align: right; font-size: 10px; padding: 2px 2px; height: 24px;" data-cg-col="8" x-model="charge.qty" :name="'charges[' + idx + '][qty]'" @input="updateChargeAmount(idx)">
                                             </td>
-                                            <td style="padding: 3px 2px;">
-                                                <select class="form-control-gf" style="width: 48px; font-size: 10px; padding: 2px 1px; height: 24px;" x-model="charge.qty_type" :name="'charges[' + idx + '][qty_type]'">
-                                                    <option value="">Select...</option>
-                                                    @foreach($packageUnits as $unit)
-                                                        <option value="{{ $unit->code }}">{{ $unit->code }}</option>
-                                                    @endforeach
-                                                </select>
+                                            <td style="display: none;">
+                                                <input type="hidden" x-model="charge.qty_type" :name="'charges[' + idx + '][qty_type]'">
                                             </td>
                                             <td style="padding: 3px 2px;">
                                                 <span x-text="((parseFloat(charge.rate) || 0) * (parseFloat(charge.qty) || 0)).toFixed(2)" style="display: inline-block; min-width: 42px; text-align: right; font-size: 10px;">0.00</span>
                                             </td>
                                             <td style="padding: 3px 2px;">
-                                                <input type="number" step="any" class="form-control-gf" style="width: 62px; min-width: 62px; text-align: right; font-size: 10px; padding: 2px 3px; height: 24px;" x-model="charge.roe" :name="'charges[' + idx + '][roe]'" @input="updateLocalAmount(idx)">
+                                                <input type="number" step="any" class="form-control-gf" style="width: 62px; min-width: 62px; text-align: right; font-size: 10px; padding: 2px 3px; height: 24px;" data-cg-col="10" x-model="charge.roe" :name="'charges[' + idx + '][roe]'" @input="updateLocalAmount(idx)">
                                             </td>
                                             <td style="padding: 3px 2px;">
-                                                <input type="number" class="form-control-gf" style="width: 32px; text-align: right; font-size: 10px; padding: 2px 2px; height: 24px;" x-model="charge.vat" :name="'charges[' + idx + '][vat]'" @input="updateLocalAmount(idx)">
+                                                <input type="number" class="form-control-gf" style="width: 32px; text-align: right; font-size: 10px; padding: 2px 2px; height: 24px;" data-cg-col="11" x-model="charge.vat" :name="'charges[' + idx + '][vat]'" @input="updateLocalAmount(idx)">
                                             </td>
                                             <td style="padding: 3px 2px;">
                                                 <span x-text="calculateLocalAmount(charge).toFixed(2)" style="display: inline-block; min-width: 42px; text-align: right; font-size: 10px;">0.00</span>
@@ -3207,7 +3255,7 @@
                                             </td>
                                     <input type="hidden" :name="'charges[' + idx + '][mbl_no]'" :value="charge.mbl_no">
                                             <td style="padding: 3px 2px;">
-                                                <input type="text" class="form-control-gf" style="width: 75px; font-size: 10px; padding: 2px 3px; height: 24px;" x-model="charge.remark" :name="'charges[' + idx + '][remark]'" placeholder="Remark">
+                                                <input type="text" class="form-control-gf" style="width: 75px; font-size: 10px; padding: 2px 3px; height: 24px;" data-cg-col="12" x-model="charge.remark" :name="'charges[' + idx + '][remark]'" placeholder="Remark">
                                             </td>
                                             <td style="padding: 3px 2px; text-align: center;">
                                                 <button type="button" @click="removeCharge(idx)" class="btn-tool-icon" style="color: #ef4444; border:none; padding: 2px; background: transparent; cursor: pointer; display: inline-block;" title="Delete Row">
@@ -3222,14 +3270,14 @@
 
                         <!-- Buttons Row - Exactly as per Ocean Import -->
                         <div style="display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-start; align-items: center; padding: 10px 0; border-top: 1px solid #e7ecf1;">
-                            <button type="button" class="btn-default-gf" style="background: #fff; border: 1px solid #ccc; padding: 6px 15px; font-size: 11px;" @click="addNewCharge">Parcs</button>
-                            <button type="button" class="btn-default-gf" style="background: #fff; border: 1px solid #ccc; padding: 6px 15px; font-size: 11px;" @click="openCertificateModal">Certificate</button>
-                            <button type="button" class="btn-default-gf" style="background: #fff; border: 1px solid #ccc; padding: 6px 15px; font-size: 11px;" @click="applyTemplate">Template</button>
+                            <button type="button" class="btn-default-gf" style="background: #fff; border: 1px solid #ccc; padding: 6px 15px; font-size: 11px; opacity: 0.5; cursor: not-allowed;" disabled title="Temporarily disabled" @click="addNewCharge">Parcs</button>
+                            <button type="button" class="btn-default-gf" style="background: #fff; border: 1px solid #ccc; padding: 6px 15px; font-size: 11px; opacity: 0.5; cursor: not-allowed;" disabled title="Temporarily disabled" @click="openCertificateModal">Certificate</button>
+                            <button type="button" class="btn-default-gf" style="background: #fff; border: 1px solid #ccc; padding: 6px 15px; font-size: 11px; opacity: 0.5; cursor: not-allowed;" disabled title="Temporarily disabled" @click="applyTemplate">Template</button>
                             <button type="button" class="btn-freightx" style="background: #16a34a; color: white; border: none; padding: 6px 14px; font-weight: 600; border-radius: 3px; font-size: 11px; cursor: pointer;" @click="createInvoice">Generate Invoice</button>
 
-                            <button type="button" class="btn-default-gf" style="background: #fff; border: 1px solid #ccc; padding: 6px 15px; font-size: 11px;" @click="prorataCharges">Prorata</button>
-                            <button type="button" class="btn-default-gf" style="background: #fff; border: 1px solid #ccc; padding: 6px 15px; font-size: 11px;" @click="setDefaultCharges">Default</button>
-                            <button type="button" class="btn-default-gf" style="background: #fff; border: 1px solid #ccc; padding: 6px 15px; font-size: 11px;" @click="reloadCharges">Reload</button>
+                            <button type="button" class="btn-default-gf" style="background: #fff; border: 1px solid #ccc; padding: 6px 15px; font-size: 11px; opacity: 0.5; cursor: not-allowed;" disabled title="Temporarily disabled" @click="prorataCharges">Prorata</button>
+                            <button type="button" class="btn-default-gf" style="background: #fff; border: 1px solid #ccc; padding: 6px 15px; font-size: 11px; opacity: 0.5; cursor: not-allowed;" disabled title="Temporarily disabled" @click="setDefaultCharges">Default</button>
+                            <button type="button" class="btn-default-gf" style="background: #fff; border: 1px solid #ccc; padding: 6px 15px; font-size: 11px; opacity: 0.5; cursor: not-allowed;" disabled title="Temporarily disabled" @click="reloadCharges">Reload</button>
                             <button type="button" class="btn-freightx" style="background: #4b77be; padding: 6px 20px; font-size: 11px;" @click="saveCharges">Save</button>
                         </div>
 
@@ -3437,7 +3485,7 @@
                                 </div>
                                 <div style="flex: 2;">
                                     <h4 style="font-size: 13px; font-weight: 700; color: #333; margin: 0 0 10px 0;">Internal Message</h4>
-                                    <textarea class="form-control-gf" style="width: 100%; height: 55px; resize: none;" x-model="form.internal_remark"></textarea>
+                                    <textarea name="internal_remark" class="form-control-gf" style="width: 100%; height: 55px; resize: none;" x-model="form.internal_remark"></textarea>
                                 </div>
                             </div>
 
@@ -3446,71 +3494,31 @@
                                 <!-- Timeline Line -->
                                 <div style="position: absolute; left: 135px; top: 0; bottom: 0; width: 4px; background: #e5e5e5;"></div>
 
-                                <!-- Log Item 1 -->
-                                <div style="position: relative; margin-bottom: 20px;">
-                                    <div style="position: absolute; left: -100px; width: 80px; text-align: right; color: #999; font-size: 10px;">
-                                        <div>05-15-2026</div>
-                                        <div>03:01</div>
-                                    </div>
-                                    <div style="position: absolute; left: 21px; top: 0; width: 32px; height: 32px; border-radius: 50% !important; background: #88939b; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; z-index: 2; border: 4px solid #fff;">
-                                        D
-                                    </div>
-                                    <div style="margin-left: 70px; background: #f5f6fa; border-radius: 2px; padding: 10px; position: relative;">
-                                        <div style="position: absolute; left: -6px; top: 12px; width: 0; height: 0; border-top: 6px solid transparent; border-bottom: 6px solid transparent; border-right: 6px solid #f5f6fa;"></div>
-                                        <div style="display: flex; justify-content: space-between; align-items: flex-start;">
-                                            <div>
-                                                <div style="font-size: 12px; font-weight: 600; color: #333;">Other Charges Updated</div>
-                                                <div style="font-size: 10px; color: #999; margin-top: 5px; font-style: italic;">DEMO_925 (DEMO_925)</div>
+                                @if(isset($airExport) && $airExport->statusLogs && $airExport->statusLogs->count() > 0)
+                                    @foreach($airExport->statusLogs->sortByDesc('event_time') as $log)
+                                        <div style="position: relative; margin-bottom: 20px;">
+                                            <div style="position: absolute; left: -100px; width: 80px; text-align: right; color: #999; font-size: 10px;">
+                                                <div>{{ $log->event_time ? $log->event_time->format('m-d-Y') : ($log->created_at ? $log->created_at->format('m-d-Y') : '') }}</div>
+                                                <div>{{ $log->event_time ? $log->event_time->format('h:i A') : ($log->created_at ? $log->created_at->format('h:i A') : '') }}</div>
                                             </div>
-                                            <button style="background: #3598dc; color: #fff; border: none; padding: 3px 8px; font-size: 10px; border-radius: 2px; cursor: pointer;">
-                                                More Detail <i class="fa fa-arrow-circle-right"></i>
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <!-- Log Item 2 -->
-                                <div style="position: relative; margin-bottom: 20px;">
-                                    <div style="position: absolute; left: -100px; width: 80px; text-align: right; color: #999; font-size: 10px;">
-                                        <div>05-15-2026</div>
-                                        <div>03:01</div>
-                                    </div>
-                                    <div style="position: absolute; left: 21px; top: 0; width: 32px; height: 32px; border-radius: 50% !important; background: #88939b; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; z-index: 2; border: 4px solid #fff;">
-                                        D
-                                    </div>
-                                    <div style="margin-left: 70px; background: #f5f6fa; border-radius: 2px; padding: 10px; position: relative;">
-                                        <div style="position: absolute; left: -6px; top: 12px; width: 0; height: 0; border-top: 6px solid transparent; border-bottom: 6px solid transparent; border-right: 6px solid #f5f6fa;"></div>
-                                        <div style="display: flex; justify-content: space-between; align-items: flex-start;">
-                                            <div>
-                                                <div style="font-size: 12px; font-weight: 600; color: #333;">Other Charges Updated</div>
-                                                <div style="font-size: 10px; color: #999; margin-top: 5px; font-style: italic;">DEMO_925 (DEMO_925)</div>
+                                            <div style="position: absolute; left: 21px; top: 0; width: 32px; height: 32px; border-radius: 50% !important; background: #88939b; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; z-index: 2; border: 4px solid #fff;">
+                                                {{ strtoupper(substr($log->user ? $log->user->name : 'S', 0, 1)) }}
                                             </div>
-                                            <button style="background: #3598dc; color: #fff; border: none; padding: 3px 8px; font-size: 10px; border-radius: 2px; cursor: pointer;">
-                                                More Detail <i class="fa fa-arrow-circle-right"></i>
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <!-- Log Item 3 -->
-                                <div style="position: relative; margin-bottom: 20px;">
-                                    <div style="position: absolute; left: -100px; width: 80px; text-align: right; color: #999; font-size: 10px;">
-                                        <div>05-15-2026</div>
-                                        <div>03:01</div>
-                                    </div>
-                                    <div style="position: absolute; left: 21px; top: 0; width: 32px; height: 32px; border-radius: 50% !important; background: #88939b; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; z-index: 2; border: 4px solid #fff;">
-                                        D
-                                    </div>
-                                    <div style="margin-left: 70px; background: #f5f6fa; border-radius: 2px; padding: 10px; position: relative;">
-                                        <div style="position: absolute; left: -6px; top: 12px; width: 0; height: 0; border-top: 6px solid transparent; border-bottom: 6px solid transparent; border-right: 6px solid #f5f6fa;"></div>
-                                        <div style="display: flex; justify-content: space-between; align-items: flex-start;">
-                                            <div>
-                                                <div style="font-size: 12px; font-weight: 600; color: #333;">Master B/L Created</div>
-                                                <div style="font-size: 10px; color: #999; margin-top: 5px; font-style: italic;">DEMO_925 (DEMO_925)</div>
+                                            <div style="margin-left: 70px; background: #f5f6fa; border-radius: 2px; padding: 10px; position: relative;">
+                                                <div style="position: absolute; left: -6px; top: 12px; width: 0; height: 0; border-top: 6px solid transparent; border-bottom: 6px solid transparent; border-right: 6px solid #f5f6fa;"></div>
+                                                <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+                                                    <div>
+                                                        <div style="font-size: 12px; font-weight: 600; color: #333;">{{ $log->status_name ?? $log->status_code ?? 'Updated' }}</div>
+                                                        <div style="font-size: 10px; color: #999; margin-top: 5px; font-style: italic;">{{ $log->details ?? '-' }}</div>
+                                                        <div style="font-size: 9px; color: #94a3b8; margin-top: 3px;">User: {{ $log->user ? $log->user->name : 'System' }}</div>
+                                                    </div>
+                                                </div>
                                             </div>
                                         </div>
-                                    </div>
-                                </div>
+                                    @endforeach
+                                @else
+                                    <div style="margin-left: 70px; color: #999; font-size: 11px;">No status logs yet.</div>
+                                @endif
                             </div>
                         </div>
                     </div>
@@ -4125,12 +4133,13 @@
             </div>
         </div>
     </div>
-</div>
+
         @include('partials.ai-modal')
+</div>
 
         <!-- Centered Floating Save Pill (Transparent Glass Style) -->
         <div class="fixed-floating-save-pill" style="position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); z-index: 9999; display: flex; align-items: center; gap: 8px; background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); padding: 5px 14px; border-radius: 9999px; border: 1px solid rgba(203, 213, 225, 0.8); box-shadow: 0 10px 25px -3px rgba(0, 0, 0, 0.15), 0 4px 6px -2px rgba(0, 0, 0, 0.08);">
-            <button type="button" @click="window.triggerPrimarySave ? window.triggerPrimarySave() : (document.getElementById('airExportForm') ? document.getElementById('airExportForm').submit() : null)"
+            <button type="button" data-turbo="false" @click="window.triggerPrimarySave ? window.triggerPrimarySave() : (document.getElementById('airExportForm') ? document.getElementById('airExportForm').submit() : null)"
                     style="background: rgba(16, 185, 129, 0.14); color: #065f46; border: 1px solid rgba(16, 185, 129, 0.4); padding: 6px 22px; border-radius: 9999px; font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all 0.15s ease;"
                     onmouseover="this.style.background='rgba(16, 185, 129, 0.24)'"
                     onmouseout="this.style.background='rgba(16, 185, 129, 0.14)'">

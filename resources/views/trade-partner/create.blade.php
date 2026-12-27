@@ -167,19 +167,21 @@
 
                 init() {
                     this.$watch('activeTab', (value) => {
-                        sessionStorage.setItem('tpActiveTab', value);
+                        if (!['status'].includes(value)) {
+                            sessionStorage.setItem('tpActiveTab', value);
+                        }
                         if (value === 'status') {
                             this.fetchLogs();
                         }
                     });
 
-                    const savedTab = sessionStorage.getItem('tpActiveTab');
                     const urlParams = new URLSearchParams(window.location.search);
                     const tabParam = urlParams.get('tab');
-                    if (tabParam) {
+                    const logTabs = ['status'];
+                    if (tabParam && !logTabs.includes(tabParam)) {
                         this.activeTab = tabParam;
-                    } else if (savedTab && (this.firstTabSaved || savedTab === 'basic')) {
-                        this.activeTab = savedTab;
+                    } else {
+                        this.activeTab = 'basic';
                     }
 
                     // Initialize previews
@@ -820,7 +822,7 @@
                 <button type="button" class="btn-freightx" @click.prevent="submitForm()" x-show="vm.user_permissions.hasEditPerm && vm.user_permissions.hasAnyEditInfoPerm"><i class="fa fa-save"></i> SAVE CUSTOMER</button>
 
                 <!-- Tools Dropdown Header -->
-                <div style="position: relative; display: inline-block;">
+                <div style="display:none !important; position: relative; display: inline-block;">
                     <button type="button" class="btn-default-gf" style="padding:6px 14px;" @click.stop="ToolsOpen = !ToolsOpen">
                         <i class="fa fa-cogs"></i> Docs <i class="fa fa-angle-down"></i>
                     </button>
@@ -1055,9 +1057,9 @@
                                     <div class="form-group" style="grid-column: span 3;">
                                         <label>Status</label>
                                         <select class="select-custom-arrow" x-model="form.status">
-                                            <option value="BUSINESS">BUSINESS</option>
+                                            <option value="BUSINESS">Active</option>
                                             <option value="PRE_BUSINESS">PRE BUSINESS</option>
-                                            <option value="INACTIVE">INACTIVE</option>
+                                            <option value="INACTIVE">Deactivated</option>
                                         </select>
                                     </div>
                                     <div class="form-group" style="grid-column: span 3;">
@@ -1293,6 +1295,7 @@
                                 <label class="checkbox-item" style="cursor: pointer;"><input type="checkbox" x-model="form.popup_tips.see_memo_remark" style="width: 13px; height: 13px;"> See Memo Remark</label>
                             </div>
                         </div>
+                    </div>
                     <!-- Portal Access -->
                     <div class="portlet light" style="margin-top: 10px; border: 1px solid #93c5fd; background-color: #f0f7ff;">
                         <div class="portlet-title" style="background: #e0f2fe; border-bottom: 1px solid #bfdbfe;">

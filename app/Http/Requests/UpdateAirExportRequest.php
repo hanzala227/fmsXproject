@@ -21,12 +21,19 @@ class UpdateAirExportRequest extends FormRequest
         $chargeable = floatval($this->input('chargeable_weight', 0));
         $clampedMawb = AirTactWeight::clampChargeable($gross, $cbm, $chargeable);
 
-        $merge = [
-            'is_ecommerce' => filter_var($this->is_ecommerce, FILTER_VALIDATE_BOOLEAN),
-            'is_blocked' => filter_var($this->is_blocked, FILTER_VALIDATE_BOOLEAN),
-            'is_direct_master' => filter_var($this->is_direct_master, FILTER_VALIDATE_BOOLEAN),
-            'internal_remark' => $this->internal_remark ?? $this->memo,
-        ];
+        $merge = [];
+        if ($this->has('is_ecommerce')) {
+            $merge['is_ecommerce'] = filter_var($this->is_ecommerce, FILTER_VALIDATE_BOOLEAN);
+        }
+        if ($this->has('is_blocked')) {
+            $merge['is_blocked'] = filter_var($this->is_blocked, FILTER_VALIDATE_BOOLEAN);
+        }
+        if ($this->has('is_direct_master')) {
+            $merge['is_direct_master'] = filter_var($this->is_direct_master, FILTER_VALIDATE_BOOLEAN);
+        }
+        if ($this->has('internal_remark') || $this->has('memo')) {
+            $merge['internal_remark'] = $this->internal_remark ?? $this->memo;
+        }
 
         // IATA TACT Rule: Automatically guarantee chargeable weight >= max(gross, ceil_to_0.5(cbm * 166.6667))
         if ($clampedMawb > $chargeable || ($clampedMawb > 0 && $chargeable == 0)) {
@@ -89,6 +96,8 @@ class UpdateAirExportRequest extends FormRequest
             'volume' => 'nullable|numeric',
             'buying_rate' => 'nullable|numeric',
             'selling_rate' => 'nullable|numeric',
+            'buying_rate_unit' => 'nullable|string|max:10',
+            'selling_rate_unit' => 'nullable|string|max:10',
 
             'freight_term' => 'nullable|string',
             'is_ecommerce' => 'boolean',
@@ -158,6 +167,11 @@ class UpdateAirExportRequest extends FormRequest
             'hbls.*.volume' => 'nullable|numeric',
             'hbls.*.buying_rate' => 'nullable|numeric',
             'hbls.*.selling_rate' => 'nullable|numeric',
+            'hbls.*.buying_rate_unit' => 'nullable|string|max:10',
+            'hbls.*.selling_rate_unit' => 'nullable|string|max:10',
+            'hbls.*.acct_carrier_id' => 'nullable|exists:trade_partners,id',
+            'hbls.*.op_id' => 'nullable|exists:users,id',
+            'hbls.*.is_blocked' => 'boolean',
             'hbls.*.commodity' => 'nullable|string',
             'hbls.*.incoterms_id' => 'nullable|string',
             'hbls.*.freight_term' => 'nullable|string',

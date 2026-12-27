@@ -274,7 +274,86 @@ class DocumentSequenceService
                     ]);
             } else {
                 DB::table('document_sequences')->updateOrInsert(
-                    ['company_id' => $companyId, 'document_type' => $docType],
+                    ['company_id' => $cid, 'document_type' => $seqKey],
+                    ['current_number' => $currentNumber, 'updated_at' => now()]
+                );
+            }
+
+            return $proposed;
+        });
+    }
+
+    /**
+     * Generate a simple atomic, sequential number for warehouse documents.
+     * Format: PREFIX-000001 (e.g. WR-000001, WS-000001).
+     * Keeps existing and API-supplied numbers; only generates when called.
+     */
+    public static function generateNumber(string $prefix, string $modelClass, string $column, ?int $companyId = null): string
+    {
+        $prefix = strtoupper(trim($prefix));
+        $cid = $companyId ?? auth()->user()?->company_id ?? 1;
+        $seqKey = $prefix;
+
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($prefix, $modelClass, $column, $cid, $seqKey) {
+            $usesSoftDeletes = in_array(\Illuminate\Database\Eloquent\SoftDeletes::class, class_uses_recursive($modelClass), true);
+            $baseQuery = fn() => $usesSoftDeletes
+                ? $modelClass::withoutGlobalScopes()->withTrashed()
+                : $modelClass::withoutGlobalScopes();
+
+            $sequence = \Illuminate\Support\Facades\DB::table('document_sequences')
+                ->where('company_id', $cid)
+                ->where('document_type', $seqKey)
+                ->lockForUpdate()
+                ->first();
+
+            if (!$sequence) {
+                $records = $baseQuery()->where($column, 'like', $prefix . '-%')->pluck($column);
+                $maxSeq = 0;
+                foreach ($records as $no) {
+                    if (preg_match('/^' . preg_quote($prefix, '/') . '-(\d+)$/', $no, $matches)) {
+                        $seq = (int) $matches[1];
+                        if ($seq > $maxSeq) {
+                            $maxSeq = $seq;
+                        }
+                    }
+                }
+
+                try {
+                    \Illuminate\Support\Facades\DB::table('document_sequences')->insertOrIgnore([
+                        'company_id' => $cid,
+                        'document_type' => $seqKey,
+                        'current_number' => $maxSeq,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+                } catch (\Throwable $e) {
+                    // Handled gracefully for concurrent inserts
+                }
+
+                $sequence = \Illuminate\Support\Facades\DB::table('document_sequences')
+                    ->where('company_id', $cid)
+                    ->where('document_type', $seqKey)
+                    ->lockForUpdate()
+                    ->first();
+            }
+
+            $currentNumber = (int) ($sequence->current_number ?? 0);
+
+            do {
+                $currentNumber++;
+                $proposed = sprintf('%s-%06d', $prefix, $currentNumber);
+            } while ($baseQuery()->where($column, $proposed)->exists());
+
+            if ($sequence && isset($sequence->id)) {
+                \Illuminate\Support\Facades\DB::table('document_sequences')
+                    ->where('id', $sequence->id)
+                    ->update([
+                        'current_number' => $currentNumber,
+                        'updated_at' => now(),
+                    ]);
+            } else {
+                \Illuminate\Support\Facades\DB::table('document_sequences')->updateOrInsert(
+                    ['company_id' => $cid, 'document_type' => $seqKey],
                     ['current_number' => $currentNumber, 'updated_at' => now()]
                 );
             }

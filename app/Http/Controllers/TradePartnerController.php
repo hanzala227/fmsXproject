@@ -21,8 +21,21 @@ class TradePartnerController extends Controller
             ->with(['country', 'salesPerson', 'csPerson', 'accountGroup'])
             ->withCount('contacts');
 
-        if ($request->trashed) {
-            $query->onlyTrashed();
+        // Active / Deactivated customer filter (additive; keeps ?trashed=1 working)
+        // Deactivated = soft-deleted OR status INACTIVE.
+        $custState = $request->input('cust_state');
+        if ($request->trashed || $custState === 'deactivated') {
+            $query->withTrashed()->where(function ($q) {
+                $q->whereNotNull('deleted_at')
+                  ->orWhereRaw('UPPER(status) = ?', ['INACTIVE']);
+            });
+        } elseif ($custState === 'all') {
+            $query->withTrashed();
+        } else {
+            $query->where(function ($q) {
+                $q->whereNull('status')
+                  ->orWhereRaw('UPPER(status) != ?', ['INACTIVE']);
+            });
         }
 
         if ($request->search) {
@@ -262,7 +275,7 @@ class TradePartnerController extends Controller
         $offices = Office::orderBy('name')->get();
         $currencies = Currency::orderBy('code')->get();
         $users = \App\Models\User::when(auth()->user()?->company_id, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
-        $allTradePartners = \App\Models\TradePartner::orderBy('name')->get();
+        $allTradePartners = \App\Models\TradePartner::when(auth()->user()?->company_id, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
         $accountGroups = AccountGroup::orderBy('name')->get();
         $creditLimitGroups = CreditLimitGroup::orderBy('name')->get();
         return view('trade-partner.create', compact(
@@ -444,7 +457,7 @@ class TradePartnerController extends Controller
         $offices = Office::orderBy('name')->get();
         $currencies = Currency::orderBy('code')->get();
         $users = \App\Models\User::when(auth()->user()?->company_id, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
-        $allTradePartners = \App\Models\TradePartner::orderBy('name')->get();
+        $allTradePartners = \App\Models\TradePartner::when(auth()->user()?->company_id, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
         $accountGroups = AccountGroup::orderBy('name')->get();
         $creditLimitGroups = CreditLimitGroup::orderBy('name')->get();
         

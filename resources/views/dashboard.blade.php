@@ -372,7 +372,7 @@
                     ['label' => 'TOTAL PROFIT', 'val' => '$ ' . number_format($kpis['totalProfit'], 0), 'color' => '#4b77be', 'change' => $kpis['profitChangePercent'], 'key' => 'profit'],
                     ['label' => 'TOTAL VOLUME', 'val' => number_format($kpis['totalVolume']), 'color' => '#00827f', 'change' => $kpis['volumeChangePercent'], 'key' => 'volume'],
                     ['label' => 'NO. OF ACTIVE CUSTOMERS', 'val' => number_format($kpis['activeCustomers']), 'color' => '#d05454', 'change' => null, 'key' => 'customers'],
-                    ['label' => 'NO. OF LOST CUSTOMERS', 'val' => number_format($kpis['lostCustomers']), 'color' => '#f2bc00', 'change' => null, 'key' => 'lost'],
+                    ['label' => 'NO. OF DEACTIVATED CUSTOMERS', 'val' => number_format($kpis['deactivatedCustomers'] ?? 0), 'color' => '#f2bc00', 'change' => null, 'key' => 'deactivated'],
                 ];
             @endphp
             @foreach($kpiConfig as $kpi)
@@ -390,13 +390,14 @@
                         @else
                             <span style="color: #cbd5e1;">--</span>
                             <br>
-                            <small style="font-size: 10px;">{{ $kpi['key'] === 'lost' ? 'Last 12 Months' : 'Last 6 Months' }}</small>
+                            <small style="font-size: 10px;">{{ in_array($kpi['key'], ['customers', 'deactivated']) ? 'All Time' : 'Last 6 Months' }}</small>
                         @endif
                     </div>
                 </div>
             </div>
             @endforeach
         </div>
+
 
         <!-- ═══ 2. TO DO LIST ═══ -->
         <div class="section-header">
@@ -451,8 +452,6 @@
         </tr>
     @endforelse
 </tbody>
-
-                    </tbody>
                 </table>
             </div>
         </div>
@@ -581,7 +580,7 @@
                     </thead>
                     <tbody>
                         @forelse($tasks as $task)
-                        <tr style="cursor: pointer;" @click="handleTaskClick('{{ $task['name'] }}')">
+                        <tr style="cursor: pointer;" @click="handleTaskClick('{{ $task['edit_url'] ?? '' }}')">
                             <td style="font-weight: 600; color:#2d3748;">{{ $task['name'] }}</td>
                             <td style="font-weight: 500;">{{ $task['last_contacted'] }}</td>
                             <td>
@@ -608,7 +607,7 @@
                         <tr>
                             <td colspan="6" class="empty-state">
                                 <i class="fa fa-inbox"></i>
-                                No leads found. Create a lead to see tasks here.
+                                No tasks found.
                             </td>
                         </tr>
                         @endforelse
@@ -645,22 +644,20 @@
                     const routes = {
                         profit: "{{ route('accounting.invoices.index') }}",
                         volume: "/ocean-export/list",
-                        customers: "{{ route('trade-partner.index') }}",
-                        lost: "{{ route('trade-partner.index') }}",
+                        customers: "{{ route('trade-partner.index', ['cust_state' => 'active']) }}",
+                        deactivated: "{{ route('trade-partner.index', ['cust_state' => 'deactivated']) }}",
                     };
                     if (routes[key]) {
                         window.location.href = routes[key];
                     }
                 },
 
-                handleTodoClick(fileNo, type) {
-                    console.log('Todo clicked:', fileNo, type);
-                    window.location.href = `/${type}/list`;
+                handleTodoClick(url) {
+                    if (url) window.location.href = url;
                 },
 
-                handleTaskClick(name) {
-                    console.log('Task clicked:', name);
-                    // Navigate to quotation or customer detail
+                handleTaskClick(url) {
+                    if (url) window.location.href = url;
                 },
 
                 async refreshTodos() {

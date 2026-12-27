@@ -94,9 +94,6 @@
         resize: none;
     }
     .inv-field:hover, .inv-field:focus {
-        background: rgba(255, 243, 205, 0.85);
-        border: 1px solid #f59e0b;
-        border-radius: 2px;
         z-index: 100;
     }
 
@@ -149,6 +146,23 @@
     #pay_ref          { top: 94.0%; left: 13.5%; width: 35.0%; height: 1.6%; font-weight: bold;}
     #due_amount       { top: 95.6%; left: 10.5%; width: 45.0%; height: 1.6%; font-weight: bold; }
 
+    /* Draft watermark: drawn by CSS on the invoice page, so it scrolls with the invoice */
+    body.is-draft-watermark #freight-invoice-template::before {
+        content: "DRAFT";
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%) rotate(-28deg);
+        font-size: 130px;
+        font-weight: 900;
+        letter-spacing: 12px;
+        color: rgba(107, 114, 128, 0.20);
+        pointer-events: none;
+        user-select: none;
+        z-index: 50;
+        white-space: nowrap;
+    }
+
     @media print {
         * {
             -webkit-print-color-adjust: exact !important;
@@ -156,6 +170,7 @@
             color-adjust: exact !important;
         }
         .no-print, .top-bar { display: none !important; }
+        body.is-draft-watermark #freight-invoice-template::before { content: none !important; display: none !important; }
         body { background: #ffffff !important; margin: 0 !important; }
         #freight-invoice-template { 
             margin: 0 !important; 
@@ -177,7 +192,7 @@
     }
 </style>
 </head>
-<body>
+<body class="{{ !empty($data['is_draft']) ? 'is-draft-watermark' : '' }}">
 
 <!-- Top Navigation Toolbar -->
 <div class="top-bar no-print">
@@ -276,6 +291,22 @@
 </div>
 
 <script>
+    @if(!empty($data['is_draft']))
+    // Keep the draft watermark: put the body class back if someone removes it in Inspect
+    (function () {
+        var cls = 'is-draft-watermark';
+        function ensure() {
+            if (!document.body.classList.contains(cls)) {
+                document.body.classList.add(cls);
+            }
+        }
+        ensure();
+        new MutationObserver(ensure).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    })();
+    @endif
+
+    document.querySelectorAll('.inv-field').forEach(function (el) { el.setAttribute('readonly', 'readonly'); });
+
     function recalculateTotals() {
         let subtotal = 0;
         document.querySelectorAll('.item-amount-input').forEach(input => {

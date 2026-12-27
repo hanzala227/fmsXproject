@@ -17,7 +17,7 @@
 #ual_bl_no          { top: 8%; left: 76.5%; width: 22%; height: 1.5%; }
 #ual_export_ref     { top: 10.6%; left: 52%; width: 47.5%; height: 4.5%; }
 #ual_consignee      {top: 16.5%; left: 1.8%; width: 49%; height:7%; }
-#ual_fwd_agent      { top: 16.2%; left: 52%; width: 47.5%; height: 4%; }
+#ual_fwd_agent      { top: 16.2%; left: 52%; width: 47.5%; height: 4%; overflow: hidden; }
 #ual_origin         { top: 22%; left: 52%; width: 47.5%; height: 1.5%; }
 #ual_notify         {top: 25.5%; left: 1.8%; width: 49%; height: 7%; }
 #ual_delivery_agent {  top: 25.5%; left: 52%; width: 47.5%; height: 9%; }
@@ -58,7 +58,7 @@
     <textarea id="ual_export_ref" class="hbl-field">{{ $data['export_references'] ?? '' }}</textarea>
     
     <textarea id="ual_consignee" class="hbl-field">{{ $data['consignee'] ?? '' }}</textarea>
-    <input type="text" id="ual_fwd_agent" class="hbl-field" value="{{ $data['forwarding_agent'] ?? '' }}">
+    <textarea id="ual_fwd_agent" class="hbl-field">{{ $data['forwarding_agent'] ?? '' }}</textarea>
     <input type="text" id="ual_origin" class="hbl-field" value="{{ $data['place_of_receipt'] ?? '' }}">
     
     <textarea id="ual_notify" class="hbl-field">{{ $data['notify_party'] ?? '' }}</textarea>

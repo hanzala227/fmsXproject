@@ -5,7 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="turbo-cache-control" content="no-cache">
-    <meta name="turbo-visit-control" content="reload">
     <title>FreightX</title>
     <link href="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/css/tom-select.css" rel="stylesheet">
     
@@ -23,8 +22,6 @@
         .turbo-progress-bar, #nprogress, .pace { display: none !important; opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; height: 0 !important; width: 0 !important; }
         html {
             zoom: 100%;
-            -moz-transform: scale(0.9);
-            -moz-transform-origin: top left;
         }
         html, body { 
             margin: 0; 
@@ -54,8 +51,8 @@
             display: flex; 
             width: 100%; 
             max-width: 100%; 
-            min-height: calc(100vh / 0.9);
-            height: calc(100vh / 0.9); 
+            min-height: 100vh;
+            height: 100vh; 
             overflow: hidden; 
         }
         .main-content-wrapper { 
@@ -286,6 +283,32 @@
             background-color: rgba(255, 255, 255, 0.1) !important;
         }
 
+        /* UPPERCASE display for all field values and entered text (remove this block to undo) */
+        input, textarea, select, .form-control, .form-select {
+            text-transform: uppercase;
+        }
+        /* UPPERCASE display for ALL text across the project (remove this block to undo) */
+        body, body *:not(i):not(.fa):not(.fas):not(.far):not(.fab):not(.fal):not(.fad) {
+            text-transform: uppercase;
+        }
+        /* Keep long selected values from stretching the field width */
+        .form-group, .form-group-gf, .form-group-custom { min-width: 0 !important; max-width: 100% !important; }
+        .form-grid-2 > *, .form-grid-3 > *, .form-grid-4 > *, .form-row > * { min-width: 0 !important; }
+        .flex.flex-col { min-width: 0 !important; }
+        .form-input-container { min-width: 0 !important; max-width: 100% !important; }
+        .form-input-container .form-control-gf { min-width: 0 !important; max-width: 100% !important; }
+        .form-input-container input, .form-input-container select, .form-input-container textarea { min-width: 0 !important; max-width: 100% !important; }
+        select.form-control-gf { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+        .fms-searchable-select-wrapper { min-width: 0 !important; max-width: 100% !important; overflow: hidden !important; }
+        .fms-ss-control { min-width: 0 !important; max-width: 100% !important; overflow: hidden !important; }
+        .fms-ss-text { flex: 1 1 0% !important; width: 0 !important; min-width: 0 !important; max-width: 100% !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; }
+
+        /* Quick add/edit customer modal (works on every screen) */
+        .partner-quick-modal { position: fixed; inset: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.6); display: flex; align-items: center; justify-content: center; z-index: 10000; backdrop-filter: blur(2px); }
+        .partner-quick-container { background: #ffffff; width: 90%; max-width: 760px; border-radius: 6px; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3); overflow: hidden; border-top: 3px solid #3b82f6; }
+        .partner-quick-container .modal-body { max-height: 70vh; overflow-y: auto; padding: 15px; background: #fff; }
+        .partner-quick-container .modal-header { padding: 10px 15px; background: #fff; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 700; color: #0f172a; }
+        .partner-quick-container .modal-footer { padding: 10px 15px; text-align: right; border-top: 1px solid #eee; background: #f9f9f9; }
         [x-cloak] { display: none !important; }
         .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
         @media (max-width: 768px) {
@@ -295,12 +318,23 @@
             body.sidebar-collapsed aside { width: 200px !important; }
         }
     </style>
-    @stack('styles')
 </head>
 <body class="h-full font-sans antialiased text-[#333] bg-[#eef1f5]">
+    {{-- Page CSS sits in the body, so Turbo swaps it together with the page and it
+         cannot pile up in the head. Keep it here, not in <head>. --}}
+    @stack('styles')
     <script>window.__turbo_tracking_listeners = true;</script>
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('sidebarCollapsed') === '1') {
+                    document.body.classList.add('sidebar-collapsed');
+                }
+            } catch (e) {}
+        })();
+    </script>
     @include('components.global-preloader')
-    <div class="app-wrapper" style="display: flex; flex-direction: row; flex-wrap: nowrap; width: 100%; max-width: 100%; min-height: calc(100vh / 0.9); height: calc(100vh / 0.9); overflow: hidden;">
+    <div class="app-wrapper" style="display: flex; flex-direction: row; flex-wrap: nowrap; width: 100%; max-width: 100%; min-height: 100vh; height: 100vh; overflow: hidden;">
         <!-- Sidebar -->
         <x-sidebar :type="$type ?? 'admin'" />
 
@@ -336,12 +370,189 @@
     <x-form-usability-nav />
     
     <script>
-        document.addEventListener('turbo:load', function() {
-            var sb = document.querySelector('.custom-sidebar-scrollbar');
-            if (sb) sb.scrollTop = 0;
-        });
+        (function () {
+            function normalize(p) { return (p || '/').replace(/\/+$/, '') || '/'; }
+            function updateSidebarActive() {
+                var sidebar = document.getElementById('app-sidebar');
+                if (!sidebar) return;
+                var path = normalize(window.location.pathname);
+                sidebar.querySelectorAll('.active-link').forEach(function (el) { el.classList.remove('active-link'); });
+                sidebar.querySelectorAll('.active-sub-link').forEach(function (el) { el.classList.remove('active-sub-link'); });
+                sidebar.querySelectorAll('a.sidebar-nav-item, a.sidebar-sub-item, a.sidebar-nested-sub-item').forEach(function (a) {
+                    var href = a.getAttribute('href');
+                    if (!href || href === '#') return;
+                    var linkPath;
+                    try { linkPath = normalize(new URL(href, window.location.origin).pathname); } catch (e) { return; }
+                    if (linkPath !== path) return;
+                    if (a.classList.contains('sidebar-sub-item') || a.classList.contains('sidebar-nested-sub-item')) {
+                        a.classList.add('active-sub-link');
+                    } else {
+                        a.classList.add('active-link');
+                    }
+                    // Open any ancestor group that contains this link
+                    var node = a.parentElement;
+                    while (node && node !== sidebar) {
+                        if (node.hasAttribute && node.hasAttribute('x-data') && /subOpen/.test(node.getAttribute('x-data'))) {
+                            try {
+                                if (window.Alpine && typeof window.Alpine.$data === 'function') {
+                                    window.Alpine.$data(node).subOpen = true;
+                                }
+                            } catch (e) {}
+                        }
+                        node = node.parentElement;
+                    }
+                });
+            }
+            document.addEventListener('turbo:load', updateSidebarActive);
+            if (document.readyState === 'complete' || document.readyState === 'interactive') {
+                setTimeout(updateSidebarActive, 0);
+            } else {
+                document.addEventListener('DOMContentLoaded', updateSidebarActive);
+            }
+        })();
     </script>
-    
+
+    <script>
+        (function () {
+            function inferPartnerType(select) {
+                var n = ((select && (select.name || select.id)) || '').toLowerCase();
+                if (n.indexOf('consignee') !== -1 || n.indexOf('notify') !== -1) return 'CN';
+                if (n.indexOf('shipper') !== -1) return 'SH';
+                if (n.indexOf('carrier') !== -1) return 'CR';
+                if (n.indexOf('agent') !== -1 || n.indexOf('loader') !== -1) return 'PR';
+                if (n.indexOf('trucker') !== -1) return 'TK';
+                if (n.indexOf('delivery_location') !== -1) return 'PICKUP_DELIVERY_LOCATION';
+                if (n.indexOf('vendor') !== -1) return 'VR';
+                if (n.indexOf('warehouse') !== -1) return 'WH';
+                return 'CS';
+            }
+
+            window.openAddNewModal = function (module, selectName) {
+                var select = selectName ? document.querySelector('select[name="' + selectName + '"]') : null;
+                if (module === 'trade-partner') {
+                    window.dispatchEvent(new CustomEvent('open-partner-modal', {
+                        detail: { mode: 'add', module: 'trade-partner', targetModel: '', targetSelect: selectName || '', defaultType: inferPartnerType(select) }
+                    }));
+                    return;
+                }
+                window.dispatchEvent(new CustomEvent('open-add-new-modal', {
+                    detail: { module: module, targetModel: '', targetSelect: selectName || '' }
+                }));
+            };
+
+            window.openPartnerAddModal = function (selectEl) {
+                var select = typeof selectEl === 'string' ? document.querySelector(selectEl) : selectEl;
+                var targetSelect = select ? select.name : '';
+                window.dispatchEvent(new CustomEvent('open-partner-modal', {
+                    detail: { mode: 'add', module: 'trade-partner', targetModel: '', targetSelect: targetSelect, defaultType: inferPartnerType(select) }
+                }));
+            };
+
+            window.openPartnerEditModal = function (id, selectEl) {
+                var select = typeof selectEl === 'string' ? document.querySelector(selectEl) : selectEl;
+                var targetSelect = select ? select.name : '';
+                if (!id || id === 'ADD_NEW') {
+                    window.openPartnerAddModal(select);
+                    return;
+                }
+                window.dispatchEvent(new CustomEvent('open-partner-modal', {
+                    detail: { mode: 'edit', id: id, module: 'trade-partner', targetModel: '', targetSelect: targetSelect, defaultType: inferPartnerType(select) }
+                }));
+            };
+
+            function addPartnerButtons() {
+                var labels = document.querySelectorAll('label, span');
+                labels.forEach(function (label) {
+                    var text = (label.textContent || '').trim().toUpperCase();
+                    var isPartner = /^(\*\s*)?(ACTUAL\s+)?SHIPPER\b/.test(text) || /^(\*\s*)?CONSIGNEE\b/.test(text);
+                    if (!isPartner) return;
+                    var group = label.closest('.form-group-gf, .form-group-custom, .form-group');
+                    if (!group) return;
+                    var select = group.querySelector('select');
+                    if (!select) return;
+                    var existingActions = group.querySelector('.partner-quick-actions');
+                    var holder = group.querySelector('.form-input-container') || select.parentElement;
+                    if (!holder) return;
+
+                    // Hide the old add/edit buttons in this field so only our two icons show.
+                    group.querySelectorAll('button.btn-default-gf').forEach(function (btn) {
+                        if (!btn.closest('.partner-quick-actions')) {
+                            btn.style.setProperty('display', 'none', 'important');
+                        }
+                    });
+                    if (existingActions) return;
+
+                    var actions = document.createElement('span');
+                    actions.className = 'partner-quick-actions';
+                    actions.style.cssText = 'display:inline-flex;align-items:center;gap:2px;margin-left:2px;flex-shrink:0;';
+
+                    var editBtn = document.createElement('button');
+                    editBtn.type = 'button';
+                    editBtn.tabIndex = -1;
+                    editBtn.className = 'btn-default-gf partner-quick-edit';
+                    editBtn.style.cssText = 'height:18px;padding:0 4px;';
+                    editBtn.innerHTML = '<i class="fa fa-edit" style="font-size:9px;"></i>';
+
+                    var addBtn = document.createElement('button');
+                    addBtn.type = 'button';
+                    addBtn.tabIndex = -1;
+                    addBtn.className = 'btn-default-gf partner-quick-add';
+                    addBtn.style.cssText = 'height:18px;padding:0 4px;';
+                    addBtn.innerHTML = '<i class="fa fa-plus" style="font-size:9px;"></i>';
+
+                    function syncButtons() {
+                        var hasValue = select.value && select.value !== 'ADD_NEW';
+                        editBtn.disabled = !hasValue;
+                        editBtn.style.opacity = hasValue ? '1' : '0.45';
+                        editBtn.style.cursor = hasValue ? 'pointer' : 'not-allowed';
+                        editBtn.title = hasValue ? ('Edit ' + text) : ('Select a ' + text + ' first');
+                        addBtn.title = 'Add ' + text;
+                    }
+
+                    editBtn.addEventListener('click', function () {
+                        if (select.value && select.value !== 'ADD_NEW') {
+                            window.openPartnerEditModal(select.value, select);
+                        }
+                    });
+                    addBtn.addEventListener('click', function () {
+                        window.openPartnerAddModal(select);
+                    });
+                    select.addEventListener('change', syncButtons);
+                    select.addEventListener('input', syncButtons);
+                    syncButtons();
+                    setTimeout(syncButtons, 300);
+                    actions.appendChild(editBtn);
+                    actions.appendChild(addBtn);
+                    holder.appendChild(actions);
+                });
+            }
+
+            var timer = null;
+            var partnerObserver = null;
+            var partnerRootEl = null;
+            function attachPartnerObserver() {
+                var root = document.querySelector('main') || document.body;
+                if (!root || root === partnerRootEl) return;
+                if (partnerObserver) partnerObserver.disconnect();
+                partnerRootEl = root;
+                partnerObserver = new MutationObserver(schedulePartnerButtons);
+                partnerObserver.observe(root, { childList: true, subtree: true });
+            }
+            function schedulePartnerButtons() {
+                attachPartnerObserver();
+                clearTimeout(timer);
+                timer = setTimeout(addPartnerButtons, 150);
+            }
+
+            document.addEventListener('turbo:load', schedulePartnerButtons);
+            document.addEventListener('DOMContentLoaded', schedulePartnerButtons);
+            document.addEventListener('alpine:initialized', schedulePartnerButtons);
+            if (document.readyState === 'complete' || document.readyState === 'interactive') {
+                schedulePartnerButtons();
+            }
+            attachPartnerObserver();
+        })();
+    </script>
     @stack('scripts')
 </body>
 </html>

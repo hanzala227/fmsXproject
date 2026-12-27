@@ -534,12 +534,14 @@
     /* ================================================================
        BLOCK / UNBLOCK
     ================================================================ */
-    function blockSelected()   { bulkAction('/air-import/hbl-bulk-block',   'Blocked'); }
-    function unblockSelected() { bulkAction('/air-import/hbl-bulk-unblock', 'Unblocked'); }
+    function blockSelected()   { bulkAction('/air-import/hbl-bulk-block',   'Blocked', 'block'); }
+    function unblockSelected() { bulkAction('/air-import/hbl-bulk-unblock', 'Unblocked', 'unblock'); }
 
-    function bulkAction(url, label) {
+    function bulkAction(url, label, action) {
         var ids = getSelectedIds();
         if (!ids.length) return;
+        if (!confirm('Are you sure you want to ' + action + ' ' + ids.length + ' HAWB(s)?')) return;
+        showToast('info', label + '...');
         fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': CSRF },

@@ -66,6 +66,7 @@ class AirImportHbl extends Model
     public function customer() { return $this->belongsTo(TradePartner::class, 'customer_id'); }
     public function shipper() { return $this->belongsTo(TradePartner::class, 'shipper_id'); }
     public function consignee() { return $this->belongsTo(TradePartner::class, 'consignee_id'); }
+    public function deliveryLocation() { return $this->belongsTo(TradePartner::class, 'delivery_location_id'); }
     public function notifyParty() { return $this->belongsTo(TradePartner::class, 'notify_party_id'); }
     public function salesPerson() { return $this->belongsTo(User::class, 'sales_person_id'); }
     public function packageUnit() { return $this->belongsTo(PackageUnit::class, 'pkg_unit_id'); }

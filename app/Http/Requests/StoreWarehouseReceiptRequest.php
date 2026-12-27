@@ -18,7 +18,7 @@ class StoreWarehouseReceiptRequest extends FormRequest
 
         return [
             'receipt_no' => [
-                'required',
+                'nullable',
                 'string',
                 'max:255',
                 Rule::unique('warehouse_receipts', 'receipt_no')->where('company_id', $companyId),

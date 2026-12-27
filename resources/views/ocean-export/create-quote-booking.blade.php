@@ -832,7 +832,7 @@
 
                                 <input type="text"
                                        class="form-control-gf"
-                                       :value="nextBookingNo"
+                                       placeholder="Assigned on save"
                                        disabled>
 
                             </div>
@@ -1251,7 +1251,6 @@
                     items: q.items ? q.items.map(i => ({...i, selected: true})) : []
                 })),
                 
-                nextBookingNo: '{{ $nextBookingNo }}',
 
                 filters: {
                     customer_id: '',

@@ -11,13 +11,16 @@
     height: auto;
     display: block;
 }
+/* This form is US Letter (816px wide): print it on a Letter page instead of shrinking it onto A4 */
+@page obe-letter { size: letter portrait; margin: 0; }
+@media print { #tpl-ocean_blue.active { page: obe-letter; } }
 
 #obe_shipper        { top: 11%; left: 3%; width: 49%; height: 7%; }
 #obe_doc_no         { top: 10%; left: 53%; width: 21%; height: 1.5%; }
 #obe_bl_no          { top: 10%; left: 75%; width: 21%; height: 1.5%; }
 #obe_export_ref     { top: 13%; left: 53%; width: 43%; height: 4%; }
 #obe_consignee      { top: 19.5%; left: 3%; width: 49%; height: 7.5%; }
-#obe_fwd_agent      { top: 19%; left:53%; width: 43%; height: 5%; }
+#obe_fwd_agent      { top: 19%; left:53%; width: 43%; height: 5%; overflow: hidden; }
 #obe_origin         { top: 25%; left: 53%; width:43%; height: 1.5%; }
 #obe_notify         { top: 28%; left: 3%; width: 49%; height: 8%; }
 #obe_routing        {top: 28%; left: 53%; width: 43%; height: 10%;}
@@ -55,7 +58,7 @@
         <textarea id="obe_export_ref" class="hbl-field">{{ $data['export_references'] ?? '' }}</textarea>
         
         <textarea id="obe_consignee" class="hbl-field">{{ $data['consignee'] ?? '' }}</textarea>
-        <input type="text" id="obe_fwd_agent" class="hbl-field" value="{{ $data['forwarding_agent'] ?? '' }}">
+        <textarea id="obe_fwd_agent" class="hbl-field">{{ $data['forwarding_agent'] ?? '' }}</textarea>
         <input type="text" id="obe_origin" class="hbl-field" value="{{ $data['place_of_receipt'] ?? '' }}">
         
         <textarea id="obe_notify" class="hbl-field">{{ $data['notify_party'] ?? '' }}</textarea>

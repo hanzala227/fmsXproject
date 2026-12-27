@@ -46,9 +46,10 @@
             body.sidebar-mobile-open aside { display: flex; position: fixed; z-index: 2000; width: 220px; }
         }
     </style>
-    @stack('styles')
 </head>
 <body class="h-full font-sans antialiased text-[#333] bg-[#eef1f5]">
+    {{-- Page CSS sits in the body so Turbo swaps it with the page. --}}
+    @stack('styles')
     <div class="app-wrapper" style="display: flex; flex-direction: row; flex-wrap: nowrap; width: 100%; min-height: calc(100vh / 0.9); height: calc(100vh / 0.9); overflow: hidden;">
         @include('customer-portal.sidebar')
 

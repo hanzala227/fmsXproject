@@ -139,8 +139,11 @@
                                         <label style="margin-right: 15px; cursor: pointer; font-size: 11px; display: inline-flex; align-items: center; gap: 5px;">
                                             <input type="radio" name="party_type" value="customer" x-model="filters.party_type"> Customer
                                         </label>
-                                        <label style="cursor: pointer; font-size: 11px; display: inline-flex; align-items: center; gap: 5px;">
+                                        <label style="margin-right: 15px; cursor: pointer; font-size: 11px; display: inline-flex; align-items: center; gap: 5px;">
                                             <input type="radio" name="party_type" value="oversea_agent" x-model="filters.party_type"> Oversea Agent
+                                        </label>
+                                        <label style="cursor: pointer; font-size: 11px; display: inline-flex; align-items: center; gap: 5px;">
+                                            <input type="radio" name="party_type" value="local_agent" x-model="filters.party_type"> Local Agent
                                         </label>
                                     </div>
                                     <div style="position: relative; width: 250px;">
@@ -152,7 +155,7 @@
                                         </select>
                                     </div>
                                     <div x-show="filteredAgents.length === 0 && agents.length > 0" style="font-size: 10px; color: #e74c3c; margin-top: 4px;">
-                                        No <span x-text="filters.party_type === 'customer' ? 'customers' : 'oversea agents'"></span> found in the database
+                                        No <span x-text="filters.party_type === 'customer' ? 'customers' : (filters.party_type === 'local_agent' ? 'local agents' : 'oversea agents')"></span> found in the database
                                     </div>
                                 </td>
                             </tr>
@@ -209,6 +212,8 @@
                 get filteredAgents() {
                     if (this.filters.party_type === 'customer') {
                         return this.agents.filter(a => a.is_customer);
+                    } else if (this.filters.party_type === 'local_agent') {
+                        return this.agents.filter(a => a.is_local_agent);
                     } else {
                         return this.agents.filter(a => a.is_oversea_agent);
                     }
@@ -259,7 +264,7 @@
                     }
                     
                     if (!this.filters.party_id) {
-                        showToast('warning', 'Please select a ' + (this.filters.party_type === 'customer' ? 'customer' : 'oversea agent'));
+                        showToast('warning', 'Please select a ' + (this.filters.party_type === 'customer' ? 'customer' : (this.filters.party_type === 'local_agent' ? 'local agent' : 'oversea agent')));
                         return;
                     }
                     

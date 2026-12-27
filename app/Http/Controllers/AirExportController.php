@@ -47,7 +47,7 @@ class AirExportController extends Controller
         $offices = Office::where('is_active', true)->get();
         $users = $this->scopeTenant(\App\Models\User::query(), $companyId)->orderBy('name')->get();
         $agents = TradePartner::whereNotNull('name')->where(function($q) { $q->where('type', 'carrier')->orWhereNull('type'); })->orderBy('name')->get();
-        $ports = Port::where('type', 'AIR')->orWhereNull('type')->latest()->take(10)->get();
+        $ports = Port::where('type', 'AIR')->orderByRaw("CASE WHEN code IN ('DAC', 'DXB', 'JFK', 'LHR', 'KHI') THEN 1 ELSE 2 END")->orderBy('name')->take(25)->get();
 
         return view('air-export.list', compact('shipments', 'offices', 'users', 'agents', 'ports'));
     }
@@ -375,7 +375,7 @@ class AirExportController extends Controller
     public function show($id)
     {
         $airExport = $id instanceof AirExport ? $id : AirExport::findOrFail($id);
-        $airExport->load(['hbls.customer', 'hbls.shipper', 'hbls.consignee', 'charges.currency', 'charges.vendor', 'charges.billTo', 'documents']);
+        $airExport->load(['hbls.customer', 'hbls.shipper', 'hbls.consignee', 'charges.currency', 'charges.vendor', 'charges.billTo', 'documents', 'statusLogs.user']);
 
         if (request()->wantsJson() || request()->is('api/*')) {
             return response()->json([
@@ -390,7 +390,7 @@ class AirExportController extends Controller
     public function edit(AirExport $airExport)
     {
         $companyId = $this->getCompanyId(false);
-        $airExport->load(['hbls.customer', 'hbls.shipper', 'hbls.consignee', 'charges.currency', 'charges.vendor', 'charges.billTo', 'documents']);
+        $airExport->load(['hbls.customer', 'hbls.shipper', 'hbls.consignee', 'charges.currency', 'charges.vendor', 'charges.billTo', 'documents', 'statusLogs.user']);
         
         $offices = Office::where('is_active', true)->get();
 
@@ -661,7 +661,7 @@ class AirExportController extends Controller
         $offices = $this->scopeTenant(Office::query(), $companyId)->where('is_active', true)->get();
         $operators = $this->scopeTenant(\App\Models\User::query(), $companyId)->orderBy('name')->get();
         $carriers = $this->scopeTenant(TradePartner::query(), $companyId)->whereNotNull('name')->where(function($q) { $q->where('type', 'carrier')->orWhereNull('type'); })->orderBy('name')->get();
-        $ports = \App\Models\Port::where('type', 'AIR')->orWhereNull('type')->latest()->take(10)->get();
+        $ports = \App\Models\Port::where('type', 'AIR')->orderByRaw("CASE WHEN code IN ('DAC', 'DXB', 'JFK', 'LHR', 'KHI') THEN 1 ELSE 2 END")->orderBy('name')->take(25)->get();
         $users = $operators;
 
         return view('air-export.mbl-list', compact('shipments', 'users', 'offices', 'operators', 'carriers', 'ports'));
@@ -1135,6 +1135,16 @@ class AirExportController extends Controller
         return view('air-export.consolidated-manifest', compact('shipment', 'agentType'));
     }
 
+    public function shippingAdvice($id, Request $request)
+    {
+        $companyId = $this->getCompanyId(false);
+        $shipment = $this->scopeTenant(AirExport::query(), $companyId)->findOrFail($id);
+        $hblId = $request->query('hbl_id') ? (int) $request->query('hbl_id') : null;
+        $advice = \App\Services\ShippingAdviceBuilder::fromAirExport($shipment, $hblId);
+
+        return view('documents.shipping-advice', compact('advice'));
+    }
+
     public function bookingConfirmation($id, Request $request)
     {
         $shipment = AirExport::with([
@@ -1351,7 +1361,9 @@ class AirExportController extends Controller
             $airExportId,
             'Export',
             'Air',
-            $charges
+            $charges,
+            $request->input('type'),
+            $request->input('currency')
         );
 
         if (!$result['success']) {
@@ -1708,7 +1720,7 @@ class AirExportController extends Controller
 
             'executed_date' => $shipment->post_date ? (is_string($shipment->post_date) ? substr($shipment->post_date, 0, 10) : $shipment->post_date->format('m-d-Y')) : date('m-d-Y'),
             'executed_place' => $shipment->depPort?->code ?? 'LAX',
-            'signature_carrier' => ($shipment->carrier?->name ?? 'FREIGHTX') . "\n" . ($shipment->forwardingAgent?->name ?? '3M COMPANY'),
+            'signature_carrier' => (($shipment->issuing_carrier ?: ($shipment->carrier?->name ?? '')) ?: 'FREIGHTX') . "\n" . ($shipment->forwardingAgent?->name ?? '3M COMPANY'),
         ];
 
         return view('air-export.hawb-print', compact('data', 'shipment', 'hbl', 'hawbIndex'));

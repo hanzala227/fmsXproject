@@ -36,7 +36,11 @@ class AgingReportController extends Controller
             ->sort()
             ->values();
 
-        return view('accounting.aging-report', compact('offices', 'users', 'accountGroups'));
+        $partners = $this->scopeTenant(TradePartner::query(), $companyId)
+            ->orderBy('name')
+            ->get(['id', 'name', 'type']);
+
+        return view('accounting.aging-report', compact('offices', 'users', 'accountGroups', 'partners'));
     }
 
     public function view(Request $request)
@@ -196,8 +200,13 @@ class AgingReportController extends Controller
                     continue;
                 }
             } elseif ($tradePartnerType === 'oversea_agent') {
-                $isAgent = in_array($partnerType, ['AGENT', 'OVERSEA AGENT', 'OVERSEA_AGENT', 'OVERSEAS AGENT']);
+                $isAgent = in_array($partnerType, ['AGENT', 'OVERSEA AGENT', 'OVERSEA_AGENT', 'OVERSEAS AGENT', 'PR', 'FR', 'FW', 'AG', 'OA']);
                 if (!$isAgent) {
+                    continue;
+                }
+            } elseif ($tradePartnerType === 'local_agent') {
+                $isLocalAgent = in_array($partnerType, ['PR', 'AGENT']) && $partnerType !== 'OVERSEAS AGENT';
+                if (!$isLocalAgent) {
                     continue;
                 }
             } elseif ($tradePartnerType === 'exclude_oversea_agent') {

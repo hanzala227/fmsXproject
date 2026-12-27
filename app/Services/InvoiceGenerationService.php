@@ -29,13 +29,32 @@ class InvoiceGenerationService
      * @param array|\Illuminate\Support\Collection $charges (The charge models, must be already filtered by what the user selected)
      * @return array [ 'success' => bool, 'message' => string, 'invoices' => array of invoice_no ]
      */
-    public function generateInvoicesFromCharges(int $companyId, string $sourceType, int $sourceId, string $operation, string $mode, $charges, ?string $forceDocType = null)
+    public function generateInvoicesFromCharges(int $companyId, string $sourceType, int $sourceId, string $operation, string $mode, $charges, ?string $forceDocType = null, ?string $forceCurrency = null)
     {
         if (count($charges) === 0) {
             return ['success' => false, 'message' => 'No charges selected.'];
         }
 
         $defaultCurrId = \App\Models\Currency::where('code', 'USD')->value('id') ?? 1;
+
+        // Optional user choice from the charge window: document type (INV/DN/CN) and invoice currency (USD/BDT).
+        // Anything else is ignored, so the automatic rules still apply.
+        $forceDocType = $forceDocType ? strtoupper(trim($forceDocType)) : null;
+        if ($forceDocType !== null && !in_array($forceDocType, ['INV', 'DN', 'CN'], true)) {
+            $forceDocType = null;
+        }
+        $forceCurrencyCode = $forceCurrency ? strtoupper(trim($forceCurrency)) : null;
+        if ($forceCurrencyCode !== null && !in_array($forceCurrencyCode, ['USD', 'BDT'], true)) {
+            $forceCurrencyCode = null;
+        }
+        $forceCurrId = $forceCurrencyCode
+            ? (int) (\App\Models\Currency::where('code', $forceCurrencyCode)->value('id') ?? 0)
+            : null;
+        if (!$forceCurrId) {
+            $forceCurrId = null;
+            $forceCurrencyCode = null;
+        }
+        $currencyCodes = \App\Models\Currency::pluck('code', 'id')->all();
 
         // Chunk 8 Task 4: Validate that selected charges belong to ONE invoice group
         // Block selections mixing different bill-to parties, document types (AR/AP), or currencies.
@@ -144,7 +163,7 @@ class InvoiceGenerationService
 
         $generatedInvoiceNos = [];
 
-        DB::transaction(function () use ($companyId, $sourceType, $sourceId, $operation, $mode, $groups, $defaultCurrId, &$generatedInvoiceNos, $forceDocType) {
+        DB::transaction(function () use ($companyId, $sourceType, $sourceId, $operation, $mode, $groups, $defaultCurrId, &$generatedInvoiceNos, $forceDocType, $forceCurrId, $currencyCodes) {
             // Fetch source shipment MBL/MAWB No and office_id once for this batch (strictly scoped to companyId)
             $mblNo = null;
             $officeId = null;
@@ -169,6 +188,9 @@ class InvoiceGenerationService
                 $billToId = $group['bill_to_id'];
                 $pr = $group['pr']; // 'AR' or 'AP'
                 $currencyId = $group['currency_id'] ?: $defaultCurrId;
+                if ($forceCurrId) {
+                    $currencyId = $forceCurrId;
+                }
                 $groupCharges = $group['charges'];
                 
                 // Determine Document Type (INV / DN / CN) using Chunk 8 client rules or forceDocType
@@ -258,12 +280,46 @@ class InvoiceGenerationService
                     $chargeTotal = (float)($freshCharge->total_amount ?? 0);
                     $chargeRawAmount = (float)($freshCharge->amount ?? 0);
 
+                    // Invoice currency differs from the charge currency (USD <-> BDT only):
+                    // convert the line with the ROE stored on the charge.
+                    $chargeCurrCode = strtoupper((string) ($currencyCodes[$freshCharge->currency_id ?? 0] ?? $currCode));
+                    $currencyFactor = 1.0;
+                    if ($forceCurrId && $chargeCurrCode !== $currCode
+                        && in_array($chargeCurrCode, ['USD', 'BDT'], true)
+                        && in_array($currCode, ['USD', 'BDT'], true)) {
+                        $roe = (float) ($freshCharge->roe ?? 0);
+                        if ($currCode === 'BDT') {
+                            // USD charge billed in BDT: use the ROE kept on the charge.
+                            if ($roe <= 0) {
+                                $roe = (float) (\App\Models\Currency::where('code', 'BDT')->value('exchange_rate') ?? 0);
+                            }
+                            if ($roe > 0) {
+                                $currencyFactor = $roe;
+                            }
+                        } else {
+                            // BDT charge billed in USD: convert back with the company BDT rate.
+                            $bdtRate = (float) (\App\Models\Currency::where('code', 'BDT')->value('exchange_rate') ?? 0);
+                            if ($bdtRate <= 0) {
+                                $bdtRate = $roe;
+                            }
+                            if ($bdtRate > 0) {
+                                $currencyFactor = 1.0 / $bdtRate;
+                            }
+                        }
+                    }
+
                     if ($chargeRawAmount > 0) {
                         $lineAmount = $chargeRawAmount;
                     } elseif ($chargeTotal > 0) {
                         $lineAmount = max(0.0, $chargeTotal - $chargeTax);
                     } else {
                         $lineAmount = (float)(($freshCharge->qty ?? 1) * ($freshCharge->rate ?? 0));
+                    }
+
+                    if ($currencyFactor !== 1.0) {
+                        $lineAmount = round($lineAmount * $currencyFactor, 2);
+                        $chargeTax = round($chargeTax * $currencyFactor, 2);
+                        $chargeTotal = round($chargeTotal * $currencyFactor, 2);
                     }
 
                     if ($chargeTax <= 0 && $chargeTotal > $lineAmount) {
@@ -282,7 +338,9 @@ class InvoiceGenerationService
                         'description' => $chrgDesc,
                         'type' => $pr,
                         'qty' => $freshCharge->qty ?? 1,
-                        'rate' => $freshCharge->rate ?? $lineAmount,
+                        'rate' => $currencyFactor !== 1.0
+                            ? round((float) ($freshCharge->rate ?? 0) * $currencyFactor, 4)
+                            : ($freshCharge->rate ?? $lineAmount),
                         'amount' => $lineAmount,
                     ]);
 

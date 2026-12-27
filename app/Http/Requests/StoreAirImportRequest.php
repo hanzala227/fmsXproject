@@ -61,7 +61,7 @@ class StoreAirImportRequest extends FormRequest
         return [
             // Required fields
             'file_no' => [
-                'required',
+                'nullable',
                 'string',
                 Rule::unique('air_imports', 'file_no')->where(fn($q) => $q->where('company_id', $companyId)),
             ],

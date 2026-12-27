@@ -83,6 +83,23 @@
         justify-content: space-between;
         position: relative;
     }
+    .draft-watermark {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%) rotate(-35deg);
+        font-size: 150px;
+        font-weight: 900;
+        color: rgba(120, 120, 120, 0.22);
+        letter-spacing: 16px;
+        pointer-events: none;
+        z-index: 5;
+        white-space: nowrap;
+        user-select: none;
+    }
+    @media print {
+        .draft-watermark { display: none !important; }
+    }
 
     /* ── 1. Top Header ── */
     .header-table {
@@ -385,6 +402,9 @@
 
 {{-- A4 PRINT PAGE --}}
 <div class="document-page">
+    @if(strtoupper($invoice->status ?? '') === 'DRAFT' || ($invoice->invoice_no ?? '') === 'DRAFT' || ($invoice->verification_status ?? '') !== 'Verified')
+        <div class="draft-watermark">DRAFT</div>
+    @endif
     <div>
         {{-- 1. TOP HEADER --}}
         <table class="header-table">

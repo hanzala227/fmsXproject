@@ -36,10 +36,10 @@
 }
 
 #silk_notify {
-    top: 22.0%;
+    top: 22.5%;
     left: 2.8%;
     width: 44.5%;
-    height: 7.8%;
+    height: 7.4%;
     font-size: 9.5px;
     font-weight: 600;
     line-height: 1.35;
@@ -265,22 +265,29 @@
 
 /* Print Specific Rules for Precision Laser/Typewriter Alignment */
 @media print {
+    /* Fixed A4 box so % coordinates never stretch on other paper sizes */
     body.stationery-text-mode #silk-container-template {
-        width: 100% !important;
+        width: 210mm !important;
         height: 297mm !important;
         margin: 0 !important;
     }
-    body.stationery-text-mode .hbl-field {
-        font-family: "Courier New", Courier, "Lucida Console", monospace !important;
-        font-size: 9.5px !important;
-        font-weight: 700 !important;
-        color: #000 !important;
-        letter-spacing: 0.2px !important;
-    }
-    body.stationery-text-mode #silk_bl_no {
-        font-size: 11px !important;
-        font-weight: 800 !important;
-    }
+}
+/* Stationery fonts. Outside @media print (the class is only set while printing) so the
+   pre-print fit step in hbl-print measures text in the same font that will print. */
+body.stationery-text-mode .hbl-field {
+    font-family: "Courier New", Courier, "Lucida Console", monospace !important;
+    font-weight: 700 !important;
+    color: #000 !important;
+    letter-spacing: 0.2px !important;
+}
+/* This stylesheet is global: keep the forced size for the other templates only.
+   Silk fields use their own sizes (or calibration) so narrow boxes don't clip. */
+body.stationery-text-mode .template-container:not(#tpl-silk_container) .hbl-field {
+    font-size: 9.5px !important;
+}
+body.stationery-text-mode #silk_bl_no {
+    font-size: 11px !important;
+    font-weight: 800 !important;
 }
 </style>
 

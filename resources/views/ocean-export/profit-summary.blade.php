@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>PROFIT BY MASTER B/L - {{ $shipment->file_no ?? 'MOE-25100001' }}</title>
+    <title>PROFIT BY MASTER B/L - {{ $shipment->file_no }}</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css">
     <script src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
     <style>
@@ -226,39 +226,39 @@
             <table class="meta-table">
                 <tr>
                     <td class="lbl">CONTAINER COUNT :</td>
-                    <td><strong>{{ $shipment->containers->count() ? $shipment->containers->count() . ' Container(s)' : '40GHC X 2' }}</strong></td>
+                    <td><strong>{{ $shipment->containers->count() ? $shipment->containers->count() . ' Container(s)' : '' }}</strong></td>
                     <td class="lbl">P.O.R :</td>
                     <td>{{ $shipment->placeOfReceipt->name ?? '' }}</td>
                 </tr>
                 <tr>
                     <td class="lbl">AGENT NAME :</td>
-                    <td><strong>{{ $shipment->overseaAgent->name ?? '"BIRLISHEN ULAG ULGAMY" ECONOMIC SOCIETY' }}</strong></td>
+                    <td><strong>{{ $shipment->overseaAgent->name ?? '' }}</strong></td>
                     <td class="lbl">P.O.L / ETD :</td>
-                    <td>{{ $shipment->portOfLoading->name ?? 'CHITTAGONG' }} / {{ $shipment->etd ? $shipment->etd->format('m-d-Y') : '10-01-2025' }}</td>
+                    <td>{{ $shipment->portOfLoading->name ?? '' }} / {{ $shipment->etd?->format('m-d-Y') ?? '' }}</td>
                 </tr>
                 <tr>
                     <td class="lbl">D.E.L :</td>
                     <td>{{ $shipment->placeOfDelivery->name ?? '' }}</td>
                     <td class="lbl">P.O.D / ETA :</td>
-                    <td>{{ $shipment->portOfDischarge->name ?? 'HAMBURG' }} / {{ $shipment->eta ? $shipment->eta->format('m-d-Y') : '10-07-2025' }}</td>
+                    <td>{{ $shipment->portOfDischarge->name ?? '' }} / {{ $shipment->eta?->format('m-d-Y') ?? '' }}</td>
                 </tr>
                 <tr>
                     <td class="lbl">CONTAINER NO.:</td>
-                    <td>{{ $shipment->containers->pluck('container_no')->filter()->implode(', ') ?: 'MSDU758988, MSDU758989' }}</td>
+                    <td>{{ $shipment->containers->pluck('container_no')->filter()->implode(', ') }}</td>
                     <td class="lbl">OP :</td>
-                    <td>{{ $shipment->operator->name ?? 'DEMO_925' }}</td>
+                    <td>{{ $shipment->operator->name ?? '' }}</td>
                 </tr>
                 <tr>
                     <td class="lbl">Booking No. :</td>
-                    <td>{{ $shipment->file_no ?? 'MOE-25100001' }}</td>
+                    <td>{{ $shipment->file_no }}</td>
                     <td class="lbl">SHIP MODE :</td>
-                    <td>{{ $shipment->ship_mode ?? 'FCL' }}</td>
+                    <td>{{ $shipment->ship_mode ?? '' }}</td>
                 </tr>
                 <tr>
                     <td class="lbl">MASTER B/L NO. :</td>
-                    <td>{{ $shipment->mbl_no ?? 'MBL55555' }}</td>
+                    <td>{{ $shipment->mbl_no ?? '' }}</td>
                     <td class="lbl">SERVICE TERM :</td>
-                    <td>CY - CY</td>
+                    <td>{{ $shipment->serviceTermFrom->name ?? '' }}{{ ($shipment->serviceTermFrom->name ?? null) && ($shipment->serviceTermTo->name ?? null) ? ' - ' : '' }}{{ $shipment->serviceTermTo->name ?? '' }}</td>
                 </tr>
             </table>
 
@@ -282,12 +282,12 @@
                     <tr>
                         <td>M</td>
                         <td>
-                            <strong>{{ $shipment->mbl_no ?? 'MBL55555' }}</strong><br>
-                            <a href="#" class="inv-link">{{ $c->invoice_no ?? 'INV-001' }}</a>
+                            <strong>{{ $shipment->mbl_no ?? '' }}</strong><br>
+                            <a href="#" class="inv-link">{{ $c->invoice_no ?? '' }}</a>
                         </td>
-                        <td>{{ $c->billTo->name ?? ($c->vendor->name ?? 'CUSTOMER') }}</td>
-                        <td>{{ $c->invoice_date ? $c->invoice_date->format('m-d-Y') : date('m-d-Y') }}</td>
-                        <td>{{ $c->currency->code ?? 'USD' }}</td>
+                        <td>{{ $c->billTo->name ?? ($c->vendor->name ?? '') }}</td>
+                        <td>{{ $c->invoice_date?->format('m-d-Y') ?? '' }}</td>
+                        <td>{{ $c->currency->code ?? '' }}</td>
                         <td style="text-align:right;">{{ $c->type === 'AR' ? number_format($c->amount, 2) : '0.00' }}</td>
                         <td style="text-align:right;">{{ $c->type === 'AP' ? number_format($c->amount, 2) : '0.00' }}</td>
                         <td style="text-align:right;">0.00</td>
@@ -296,19 +296,7 @@
                     </tr>
                     @empty
                     <tr>
-                        <td>M</td>
-                        <td>
-                            <strong>{{ $shipment->mbl_no ?? 'MBL55555' }}</strong><br>
-                            <a href="#" class="inv-link">MIN-04281</a>
-                        </td>
-                        <td>3M COMPANY</td>
-                        <td>10-07-2025</td>
-                        <td>USD</td>
-                        <td style="text-align:right;">125.00</td>
-                        <td style="text-align:right;">0.00</td>
-                        <td style="text-align:right;">0.00</td>
-                        <td style="text-align:right; font-weight:bold;">125.00</td>
-                        <td style="text-align:right; font-weight:bold;">125.00</td>
+                        <td colspan="10" style="text-align:center; color:#64748b;">No charges recorded for this shipment.</td>
                     </tr>
                     @endforelse
                 </tbody>
@@ -391,8 +379,8 @@
                 emailForm: {
                     from: 'demo@freightx.com',
                     to: '',
-                    subject: '[FREIGHTX] PROFIT REPORT - {{ $shipment->file_no ?? "MOE-25100001" }}',
-                    body: 'Please find attached the Profit Report Summary for shipment {{ $shipment->file_no ?? "MOE-25100001" }}.\n\nThank you,\nFreightX Team'
+                    subject: '[FREIGHTX] PROFIT REPORT - {{ $shipment->file_no }}',
+                    body: 'Please find attached the Profit Report Summary for shipment {{ $shipment->file_no }}.\n\nThank you,\nFreightX Team'
                 },
                 openEmailModal() { this.showBatchEmailModal = true; },
                 sendEmail() {

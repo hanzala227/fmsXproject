@@ -52,13 +52,14 @@ body { background:#e2e8f0; font-family:-apple-system, BlinkMacSystemFont, "Segoe
     padding:4px 8px; border-radius:4px; display:inline-flex; align-items:center; gap:5px;
 }
 
-.page-wrapper { margin:{{ request()->boolean('embed') ? '16px auto' : '76px auto 32px' }}; position:relative; }
+.page-wrapper { margin:{{ request()->boolean('embed') ? '16px auto' : '124px auto 32px' }}; position:relative; }
 @if(request()->boolean('embed'))
 .hbl-case-layer { display: none !important; }
 @endif
 
 /* Per-input dedicated case-conversion controls */
 .hbl-case-layer {
+    display: none !important;
     position: absolute;
     inset: 0;
     pointer-events: none;
@@ -173,7 +174,24 @@ body.stationery-text-mode .template-container > div {
 }
 
 .draft-watermark {
-    display: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) rotate(-38deg);
+    font-family: 'Inter', Arial, sans-serif;
+    font-size: 190px;
+    font-weight: 900;
+    letter-spacing: 24px;
+    color: rgba(100, 116, 139, 0.22);
+    border: 14px solid transparent; /* borderless look; width kept so layout/print scale don't change */
+    padding: 18px 56px;
+    border-radius: 20px;
+    z-index: 900;
+    pointer-events: none;
+    user-select: none;
 }
 
 @media print {
@@ -185,16 +203,17 @@ body.stationery-text-mode .template-container > div {
         print-color-adjust: exact;
     }
     .toolbar, .hbl-case-layer, .hbl-case-ctrl, .hbl-align-panel { display:none !important; }
-    .page-wrapper { margin:0 !important; padding:0 !important; }
+    /* overflow: keep the rotated DRAFT box inside the page so Chrome never shrinks the print to fit */
+    .page-wrapper { margin:0 !important; padding:0 !important; overflow:hidden !important; }
     .template-container { display: none !important; }
     .template-container.active { display: block !important; }
     .hbl-field { border:none !important; outline:none !important; background:transparent !important; box-shadow:none !important; color:#000 !important; }
 
-    body.draft-watermark-mode .draft-watermark {
+    .draft-watermark {
         display: flex !important;
         align-items: center;
         justify-content: center;
-        position: fixed;
+        position: absolute;
         top: 50%;
         left: 50%;
         transform: translate(-50%, -50%) rotate(-38deg);
@@ -203,10 +222,10 @@ body.stationery-text-mode .template-container > div {
         font-weight: 900;
         letter-spacing: 24px;
         color: rgba(100, 116, 139, 0.22);
-        border: 14px solid rgba(100, 116, 139, 0.20);
+        border: 14px solid transparent;
         padding: 18px 56px;
         border-radius: 20px;
-        z-index: 99999;
+        z-index: 99999 !important;
         pointer-events: none;
         user-select: none;
         -webkit-print-color-adjust: exact;
@@ -245,6 +264,10 @@ body.stationery-text-mode .template-container > div {
         box-shadow: none !important;
         color: #000 !important;
     }
+    /* Never stamp DRAFT onto original pre-printed stationery */
+    body.stationery-text-mode .draft-watermark {
+        display: none !important;
+    }
 }
 @page {
     size: A4 portrait;
@@ -282,38 +305,16 @@ body.stationery-text-mode .template-container > div {
   <button type="button" class="btn-secondary" onclick="window.print()" title="Print current template with graphic background">
     <i class="fa fa-print"></i> Print View
   </button>
-  <button type="button" class="btn-secondary" onclick="printDraftPreview()" title="Print current template with a DRAFT watermark">
-    <i class="fa fa-eye"></i> Preview
-  </button>
   <button type="button" class="btn-secondary" onclick="printStationeryTextOnly()" title="Print text overlay aligned for pre-printed physical paper">
     <i class="fa fa-align-left"></i> Stationery Overlay
   </button>
-  <button type="button" class="btn-secondary" onclick="downloadPlainTextDoc()" title="Export Bill of Lading in structured plain text format">
-    <i class="fa fa-download"></i> Export TXT
-  </button>
-  
+
   <x-email-document-modal 
         documentType="ocean-export-hbl" 
         documentId="{{ $shipment->id }}" 
         documentUrl="{{ url()->full() }}" 
         documentName="HBL_{{ $shipment->file_no ?? 'Document' }}" 
     />
-
-  <div class="case-bulk-group" title="Convert all fields in active template">
-    <span style="color:#94a3b8;font-size:10px;padding:0 4px;">Case:</span>
-    <button type="button" onclick="applyCaseToAll('upper')" title="Convert all fields to UPPERCASE">AA</button>
-    <button type="button" onclick="applyCaseToAll('lower')" title="Convert all fields to lowercase">aa</button>
-    <button type="button" onclick="applyCaseToAll('title')" title="Convert all fields to Title Case">Aa</button>
-    <button type="button" onclick="applyCaseToAll('reset')" title="Reset all fields to original casing">&#8634;</button>
-  </div>
-  <button type="button" id="toggleCaseBtnsBtn" class="btn-secondary" onclick="toggleCaseButtons()" title="Show or hide per-input case buttons">
-    <i class="fa fa-font"></i> <span>Buttons: ON</span>
-  </button>
-
-  <label style="color:#94a3b8;font-size:11px;margin-left:2px;">Desk:</label>
-  <select id="presetSelect" onchange="applySelectedPreset(this.value)" style="min-width:130px;">
-    <option value="">Default Alignment</option>
-  </select>
 
   @if(auth()->user()?->isSuperAdmin())
   <button type="button" id="toggleAlignPanelBtn" class="btn-secondary" onclick="toggleAlignPanel()" style="border-color:#f59e0b;color:#fde68a;" title="Super Admin Only: Calibrate stationery printer alignment">
@@ -323,7 +324,7 @@ body.stationery-text-mode .template-container > div {
 
   <div class="print-hint">
     <i class="fa fa-info-circle"></i>
-    <span>Stationery print: set Margins to "None" & uncheck Headers/Footers</span>
+    <span>Stationery print: Paper A4 · Scale 100% (not "Fit") · Margins "None" · Headers/Footers off</span>
   </div>
 
   <span style="color:#64748b;font-size:11px;margin-left:auto;font-family:monospace;">
@@ -433,14 +434,6 @@ function switchTemplate(key) {
     requestAnimationFrame(renderCaseControls);
 }
 
-function printDraftPreview() {
-    document.body.classList.remove('stationery-text-mode', 'corporate-print-mode');
-    document.body.classList.add('draft-watermark-mode');
-    setTimeout(() => {
-        window.print();
-    }, 60);
-}
-
 function printCorporateStandard() {
     document.body.classList.remove('stationery-text-mode', 'draft-watermark-mode');
     document.body.classList.add('corporate-print-mode');
@@ -457,10 +450,39 @@ function printStationeryTextOnly() {
     }, 60);
 }
 
+// Shrink only the values that don't fit their box, so a long name or port is never cut off on paper.
+// Runs right before printing (fonts then match the print), and is undone after printing.
+function fitFieldsToBoxes() {
+    getEditableFields(document.querySelector('.template-container.active')).forEach(el => {
+        if (!(el.value || '').trim() || !el.offsetParent) return;
+        const fits = () => el.tagName === 'INPUT'
+            ? el.scrollWidth <= el.clientWidth + 1
+            : el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1;
+        if (fits()) return;
+        el.dataset.fitOrigFont = el.style.fontSize;
+        let size = parseFloat(getComputedStyle(el).fontSize);
+        while (!fits() && size > 6.5) {
+            size -= 0.25;
+            el.style.setProperty('font-size', size + 'px', 'important');
+        }
+    });
+}
+
+function restoreFittedFields() {
+    document.querySelectorAll('[data-fit-orig-font]').forEach(el => {
+        el.style.removeProperty('font-size');
+        el.style.fontSize = el.dataset.fitOrigFont;
+        delete el.dataset.fitOrigFont;
+    });
+}
+
+window.addEventListener('beforeprint', fitFieldsToBoxes);
+
 window.addEventListener('afterprint', () => {
     document.body.classList.remove('stationery-text-mode');
     document.body.classList.remove('corporate-print-mode');
     document.body.classList.remove('draft-watermark-mode');
+    restoreFittedFields();
 });
 
 function downloadPlainTextDoc() {
@@ -649,8 +671,13 @@ function getActiveTemplateKey() {
 
 function populatePresetDropdown(templateKey) {
     const sel = document.getElementById('presetSelect');
-    if (!sel) return;
     const matching = HBL_PRESETS.filter(p => p.template_key === templateKey);
+    if (!sel) {
+        // No desk selector in the toolbar: still apply the template's default calibration
+        const def = matching.find(p => p.is_default);
+        applySelectedPreset(def ? String(def.id) : '');
+        return;
+    }
     sel.innerHTML = '<option value="">Default Alignment</option>';
     let defaultId = '';
     matching.forEach(p => {
@@ -827,7 +854,8 @@ async function saveAlignPreset() {
         if (idx >= 0) HBL_PRESETS[idx] = data.preset;
         else HBL_PRESETS.push(data.preset);
         populatePresetDropdown(getActiveTemplateKey());
-        document.getElementById('presetSelect').value = String(data.preset.id);
+        const presetSel = document.getElementById('presetSelect');
+        if (presetSel) presetSel.value = String(data.preset.id);
         applySelectedPreset(String(data.preset.id));
         alert('Alignment preset saved.');
     } else {

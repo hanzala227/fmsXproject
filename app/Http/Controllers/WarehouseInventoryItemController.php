@@ -27,10 +27,10 @@ class WarehouseInventoryItemController extends Controller
 
         $items = $query->orderBy($sortField, $sortDir)->paginate(20)->withQueryString();
 
-        $warehouses = $this->scopeTenant(TradePartner::query(), $companyId)->whereIn('type', ['WH', 'WAREHOUSE'])->orderBy('name')->get();
+        $warehouses = $this->scopeTenant(TradePartner::query(), $companyId)->whereIn('type', ['WH', 'CF', 'CY', 'WAREHOUSE', 'CFS'])->orderBy('name')->get();
         $units = PackageUnit::all();
-        $customers = $this->scopeTenant(TradePartner::query(), $companyId)->whereNotIn('type', ['WH', 'WAREHOUSE'])->whereNotNull('name')->orderBy('name')->get();
-        $vendors = $this->scopeTenant(TradePartner::query(), $companyId)->whereNotIn('type', ['WH', 'WAREHOUSE'])->whereNotNull('name')->orderBy('name')->get();
+        $customers = $this->scopeTenant(TradePartner::query(), $companyId)->whereNotIn('type', ['WH', 'CF', 'CY', 'WAREHOUSE', 'CFS'])->whereNotNull('name')->orderBy('name')->get();
+        $vendors = $this->scopeTenant(TradePartner::query(), $companyId)->whereNotIn('type', ['WH', 'CF', 'CY', 'WAREHOUSE', 'CFS'])->whereNotNull('name')->orderBy('name')->get();
 
         if ($request->ajax()) {
             return view('warehouse.items', compact('items', 'warehouses', 'units', 'customers', 'vendors'));
@@ -254,9 +254,9 @@ class WarehouseInventoryItemController extends Controller
 
         $items = $query->orderBy($sortField, $sortDir)->paginate(20)->withQueryString();
 
-        $warehouses = $this->scopeTenant(TradePartner::query(), $companyId)->whereIn('type', ['WH', 'WAREHOUSE'])->orderBy('name')->get();
+        $warehouses = $this->scopeTenant(TradePartner::query(), $companyId)->whereIn('type', ['WH', 'CF', 'CY', 'WAREHOUSE', 'CFS'])->orderBy('name')->get();
         $units = PackageUnit::all();
-        $customers = $this->scopeTenant(TradePartner::query(), $companyId)->whereNotIn('type', ['WH', 'WAREHOUSE'])->whereNotNull('name')->orderBy('name')->get();
+        $customers = $this->scopeTenant(TradePartner::query(), $companyId)->whereNotIn('type', ['WH', 'CF', 'CY', 'WAREHOUSE', 'CFS'])->whereNotNull('name')->orderBy('name')->get();
 
         return view('warehouse.inventory.summary', compact('items', 'stats', 'warehouses', 'units', 'customers'));
     }
@@ -279,6 +279,7 @@ class WarehouseInventoryItemController extends Controller
         ]);
 
         $validated['status'] = $validated['status'] ?? 'enable';
+        $validated['company_id'] = $this->getCompanyId(true);
         $item = WarehouseInventoryItem::create($validated);
 
         if ($request->wantsJson()) {
@@ -290,7 +291,8 @@ class WarehouseInventoryItemController extends Controller
 
     public function summaryUpdate(Request $request, $id)
     {
-        $item = WarehouseInventoryItem::findOrFail($id);
+        $companyId = $this->getCompanyId(true);
+        $item = $this->scopeTenant(WarehouseInventoryItem::query(), $companyId)->findOrFail($id);
         $validated = $request->validate([
             'warehouse_id' => 'required|integer|exists:trade_partners,id',
             'sku' => 'required|string|max:100',
@@ -317,7 +319,8 @@ class WarehouseInventoryItemController extends Controller
 
     public function summaryDestroy(Request $request, $id)
     {
-        $item = WarehouseInventoryItem::findOrFail($id);
+        $companyId = $this->getCompanyId(true);
+        $item = $this->scopeTenant(WarehouseInventoryItem::query(), $companyId)->findOrFail($id);
         $item->delete();
 
         if ($request->wantsJson()) {
@@ -333,7 +336,8 @@ class WarehouseInventoryItemController extends Controller
             return redirect()->route('inventory.summary');
         }
         $request->validate(['ids' => 'required|array', 'ids.*' => 'integer|exists:warehouse_inventory_items,id']);
-        $count = WarehouseInventoryItem::whereIn('id', $request->ids)->delete();
+        $companyId = $this->getCompanyId(true);
+        $count = $this->scopeTenant(WarehouseInventoryItem::query(), $companyId)->whereIn('id', $request->ids)->delete();
 
         if ($request->wantsJson()) {
             return response()->json([
@@ -346,13 +350,18 @@ class WarehouseInventoryItemController extends Controller
 
     public function detail(Request $request)
     {
+        $companyId = $this->getCompanyId(false);
         $query = WarehouseReceivingItem::with([
             'receiving.office',
             'receiving.trucker',
             'receiving.shipFrom',
             'receiving.customer',
             'receiving.receipt.customer',
-        ]);
+        ])->whereHas('receiving', function ($q) use ($companyId) {
+            if ($companyId) {
+                $q->where('company_id', $companyId);
+            }
+        });
 
         if ($search = $request->get('search')) {
             $query->where(function ($q) use ($search) {
@@ -400,9 +409,9 @@ class WarehouseInventoryItemController extends Controller
 
         $items = $query->orderBy($sortField, $sortDir)->paginate(20)->withQueryString();
 
-        $customers = TradePartner::whereNotIn('type', ['WH', 'WAREHOUSE'])->whereNotNull('name')->orderBy('name')->get();
-        $warehouses = TradePartner::whereIn('type', ['WH', 'WAREHOUSE'])->orderBy('name')->get();
-        $offices = \App\Models\Office::where('is_active', true)->get();
+        $customers = $this->scopeTenant(TradePartner::query(), $companyId)->whereNotIn('type', ['WH', 'CF', 'CY', 'WAREHOUSE', 'CFS'])->whereNotNull('name')->orderBy('name')->get();
+        $warehouses = $this->scopeTenant(TradePartner::query(), $companyId)->whereIn('type', ['WH', 'CF', 'CY', 'WAREHOUSE', 'CFS'])->orderBy('name')->get();
+        $offices = \App\Models\Office::forCurrentTenant($companyId)->where('is_active', true)->get();
         $packageUnits = PackageUnit::all();
         $receivings = \App\Models\WarehouseReceiving::latest()->take(50)->get();
 
@@ -436,7 +445,7 @@ class WarehouseInventoryItemController extends Controller
         // Also sync/create WarehouseInventoryItem master record if SKU doesn't exist
         $master = WarehouseInventoryItem::where('sku', $item->sku_no)->first();
         if (!$master) {
-            $defaultWh = TradePartner::whereIn('type', ['WH', 'WAREHOUSE'])->first();
+            $defaultWh = TradePartner::whereIn('type', ['WH', 'CF', 'CY', 'WAREHOUSE', 'CFS'])->first();
             WarehouseInventoryItem::create([
                 'warehouse_id' => $defaultWh?->id,
                 'sku' => $item->sku_no,
@@ -512,7 +521,8 @@ class WarehouseInventoryItemController extends Controller
             return redirect()->route('inventory.detail');
         }
         $request->validate(['ids' => 'required|array', 'ids.*' => 'integer|exists:warehouse_receiving_items,id']);
-        $count = WarehouseReceivingItem::whereIn('id', $request->ids)->delete();
+        $companyId = $this->getCompanyId(true);
+        $count = WarehouseReceivingItem::whereHas('receiving', fn($q) => $q->where('company_id', $companyId))->whereIn('id', $request->ids)->delete();
 
         if ($request->wantsJson()) {
             return response()->json([
@@ -525,13 +535,18 @@ class WarehouseInventoryItemController extends Controller
 
     public function detailExportCsv(Request $request)
     {
+        $companyId = $this->getCompanyId(false);
         $query = WarehouseReceivingItem::with([
             'receiving.office',
             'receiving.trucker',
             'receiving.shipFrom',
             'receiving.customer',
             'receiving.receipt.customer',
-        ]);
+        ])->whereHas('receiving', function ($q) use ($companyId) {
+            if ($companyId) {
+                $q->where('company_id', $companyId);
+            }
+        });
 
         if ($search = $request->get('search')) {
             $query->where(function ($q) use ($search) {

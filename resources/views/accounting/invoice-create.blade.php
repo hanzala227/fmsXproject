@@ -112,15 +112,6 @@
             <!-- Tabs -->
             <ul class="gf-tabs">
                 <li :class="activeTab === 'basic' ? 'active' : ''"><a @click="activeTab = 'basic'">Basic</a></li>
-                <li :class="(activeTab === 'lines' ? 'active' : '') + (isSaved ? '' : ' disabled-tab')" @click="isSaved ? activeTab = 'lines' : null">
-                    <a @click="switchTab('lines')">Line Items</a>
-                </li>
-                <li :class="(activeTab === 'charges' ? 'active' : '') + (isSaved ? '' : ' disabled-tab')" @click="isSaved ? activeTab = 'charges' : null">
-                    <a @click="switchTab('charges')">Charges</a>
-                </li>
-                <li :class="(activeTab === 'notes' ? 'active' : '') + (isSaved ? '' : ' disabled-tab')" @click="isSaved ? activeTab = 'notes' : null">
-                    <a @click="switchTab('notes')">Notes</a>
-                </li>
                 <li style="display: none !important;" :class="(activeTab === 'doc' ? 'active' : '') + (isSaved ? '' : ' disabled-tab')" @click="isSaved ? activeTab = 'doc' : null">
                     <a @click="switchTab('doc')">Doc Center</a>
                 </li>
@@ -314,10 +305,8 @@
                         </div>
                     </div>
                 </div>
-            </div>
 
-            <!-- ==================== LINE ITEMS TAB ==================== -->
-            <div x-show="activeTab === 'lines'" x-cloak>
+                <!-- ==================== LINE ITEMS SECTION ==================== -->
                 <div class="portlet light">
                     <div class="portlet-title">
                         <span class="caption-subject"><i class="fa fa-list"></i> Invoice Line Items</span>
@@ -375,110 +364,6 @@
                                     </tr>
                                 </tbody>
                             </table>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- ==================== CHARGES TAB ==================== -->
-            <div x-show="activeTab === 'charges'" x-cloak>
-                <div class="portlet light">
-                    <div class="portlet-title">
-                        <span class="caption-subject"><i class="fa fa-calculator"></i> Additional Charges &amp; Summary</span>
-                    </div>
-                    <div class="portlet-body">
-                        <div class="form-grid-3">
-                            <div class="form-group-gf">
-                                <label class="form-label-gf" style="width:80px;">Discount %</label>
-                                <div class="form-input-container">
-                                    <input type="number" step="0.01" class="form-control-gf input-number" x-model="form.discount_pct" @input="recalcTotals()">
-                                </div>
-                            </div>
-                            <div class="form-group-gf">
-                                <label class="form-label-gf" style="width:80px;">Tax %</label>
-                                <div class="form-input-container">
-                                    <input type="number" step="0.01" class="form-control-gf input-number" x-model="form.tax_pct" @input="recalcTotals()">
-                                </div>
-                            </div>
-                            <div class="form-group-gf">
-                                <label class="form-label-gf" style="width:80px;">Shipping</label>
-                                <div class="form-input-container">
-                                    <input type="number" step="0.01" class="form-control-gf input-number" x-model="form.shipping_amount" @input="recalcTotals()">
-                                </div>
-                            </div>
-                        </div>
-                        <div class="totals-grid" style="border-top:1px solid #e2e8f0;padding-top:10px;">
-                            <div class="total-item"><div class="label">Line Subtotal</div><div class="value" x-text="totals.lineSubtotal.toFixed(2)"></div></div>
-                            <div class="total-item"><div class="label">Discount</div><div class="value" style="color:#e08283;" x-text="'-' + totals.discount.toFixed(2)"></div></div>
-                            <div class="total-item"><div class="label">Tax</div><div class="value" style="color:#e08283;" x-text="totals.tax.toFixed(2)"></div></div>
-                            <div class="total-item"><div class="label">Shipping</div><div class="value" x-text="totals.shipping.toFixed(2)"></div></div>
-                            <div class="total-item" style="grid-column:span 4;"><div class="label" style="font-size:11px;">Total Amount</div><div class="value primary" style="font-size:20px;" x-text="totals.total.toFixed(2)"></div></div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- ==================== NOTES TAB ==================== -->
-            <div x-show="activeTab === 'notes'" x-cloak>
-                <div class="portlet light">
-                    <div class="portlet-title">
-                        <span class="caption-subject"><i class="fa fa-sticky-note-o"></i> Notes &amp; Memos</span>
-                    </div>
-                    <div class="portlet-body">
-                        <div class="form-group-gf" style="align-items:flex-start;">
-                            <label class="form-label-gf">Billing Address</label>
-                            <div class="form-input-container">
-                                <textarea class="form-control-gf" style="height:50px;resize:vertical;" x-model="form.billing_address"></textarea>
-                            </div>
-                        </div>
-                        <div class="form-group-gf" style="align-items:flex-start;">
-                            <label class="form-label-gf">Internal Remark</label>
-                            <div class="form-input-container">
-                                <textarea class="form-control-gf" style="height:60px;resize:vertical;" x-model="form.internal_remark" placeholder="Internal notes..."></textarea>
-                            </div>
-                        </div>
-
-                        <!-- Memo Section -->
-                        <hr style="border:0;border-top:1px solid #e2e8f0;margin:8px 0;">
-                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;padding:0 2px;">
-                            <span class="caption-subject" style="font-size:11px;"><i class="fa fa-bell"></i> Memo</span>
-                            <button type="button" class="btn-tool-icon" style="background:#22c55e;color:#fff;border-color:#16a34a;" @click="openMemoModal()"><i class="fa fa-plus"></i></button>
-                        </div>
-                        <div style="display:flex;gap:0;min-height:120px;border:1px solid #e2e8f0;border-radius:3px;">
-                            <div style="flex:1;border-right:1px solid #e2e8f0;max-width:45%;">
-                                <table class="table-custom" style="border:none;margin:0;">
-                                    <thead><tr><th style="width:28px;"></th><th style="text-align:left;">Subject</th><th style="width:100px;">Date</th><th style="width:60px;text-align:center;">Action</th></tr></thead>
-                                    <tbody>
-                                        <template x-if="memos.length === 0">
-                                            <tr><td colspan="4" style="text-align:center;padding:20px;color:#94a3b8;font-style:italic;">No memos yet.</td></tr>
-                                        </template>
-                                        <template x-for="(memo, idx) in memos" :key="idx">
-                                            <tr @click="selectedMemo = idx" :style="selectedMemo === idx ? 'background:#eff6ff;' : ''" style="cursor:pointer;">
-                                                <td style="text-align:center;"><i class="fa fa-bell" style="color:#22c55e;font-size:9px;"></i></td>
-                                                <td x-text="memo.subject"></td>
-                                                <td x-text="memo.date || memo.updated_at || '-'"></td>
-                                                <td style="text-align:center;">
-                                                    <button type="button" @click.stop="editMemo(idx)" class="btn-tool-icon" style="width:16px;height:16px;font-size:8px;" title="Edit"><i class="fa fa-pencil"></i></button>
-                                                    <button type="button" @click.stop="deleteMemo(idx)" class="btn-tool-icon" style="width:16px;height:16px;font-size:8px;color:#ef4444;" title="Delete"><i class="fa fa-trash"></i></button>
-                                                </td>
-                                            </tr>
-                                        </template>
-                                    </tbody>
-                                </table>
-                            </div>
-                            <div style="flex:1;display:flex;flex-direction:column;">
-                                <div style="padding:4px 8px;border-bottom:1px solid #e2e8f0;background:#fff;min-height:26px;display:flex;align-items:center;">
-                                    <span style="font-size:10px;font-weight:600;color:#64748b;">Memo Content</span>
-                                </div>
-                                <div style="flex:1;padding:6px;display:flex;">
-                                    <template x-if="selectedMemo !== null && memos[selectedMemo]">
-                                        <textarea class="form-control-gf" style="flex:1;min-height:80px;resize:vertical;border:none;border-radius:0;" placeholder="Select a memo to view content..." x-model="memos[selectedMemo].content"></textarea>
-                                    </template>
-                                    <template x-if="selectedMemo === null || !memos[selectedMemo]">
-                                        <textarea class="form-control-gf" style="flex:1;min-height:80px;resize:vertical;border:none;border-radius:0;" placeholder="Select a memo to view content..." disabled></textarea>
-                                    </template>
-                                </div>
-                            </div>
                         </div>
                     </div>
                 </div>
@@ -720,7 +605,7 @@
                 addLine() {
                     this.lines.push({ charge_code: '', description: '', type: 'AR', qty: 1, rate: 0, amount: 0 });
                     this.recalcTotals();
-                    if (this.activeTab !== 'lines') this.activeTab = 'lines';
+                    this.activeTab = 'basic';
                 },
                 toggleLineSelection(idx, checked) {
                     if (checked) {

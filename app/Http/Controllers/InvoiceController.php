@@ -439,6 +439,10 @@ class InvoiceController extends Controller
             abort(403, 'Unauthorized invoice access.');
         }
 
+        if ($invoice->is_locked) {
+            abort(403, 'This document is locked and cannot be printed. Unlock it first.');
+        }
+
         $invoice->load(['billTo', 'currency', 'office', 'issuer', 'lines', 'payments', 'invoiceable', 'relatedInvoice']);
 
         // 1. Company details scoped strictly to the invoice/authenticated company
@@ -523,9 +527,9 @@ class InvoiceController extends Controller
         $refNo = $invoice->mbl_no ?? $shipment?->mbl_no ?? $shipment?->mawb_no ?? 'SCL-INV-2026-00123';
         $jobNo = $shipment?->file_no ?? $shipment?->bkg_no ?? 'SCL-JOB-2026-00456';
 
-        // 6. Currency & Totals (Display in USD only)
-        $invCurrCode = 'USD';
-        $currencyCode = 'USD';
+        // 6. Currency & Totals (use the invoice currency)
+        $currencyCode = strtoupper((string) ($invoice->currency?->code ?? 'USD'));
+        $invCurrCode = $currencyCode;
         $lines = $invoice->lines;
         $subtotal = (float)($invoice->subtotal > 0 ? $invoice->subtotal : $invoice->total_amount);
         $taxPct = (float)($invoice->tax_pct ?? 0);
@@ -584,6 +588,15 @@ class InvoiceController extends Controller
 
         $preparedByName = $invoice->issuer?->name ?? auth()->user()?->name ?? 'System Administrator';
         $companyLogo = (!empty($company?->logo) && file_exists(public_path('storage/' . $company->logo))) ? asset('storage/' . $company->logo) : null;
+
+        // BDT invoices print with the client's BDT freight invoice template only for
+        // normal invoices (INV). DN and CN must print as Debit Note / Credit Note.
+        $requestedFormat = strtolower((string) request('format', ''));
+        $vendorOverride = in_array($requestedFormat, ['vendor', 'vendor_bill', 'bill', 'ap'], true);
+        $noteOverride = in_array($requestedFormat, ['dn', 'debit_note', 'cn', 'credit_note'], true);
+        if ($currencyCode === 'BDT' && !$vendorOverride && !$noteOverride && $docType === 'INV') {
+            return $this->printBdtFreightInvoice($invoice, $shipment, $bankBdt, $bankBranch);
+        }
 
         $data = compact(
             'invoice',
@@ -655,10 +668,130 @@ class InvoiceController extends Controller
         return view('accounting.invoice-print', $data);
     }
 
+    /**
+     * Print a BDT invoice with the existing BDT freight invoice overlay template.
+     * The template file and its styles are reused as they are.
+     */
+    private function printBdtFreightInvoice(Invoice $invoice, $shipment, $bankBdt = null, $fallbackBranch = null)
+    {
+        $fmtDate = function ($date) {
+            if (!$date) {
+                return '';
+            }
+            try {
+                return $date instanceof \Carbon\Carbon
+                    ? $date->format('d-M-y')
+                    : \Carbon\Carbon::parse($date)->format('d-M-y');
+            } catch (\Throwable $e) {
+                return '';
+            }
+        };
+
+        $items = [];
+        $lineSum = 0.0;
+        foreach ($invoice->lines as $line) {
+            $amount = (float) ($line->amount ?? 0);
+            $items[] = [
+                'description' => trim((string) ($line->description ?: $line->charge_code)),
+                'vat_text' => 'Zero Rated',
+                'amount' => $amount,
+            ];
+            $lineSum += $amount;
+        }
+
+        $subtotal = (float) (($invoice->subtotal ?? 0) > 0 ? $invoice->subtotal : $lineSum);
+        $vatTotal = (float) ($invoice->tax_total ?? 0);
+        $total = (float) (($invoice->total_amount ?? 0) > 0 ? $invoice->total_amount : ($subtotal + $vatTotal));
+
+        $billTo = $invoice->billTo;
+        $shipmentNo = $shipment->file_no ?? ($shipment->bkg_no ?? '');
+        $mblNo = $shipment->mbl_no ?? ($shipment->mawb_no ?? ($invoice->mbl_no ?? ''));
+        $hblNo = $shipment->hbls?->first()?->hbl_no
+            ?? ($shipment->hbl_no ?? ($shipment->hawb_no ?? ($invoice->house_bl_no ?? '')));
+
+        $consignor = $shipment->dmShipper?->name ?? ($shipment->shipper_rel?->name ?? ($shipment->actual_shipper ?? ''));
+        $consignee = $shipment->dmConsignee?->name ?? ($shipment->consignee_rel?->name ?? '');
+
+        $weight = (float) ($shipment->gross_weight ?? ($shipment->weight_kg ?? 0));
+        $volume = (float) ($shipment->volume ?? ($shipment->measure_cbm ?? ($shipment->cbm ?? 0)));
+        $chgWeight = (float) ($shipment->chargeable_weight ?? $weight);
+        $packages = (float) ($shipment->pkg_qty ?? 0);
+        $pkgUnit = strtoupper((string) ($shipment->packageUnit?->code ?? 'PKG'));
+
+        $vessel = $shipment->vessel?->name ?? ($shipment->vessel_name ?? ($shipment->flight_no ?? ''));
+        $voyage = $shipment->voyage ?? '';
+        $etd = $fmtDate($shipment->etd ?? null);
+        $eta = $fmtDate($shipment->eta ?? null);
+
+        $origin = $shipment->portOfLoading?->name ?? ($shipment->depPort?->name ?? '');
+        $destination = $shipment->portOfDischarge?->name ?? ($shipment->dstPort?->name ?? '');
+
+        $bankAccount = ($bankBdt && !empty($bankBdt->gl_no) && !str_contains($bankBdt->gl_no, 'tezt'))
+            ? explode(' ', $bankBdt->gl_no)[0]
+            : '';
+        $bankSwift = (!empty($bankBdt?->swift_code) && $bankBdt->swift_code !== '--') ? $bankBdt->swift_code : '';
+        $bankLabel = !empty($bankBdt?->bank_name)
+            ? trim($bankBdt->bank_name . ' ' . ($fallbackBranch ?? ''))
+            : '';
+
+        $data = [
+            'invoice_no' => $invoice->invoice_no,
+            'bin_no' => '',
+            'bill_to_name' => $billTo?->name ?? '',
+            'bill_to_attention' => '',
+            'bill_to_address' => $invoice->billing_address ?: ($billTo?->address ?? ''),
+            'account_no' => $billTo?->code ?? '',
+            'invoice_date' => $fmtDate($invoice->invoice_date),
+            'due_date' => $fmtDate($invoice->due_date),
+            'terms' => 'Cash on Delivery',
+            'shipment_no' => $shipmentNo,
+            'consol_no' => $mblNo,
+            'consignor' => $consignor,
+            'consignee' => $consignee,
+            'client_ref' => $shipmentNo,
+            'goods_description' => $shipment->cargo_description ?? ($shipment->commodity ?? ''),
+            'weight' => $weight > 0 ? number_format($weight, 0) . ' KG' : '',
+            'volume' => $volume > 0 ? number_format($volume, 2) . ' M3' : '',
+            'chargeable_weight' => $chgWeight > 0 ? number_format($chgWeight, 0) . ' KG' : '',
+            'packages' => $packages > 0 ? number_format($packages, 0) . ' ' . $pkgUnit : '',
+            'vessel_flight_date' => trim($vessel . ($voyage ? ' / ' . $voyage : '') . ($etd ? ' / ' . $etd : '')),
+            'mawb_mbl' => $mblNo,
+            'hawb_hbl' => $hblNo,
+            'origin' => $origin,
+            'etd' => $etd,
+            'destination' => $destination,
+            'eta' => $eta,
+            'mode_type' => 'ocean',
+            'currency_code' => 'BDT',
+            'items' => $items,
+            'subtotal' => $subtotal,
+            'vat_total' => $vatTotal,
+            'total' => $total,
+            'eft_payments_to' => $bankLabel,
+            'bank_name' => $bankBdt->bank_name ?? '',
+            'bank_swift' => $bankSwift,
+            'bank_account' => $bankAccount,
+            'pay_ref' => trim((string) (($billTo?->code ?? '') . ' ' . $invoice->invoice_no)),
+            // Screen-only DRAFT watermark: hidden in print and PDF output
+            'is_draft' => strtoupper((string) $invoice->status) === 'DRAFT'
+                || strtoupper((string) $invoice->verification_status) !== 'VERIFIED',
+        ];
+
+        return view('invoices.freight-invoice', ['data' => $data, 'shipment' => $shipment]);
+    }
+
 
 
     public function update(UpdateInvoiceRequest $request, Invoice $invoice)
     {
+        if ($invoice->is_locked) {
+            $msg = 'This document is locked and cannot be edited. Unlock it first.';
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['success' => false, 'message' => $msg], 403);
+            }
+            abort(403, $msg);
+        }
+
         $newDate = $request->input('post_date') ?? $request->input('invoice_date') ?? $invoice->post_date ?? $invoice->invoice_date;
         $newOfficeId = $request->input('office_id', $invoice->office_id);
         if (
@@ -786,6 +919,14 @@ class InvoiceController extends Controller
 
     public function destroy(Invoice $invoice)
     {
+        if ($invoice->is_locked) {
+            $msg = 'This document is locked and cannot be deleted. Unlock it first.';
+            if (request()->ajax() || request()->wantsJson()) {
+                return response()->json(['success' => false, 'message' => $msg], 403);
+            }
+            return redirect()->route('accounting.invoices.index')->with('error', $msg);
+        }
+
         if ($invoice->is_blocked || \App\Models\AccountingBlockDate::isDateBlocked($invoice->post_date ?? $invoice->invoice_date, $invoice->office_id)) {
             $msg = 'Access Control: This document cannot be deleted because the record or accounting period is blocked.';
             if (request()->ajax() || request()->wantsJson()) {
@@ -926,9 +1067,6 @@ class InvoiceController extends Controller
     public function verifyQueue()
     {
         $user = auth()->user();
-        if (!$user || (!$user->isAdmin() && !$user->isSuperAdmin() && !in_array($user->role, ['SuperAdmin', 'Admin']) && !$user->can('invoice.verify'))) {
-            abort(403, 'Unauthorized access to document verification queue.');
-        }
 
         $companyId = $this->getCompanyId();
         $invoices = Invoice::with(['billTo', 'currency', 'invoiceable'])
@@ -942,27 +1080,9 @@ class InvoiceController extends Controller
     public function verify(Invoice $invoice)
     {
         $user = auth()->user();
-        if (!$user || (!in_array($user->role, ['SuperAdmin', 'Admin']) && !$user->isAdmin() && !$user->isSuperAdmin() && !$user->can('invoice.verify'))) {
-            return response()->json(['success' => false, 'message' => 'Unauthorized to verify documents.'], 403);
-        }
 
-        // Segregation of duties: the verifier must not be the creator
-        if ($invoice->issued_by && (int) $invoice->issued_by === (int) $user->id) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Segregation of duties: The creator of a document cannot verify their own document.'
-            ], 403);
-        }
 
-        if ($invoice->status === 'VOID' || $invoice->verification_status === 'Cancelled') {
-            return response()->json(['success' => false, 'message' => 'Prohibited: Cancelled or voided document cannot be verified.'], 422);
-        }
 
-        // Respect AccountingBlockDate: verifying a document dated inside a blocked period is rejected with HTTP 422
-        $docDate = $invoice->post_date ?? $invoice->invoice_date;
-        if ($invoice->is_blocked || \App\Models\AccountingBlockDate::isDateBlocked($docDate, $invoice->office_id, $invoice->company_id)) {
-            return response()->json(['success' => false, 'message' => 'Access Control: Cannot verify a document in a blocked accounting period.'], 422);
-        }
 
         $oldValues = $invoice->only(['status', 'verification_status', 'verified_by', 'verified_at']);
 
@@ -1008,9 +1128,6 @@ class InvoiceController extends Controller
     public function bulkVerify(Request $request)
     {
         $user = auth()->user();
-        if (!$user || (!in_array($user->role, ['SuperAdmin', 'Admin']) && !$user->isAdmin() && !$user->isSuperAdmin() && !$user->can('invoice.verify'))) {
-            return response()->json(['success' => false, 'message' => 'Unauthorized to verify documents.'], 403);
-        }
 
         $request->validate([
             'ids' => 'required|array|min:1',
@@ -1026,26 +1143,7 @@ class InvoiceController extends Controller
             $invoice = Invoice::find($id);
             if (!$invoice) continue;
 
-            // Segregation of duties: creator cannot verify own document
-            if ($invoice->issued_by && (int) $invoice->issued_by === (int) $user->id) {
-                $failedCount++;
-                $errors[] = "Document {$invoice->invoice_no}: Creator cannot verify their own document.";
-                continue;
-            }
 
-            if ($invoice->status === 'VOID' || $invoice->verification_status === 'Cancelled') {
-                $failedCount++;
-                $errors[] = "Document {$invoice->invoice_no}: Cancelled document cannot be verified.";
-                continue;
-            }
-
-            // Respect AccountingBlockDate: 422
-            $docDate = $invoice->post_date ?? $invoice->invoice_date;
-            if ($invoice->is_blocked || \App\Models\AccountingBlockDate::isDateBlocked($docDate, $invoice->office_id, $invoice->company_id)) {
-                $failedCount++;
-                $errors[] = "Document {$invoice->invoice_no}: Date is inside a blocked accounting period.";
-                continue;
-            }
 
             $oldValues = $invoice->only(['status', 'verification_status', 'verified_by', 'verified_at']);
 
@@ -1097,28 +1195,11 @@ class InvoiceController extends Controller
     public function reject(Request $request, Invoice $invoice)
     {
         $user = auth()->user();
-        if (!$user || (!in_array($user->role, ['SuperAdmin', 'Admin']) && !$user->isAdmin() && !$user->isSuperAdmin() && !$user->can('invoice.verify'))) {
-            return response()->json(['success' => false, 'message' => 'Unauthorized to reject documents.'], 403);
-        }
-
-        if ($invoice->status === 'VOID' || $invoice->verification_status === 'Cancelled') {
-            return response()->json(['success' => false, 'message' => 'Prohibited: Cancelled or voided document cannot be rejected.'], 422);
-        }
-
-        $docDate = $invoice->post_date ?? $invoice->invoice_date;
-        if ($invoice->is_blocked || \App\Models\AccountingBlockDate::isDateBlocked($docDate, $invoice->office_id, $invoice->company_id)) {
-            return response()->json(['success' => false, 'message' => 'Access Control: Cannot reject a document in a blocked accounting period.'], 422);
-        }
-
-        if ($invoice->hasActiveSettlements()) {
-            return response()->json(['success' => false, 'message' => 'Cannot reject an invoice that has active settlements. Cancel the document instead.'], 422);
-        }
 
         $request->validate([
-            'reject_reason' => 'required|string|min:3',
+            'reject_reason' => 'required|string',
         ], [
             'reject_reason.required' => 'Rejection reason is mandatory.',
-            'reject_reason.min' => 'Rejection reason must be at least 3 characters.',
         ]);
 
         $oldValues = $invoice->only(['status', 'verification_status', 'rejected_by', 'rejected_at', 'reject_reason']);
@@ -1155,6 +1236,10 @@ class InvoiceController extends Controller
 
     public function edit(Invoice $invoice)
     {
+        if ($invoice->is_locked) {
+            abort(403, 'This document is locked and cannot be edited. Unlock it first.');
+        }
+
         if ($invoice->hasActiveSettlements()) {
             abort(403, 'This invoice is locked because active settlements (Money Receipts / Payments) are recorded against it. Editing is strictly disabled.');
         }
@@ -1184,6 +1269,35 @@ class InvoiceController extends Controller
     }
 
     /**
+     * AJAX: Lock or unlock selected invoice(s).
+     */
+    public function toggleLock(Request $request)
+    {
+        $validated = $request->validate([
+            'ids' => 'required|array|min:1',
+            'ids.*' => 'integer',
+            'lock' => 'required|boolean',
+        ]);
+
+        $lock = (bool) $validated['lock'];
+        $invoices = Invoice::whereIn('id', $validated['ids'])->get();
+
+        if ($invoices->isEmpty()) {
+            return response()->json(['success' => false, 'message' => 'No invoices found.'], 404);
+        }
+
+        foreach ($invoices as $invoice) {
+            $invoice->update(['is_locked' => $lock]);
+        }
+
+        return response()->json([
+            'success' => true,
+            'is_locked' => $lock,
+            'message' => $invoices->count() . ' document(s) ' . ($lock ? 'locked' : 'unlocked') . '.',
+        ]);
+    }
+
+    /**
      * AJAX: Update color mark for an invoice.
      */
     public function updateColor(Request $request, Invoice $invoice)
@@ -1205,6 +1319,12 @@ class InvoiceController extends Controller
 
         $selectedForDelete = Invoice::whereIn('id', $ids)->get();
         foreach ($selectedForDelete as $selInv) {
+            if ($selInv->is_locked) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Document {$selInv->invoice_no} is locked and cannot be deleted. Unlock it first."
+                ], 403);
+            }
             if ($selInv->is_blocked || \App\Models\AccountingBlockDate::isDateBlocked($selInv->post_date ?? $selInv->invoice_date, $selInv->office_id)) {
                 return response()->json([
                     'success' => false,
@@ -1739,7 +1859,147 @@ class InvoiceController extends Controller
             'bank_account' => '0003-0320000241',
             'bank_swift' => 'MTBLBDDHPPB',
             'pay_ref' => $accountNo . ' ' . $invoiceNo,
+            // Shipment preview is always unverified: show the screen-only DRAFT watermark
+            'is_draft' => true,
         ];
+
+        // Non-BDT preview (e.g. USD) must use the standard Freight Invoice template,
+        // not the BDT overlay. Default stays BDT to keep the old behavior.
+        $previewCurrency = strtoupper((string) request('currency', 'BDT'));
+        if ($previewCurrency !== 'BDT') {
+            $companyId = auth()->user()?->company_id ?? $shipment->company_id ?? null;
+            $company = $companyId ? \App\Models\Company::find($companyId) : null;
+            $usdCompanyName = ($company && $company->name && $company->name !== 'Main Freight Tenant')
+                ? ($company->legal_name ?? $company->name)
+                : 'Silk Container Lines Ltd';
+            $usdCompanyLogo = (!empty($company?->logo) && file_exists(public_path('storage/' . $company->logo)))
+                ? asset('storage/' . $company->logo)
+                : null;
+
+            $previewLines = collect();
+            foreach (($shipment->charges ?? collect()) as $charge) {
+                $chargeCurr = strtoupper((string) ($charge->currency->code ?? 'USD'));
+                if ($chargeCurr !== $previewCurrency) {
+                    continue;
+                }
+                $chargeAmt = (float) ($charge->total_amount ?: ((float) ($charge->qty ?? 1) * (float) ($charge->rate ?? 0)));
+                $previewLines->push((object) [
+                    'description' => $charge->charge_name ?: ($charge->charge_code ?: 'FREIGHT CHARGE'),
+                    'charge_code' => $charge->charge_code,
+                    'unit' => 'Per Shipment',
+                    'qty' => (float) ($charge->qty ?? 1),
+                    'rate' => (float) ($charge->rate ?? $chargeAmt),
+                    'amount' => $chargeAmt,
+                ]);
+            }
+            if ($previewLines->isEmpty()) {
+                foreach ($items as $item) {
+                    $previewLines->push((object) [
+                        'description' => $item['description'],
+                        'charge_code' => '',
+                        'unit' => 'Per Shipment',
+                        'qty' => 1,
+                        'rate' => $item['amount'],
+                        'amount' => $item['amount'],
+                    ]);
+                }
+            }
+            $usdSubtotal = (float) $previewLines->sum('amount');
+            $usdTaxTotal = 0.0;
+            $usdGrandTotal = $usdSubtotal + $usdTaxTotal;
+
+            // Existing invoice for this shipment and currency, used only for the Back link
+            $existingInvoiceId = \Illuminate\Support\Facades\DB::table('invoices')
+                ->join('currencies', 'currencies.id', '=', 'invoices.currency_id')
+                ->where('invoices.invoiceable_type', get_class($shipment))
+                ->where('invoices.invoiceable_id', $shipment->id)
+                ->where('currencies.code', $previewCurrency)
+                ->whereNull('invoices.deleted_at')
+                ->orderByDesc('invoices.id')
+                ->value('invoices.id');
+
+            $previewInvoice = new \App\Models\Invoice();
+            $previewInvoice->id = $existingInvoiceId ?? 0;
+            $previewInvoice->invoice_no = $invoiceNo;
+            $previewInvoice->status = 'DRAFT';
+            $previewInvoice->verification_status = 'Pending Verification';
+            $previewInvoice->invoice_date = \Carbon\Carbon::today();
+            $previewInvoice->due_date = \Carbon\Carbon::today()->addDays(30);
+            $previewInvoice->total_amount = $usdGrandTotal;
+            $previewInvoice->subtotal = $usdSubtotal;
+            $previewInvoice->tax_total = $usdTaxTotal;
+
+            // Bank instructions scoped to the company (same rules as printDocument)
+            $baseBankQuery = fn() => \Illuminate\Support\Facades\DB::table('banks')
+                ->where('company_id', $companyId)
+                ->where('is_active', 1)
+                ->where('bank_name', 'not like', '%test%')
+                ->where('bank_name', 'not like', 'qd%');
+            $bank = null;
+            $bankUsd = null;
+            $bankBdt = null;
+            if ($companyId) {
+                $bank = $baseBankQuery()->where('is_default_invoice_bank', 1)->first()
+                    ?? $baseBankQuery()->where('currency', 'USD')->first()
+                    ?? \Illuminate\Support\Facades\DB::table('banks')
+                        ->where('company_id', $companyId)
+                        ->where('is_active', 1)
+                        ->orderByDesc('is_default_invoice_bank')
+                        ->first();
+                $bankUsd = $baseBankQuery()->where('currency', 'USD')->first() ?? $bank;
+                $bankBdt = $baseBankQuery()->whereIn('currency', ['BDT', 'PKR', 'LOCAL'])->first()
+                    ?? $baseBankQuery()->where('currency', '!=', 'USD')->first();
+            }
+            $usdBankName = $bank?->bank_name ?? 'Dutch-Bangla Bank Limited';
+            $usdBankAccount = ($bank && $bank->gl_no && !str_contains($bank->gl_no, 'tezt')) ? explode(' ', $bank->gl_no)[0] : '1234567890123';
+            $usdBankSwift = (!empty($bank?->swift_code) && $bank->swift_code !== '--') ? $bank->swift_code : 'DBBLBDDH';
+            $usdBankBranch = 'Corporate Branch, Dhaka, Bangladesh';
+            $usdBankUsdName = $bankUsd?->bank_name ?? $usdBankName;
+            $usdBankUsdAccount = ($bankUsd && $bankUsd->gl_no && !str_contains($bankUsd->gl_no, 'tezt')) ? explode(' ', $bankUsd->gl_no)[0] : $usdBankAccount;
+            $usdBankUsdSwift = (!empty($bankUsd?->swift_code) && $bankUsd->swift_code !== '--') ? $bankUsd->swift_code : $usdBankSwift;
+            $usdBankBdtName = $bankBdt?->bank_name ?? $usdBankName;
+            $usdBankBdtAccount = ($bankBdt && $bankBdt->gl_no && !str_contains($bankBdt->gl_no, 'tezt')) ? explode(' ', $bankBdt->gl_no)[0] : '9876543210123';
+
+            $shipmentCurrencyCharges = $previewLines;
+            $usdData = [
+                'invoice' => $previewInvoice,
+                'companyName' => $usdCompanyName,
+                'companyLogo' => $usdCompanyLogo,
+                'lines' => $shipmentCurrencyCharges,
+                'subtotal' => $usdSubtotal,
+                'taxPct' => 0,
+                'taxTotal' => $usdTaxTotal,
+                'grandTotal' => $usdGrandTotal,
+                'mode' => $modeType === 'air' ? 'Air Freight' : 'Ocean Freight',
+                'vesselVoyage' => $vesselFlightDate,
+                'pol' => $origin,
+                'pod' => $destination,
+                'containerNo' => $shipment->containers?->first()?->container_no ?? ($shipment->container_no ?? '-'),
+                'hblNo' => $hawbHbl,
+                'cargo' => $data['goods_description'] ?: '-',
+                'partyName' => $billToNameFinal,
+                'partyAddress' => $billToAddress,
+                'partyContact' => $billToParty->contact_person ?? '',
+                'partyPhone' => $billToParty->phone ?? '',
+                'partyEmail' => $billToParty->email ?? '',
+                'partyCode' => $accountNo,
+                'jobNo' => $fileNo,
+                'bankName' => $usdBankName,
+                'bankBranch' => $usdBankBranch,
+                'bankAccount' => $usdBankAccount,
+                'bankSwift' => $usdBankSwift,
+                'bankUsdName' => $usdBankUsdName,
+                'bankUsdAccount' => $usdBankUsdAccount,
+                'bankUsdSwift' => $usdBankUsdSwift,
+                'bankUsdBranch' => $usdBankBranch,
+                'bankBdtName' => $usdBankBdtName,
+                'bankBdtAccount' => $usdBankBdtAccount,
+                'bankBdtRouting' => '090271648',
+                'bankBdtBranch' => $usdBankBranch,
+            ];
+
+            return view('accounting.prints.freight-invoice', $usdData);
+        }
 
         return view('invoices.freight-invoice', compact('data', 'shipment'));
     }

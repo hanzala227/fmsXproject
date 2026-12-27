@@ -127,7 +127,7 @@
                             <div>
                                 <div class="form-group-gf"><label class="form-label-gf"><span style="color:red;">*</span> Shipping No.</label>
                                     <div class="form-input-container">
-                                        <input type="text" name="shipping_no" class="form-control-gf" x-model="form.shipping_no" required>
+                                        <input type="text" name="shipping_no" class="form-control-gf" x-model="form.shipping_no">
                                     </div>
                                 </div>
                                 <div class="form-group-gf"><label class="form-label-gf"><span style="color:red;">*</span> Post Date</label>
@@ -592,7 +592,7 @@
                 isSaved: {{ isset($shipping) ? 'true' : 'false' }},
 
                 form: {
-                    shipping_no: '{{ old("shipping_no", isset($shipping) ? $shipping->shipping_no : "WS-" . now()->format("YmdHis")) }}',
+                    shipping_no: '{{ old("shipping_no", isset($shipping) ? $shipping->shipping_no : "") }}',
                     shipping_date: '{{ old("shipping_date", isset($shipping) && $shipping->shipping_date ? $shipping->shipping_date->format("Y-m-d") : date("Y-m-d")) }}',
                     office_id: '{{ old("office_id", isset($shipping) && !empty($shipping->office_id) ? $shipping->office_id : (auth()->user()->assigned_office_id ?? "")) }}',
                     warehouse_id: '{{ old("warehouse_id", $shipping->warehouse_id ?? "") }}',
@@ -637,7 +637,6 @@
                 },
 
                 validateForm() {
-                    if (!this.form.shipping_no) { showToast('error', 'Shipping No. is required.'); return false; }
                     if (!this.form.shipping_date) { showToast('error', 'Post Date is required.'); return false; }
                     if (!this.form.office_id) { showToast('error', 'Office is required.'); return false; }
                     if (!this.form.customer_id) { showToast('error', 'Customer is required.'); return false; }

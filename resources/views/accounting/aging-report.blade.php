@@ -123,6 +123,7 @@
                                 <div class="radio-row">
                                     <label><input type="radio" name="tp_type" value="all" checked> All</label>
                                     <label><input type="radio" name="tp_type" value="oversea_agent"> Oversea Agent</label>
+                                    <label><input type="radio" name="tp_type" value="local_agent"> Local Agent</label>
                                     <label><input type="radio" name="tp_type" value="exclude_oversea_agent"> Exclude Oversea Agent</label>
                                 </div>
                                 <div class="radio-row">
@@ -145,7 +146,12 @@
                     <tr>
                         <td class="flabel">Customer / Partner Name</td>
                         <td class="finput" colspan="5">
-                            <input type="text" id="customer_name" class="form-control-gf" style="width:260px;" placeholder="Search by Customer or Carrier Name...">
+                            <select id="customer_name" style="width:260px;">
+                                <option value="">All Partners</option>
+                                @foreach($partners as $p)
+                                    <option value="{{ $p->name }}">{{ $p->name }}</option>
+                                @endforeach
+                            </select>
                         </td>
                     </tr>
                     <tr>
@@ -162,7 +168,7 @@
                                     <select id="ending_date_mode" style="width:85px;">
                                         <option value="as_of">As of date</option>
                                     </select>
-                                    <input type="date" id="as_of_date" value="{{ date('Y-m-d') }}">
+                                    <input type="date" id="as_of_date" value="{{ date('Y-m-d') }}" style="width:130px;">
                                     <label><input type="checkbox" id="include_prepaid" style="accent-color:#3b82f6;"> Include Prepaid</label>
                                 </div>
                             </div>
@@ -198,7 +204,7 @@
                     <tr>
                         <td class="flabel">Office</td>
                         <td class="finput">
-                            <select id="office_id">
+                            <select id="office_id" style="width:140px;">
                                 <option value="">Select...</option>
                                 @foreach($offices as $office)
                                     <option value="{{ $office->id }}">{{ $office->name }}</option>

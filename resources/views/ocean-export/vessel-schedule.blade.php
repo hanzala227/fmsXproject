@@ -185,8 +185,10 @@
                             <div>
                                 <div class="form-group-gf"><label class="form-label-gf" style="color:#ef4444; font-weight:600;">* Vessel</label><div class="form-input-container"><select name="vessel_id" class="form-control-gf"><option value="">Select</option>@foreach($vessels as $vessel)<option value="{{ $vessel->id }}" {{ old('vessel_id', $schedule->vessel_id ?? '') == $vessel->id ? 'selected' : '' }}>{{ $vessel->name }}</option>@endforeach</select><button type="button" class="btn-default-gf" @click="openQuickAdd('vessel')"><i class="fa fa-plus"></i></button></div></div>
                                 <div class="form-group-gf"><label class="form-label-gf" style="color:#ef4444; font-weight:600;">* Port of Loading</label><div class="form-input-container"><select name="pol_id" class="form-control-gf" data-ajax-search="true"
+    data-type="SEA"
     data-search-url="{{ route('ports.search') }}"><option value="">Select</option>@foreach($ports as $port)<option value="{{ $port->id }}" {{ old('pol_id', $schedule->pol_id ?? '') == $port->id ? 'selected' : '' }}>{{ $port->name }}</option>@endforeach</select><button type="button" class="btn-default-gf" @click="openQuickAdd('port')"><i class="fa fa-plus"></i></button></div></div>
                                 <div class="form-group-gf"><label class="form-label-gf" style="color:#ef4444; font-weight:600;">* Port Discharge</label><div class="form-input-container"><select name="pod_id" class="form-control-gf" data-ajax-search="true"
+    data-type="SEA"
     data-search-url="{{ route('ports.search') }}"><option value="">Select</option>@foreach($ports as $port)<option value="{{ $port->id }}" {{ old('pod_id', $schedule->pod_id ?? '') == $port->id ? 'selected' : '' }}>{{ $port->name }}</option>@endforeach</select><button type="button" class="btn-default-gf" @click="openQuickAdd('port')"><i class="fa fa-plus"></i></button></div></div>
                                 <div class="form-group-gf"><label class="form-label-gf">Final Destination</label><div class="form-input-container"><select name="fdest_id" class="form-control-gf"><option value="">Select...</option>@foreach($ports as $port)<option value="{{ $port->id }}" {{ old('fdest_id', $schedule->fdest_id ?? '') == $port->id ? 'selected' : '' }}>{{ $port->name }}</option>@endforeach</select><button type="button" class="btn-default-gf" @click="openQuickAdd('port')"><i class="fa fa-plus"></i></button></div></div>
                             </div>
@@ -199,8 +201,10 @@
                             <div>
                                 <div class="form-group-gf"><label class="form-label-gf">Delivery To/Pier</label><div class="form-input-container"><select name="delivery_to_pier" class="form-control-gf"><option value="">Select...</option>@foreach($tradePartners as $tp)<option value="{{ $tp->name }}" {{ old('delivery_to_pier', $schedule->delivery_to_pier ?? '') == $tp->name ? 'selected' : '' }}>{{ $tp->name }}</option>@endforeach</select><button type="button" class="btn-default-gf" @click="openQuickAdd('trade-partner')"><i class="fa fa-plus"></i></button></div></div>
                                 <div class="form-group-gf"><label class="form-label-gf">Place of Receipt</label><div class="form-input-container"><select name="por_id" class="form-control-gf" data-ajax-search="true"
+    data-type="SEA"
     data-search-url="{{ route('ports.search') }}"><option value="">Select...</option>@foreach($ports as $port)<option value="{{ $port->id }}" {{ old('por_id', $schedule->por_id ?? '') == $port->id ? 'selected' : '' }}>{{ $port->name }}</option>@endforeach</select><button type="button" class="btn-default-gf" @click="openQuickAdd('port')"><i class="fa fa-plus"></i></button></div></div>
                                 <div class="form-group-gf"><label class="form-label-gf">Place of Deliv(DEL)</label><div class="form-input-container"><select name="del_id" class="form-control-gf" data-ajax-search="true"
+    data-type="SEA"
     data-search-url="{{ route('ports.search') }}"><option value="">Select...</option>@foreach($ports as $port)<option value="{{ $port->id }}" {{ old('del_id', $schedule->del_id ?? '') == $port->id ? 'selected' : '' }}>{{ $port->name }}</option>@endforeach</select><button type="button" class="btn-default-gf" @click="openQuickAdd('port')"><i class="fa fa-plus"></i></button></div></div>
                             </div>
                             <div>
@@ -354,14 +358,18 @@
                                     <div class="form-group-gf"><label class="form-label-gf">Voyage</label><div class="form-input-container"><input type="text" x-model="hbl.voyage" class="form-control-gf"></div></div>
                                     <div class="form-group-gf"><label class="form-label-gf">Pickup No.</label><div class="form-input-container"><input type="text" x-model="hbl.pickup_no" class="form-control-gf"></div></div>
                                     <div class="form-group-gf"><label class="form-label-gf">Place Receipt</label><div class="form-input-container"><select x-model="hbl.por_id" class="form-control-gf" data-ajax-search="true"
+    data-type="SEA"
     data-search-url="{{ route('ports.search') }}"><option value="">Select...</option>@foreach($ports as $port)<option value="{{ $port->id }}">{{ $port->name }}</option>@endforeach</select><button type="button" class="btn-default-gf" @click="openQuickAdd('port')"><i class="fa fa-plus"></i></button></div></div>
                                     <div class="form-group-gf"><label class="form-label-gf">Port of Loading</label><div class="form-input-container"><select x-model="hbl.pol_id" class="form-control-gf" data-ajax-search="true"
+    data-type="SEA"
     data-search-url="{{ route('ports.search') }}"><option value="">Select...</option>@foreach($ports as $port)<option value="{{ $port->id }}">{{ $port->name }}</option>@endforeach</select><button type="button" class="btn-default-gf" @click="openQuickAdd('port')"><i class="fa fa-plus"></i></button></div></div>
                                     <div class="form-group-gf"><label class="form-label-gf">ETD</label><div class="form-input-container"><input type="date" x-model="hbl.etd" class="form-control-gf"></div></div>
                                     <div class="form-group-gf"><label class="form-label-gf">Port Discharge</label><div class="form-input-container"><select x-model="hbl.pod_id" class="form-control-gf" data-ajax-search="true"
+    data-type="SEA"
     data-search-url="{{ route('ports.search') }}"><option value="">Select...</option>@foreach($ports as $port)<option value="{{ $port->id }}">{{ $port->name }}</option>@endforeach</select><button type="button" class="btn-default-gf" @click="openQuickAdd('port')"><i class="fa fa-plus"></i></button></div></div>
                                     <div class="form-group-gf"><label class="form-label-gf">ETA</label><div class="form-input-container"><input type="date" x-model="hbl.eta" class="form-control-gf"></div></div>
                                     <div class="form-group-gf"><label class="form-label-gf">Place Deliv(DEL)</label><div class="form-input-container"><select x-model="hbl.del_id" class="form-control-gf" data-ajax-search="true"
+    data-type="SEA"
     data-search-url="{{ route('ports.search') }}"><option value="">Select...</option>@foreach($ports as $port)<option value="{{ $port->id }}">{{ $port->name }}</option>@endforeach</select><button type="button" class="btn-default-gf" @click="openQuickAdd('port')"><i class="fa fa-plus"></i></button></div></div>
                                 </div>
                                 <!-- Col 4 -->
@@ -947,7 +955,7 @@
         </div>
     </div>
 
-    <x-add-new-modal />
+    {{-- Modal is included globally in the layout. --}}
 
     <script>
         const VESSEL_SCHEDULE_ROUTES = {
@@ -1359,7 +1367,9 @@
                 // ===== UTILS =====
                 openQuickAdd(module) {
                     if (module === 'trade-partner') {
-                        window.open('/trade-partner/create', '_blank');
+                        if (typeof window.openAddNewModal === 'function') {
+                            window.openAddNewModal('trade-partner', '');
+                        }
                     } else if (module === 'vessel') {
                         window.dispatchEvent(new CustomEvent('open-add-new-modal', {
                             detail: { module: 'vessel', targetModel: '', targetSelect: 'vessel_id' }

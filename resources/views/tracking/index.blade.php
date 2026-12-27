@@ -935,14 +935,32 @@ function trackingCenterPage() {
             const input = document.getElementById('quick-track-input');
             if (input) input.value = number;
             this.fetchTrackingDetails(this.activeTrackingNumber);
-            this.$nextTick(() => {
-                const el = document.getElementById('inpage-tracking-section');
-                if (el) {
-                    const yOffset = -90;
-                    const y = el.getBoundingClientRect().top + window.pageYOffset + yOffset;
-                    window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+            this.$nextTick(() => this.scrollToTrackingMap());
+        },
+
+        // Scroll the page to the live route map after "View Radar" is clicked.
+        // The map renders a moment after the data arrives, so retry until it has height.
+        scrollToTrackingMap() {
+            const tryScroll = (attempt = 0) => {
+                const mapEl = document.getElementById('inpage-ocean-map');
+                const section = document.getElementById('inpage-tracking-section');
+                const target = (mapEl && mapEl.getBoundingClientRect().height > 0) ? mapEl : section;
+                const box = target ? target.getBoundingClientRect() : null;
+
+                if (box && box.height > 0) {
+                    // scrollIntoView also works when the app scrolls inside a <main> panel, not the window
+                    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    if (this.inpageMap) {
+                        setTimeout(() => this.inpageMap.invalidateSize(), 450);
+                    }
+                    return;
                 }
-            });
+
+                if (attempt < 15) {
+                    setTimeout(() => tryScroll(attempt + 1), 150);
+                }
+            };
+            tryScroll();
         },
 
         closeInPageSection() {

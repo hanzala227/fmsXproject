@@ -93,14 +93,13 @@ class WarehouseReceiptController extends Controller
         $offices = Office::forCurrentTenant($companyId)->where('is_active', true)->get();
         $users = User::when($companyId, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
         $packageUnits = \App\Models\PackageUnit::all();
+        $currencies = \App\Models\Currency::all();
 
-        // Auto-generate receipt number scoped to tenant
-        $lastReceipt = $this->scopeTenant(WarehouseReceipt::withTrashed(), $companyId)->latest('id')->first();
-        $nextNo = $lastReceipt ? 'WR-' . str_pad($lastReceipt->id + 1, 6, '0', STR_PAD_LEFT) : 'WR-000001';
+        $nextNo = '';
 
         return view('warehouse.receipts.create', compact(
             'warehouses', 'customers', 'shippers', 'consignees',
-            'offices', 'users', 'packageUnits', 'nextNo'
+            'offices', 'users', 'packageUnits', 'nextNo', 'currencies'
         ));
     }
 
@@ -112,10 +111,9 @@ class WarehouseReceiptController extends Controller
         $data['is_hazardous'] = $request->boolean('is_hazardous');
         $data['is_heat_treated'] = $request->boolean('is_heat_treated');
 
-        // Auto-generate receipt_no if requested
+        // Auto-generate receipt_no if requested or empty (atomic, on save)
         if ($request->input('auto_gen') === '1' || empty($data['receipt_no'])) {
-            $lastReceipt = $this->scopeTenant(WarehouseReceipt::withTrashed(), $companyId)->latest('id')->first();
-            $data['receipt_no'] = $lastReceipt ? 'WR-' . str_pad($lastReceipt->id + 1, 6, '0', STR_PAD_LEFT) : 'WR-000001';
+            $data['receipt_no'] = \App\Services\DocumentSequenceService::generateNumber('WR', WarehouseReceipt::class, 'receipt_no', $companyId);
         }
 
         // Save charges and memos as JSON
@@ -197,10 +195,11 @@ class WarehouseReceiptController extends Controller
         $offices = Office::forCurrentTenant($companyId)->where('is_active', true)->get();
         $users = User::when($companyId, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
         $packageUnits = \App\Models\PackageUnit::all();
+        $currencies = \App\Models\Currency::all();
 
         return view('warehouse.receipts.create', compact(
             'receipt', 'warehouses', 'customers', 'shippers', 'consignees',
-            'offices', 'users', 'packageUnits', 'docData', 'memoData'
+            'offices', 'users', 'packageUnits', 'docData', 'memoData', 'currencies'
         ));
     }
 
@@ -213,10 +212,9 @@ class WarehouseReceiptController extends Controller
         $data['is_hazardous'] = $request->boolean('is_hazardous');
         $data['is_heat_treated'] = $request->boolean('is_heat_treated');
 
-        // Auto-generate receipt_no if requested
-        if ($request->input('auto_gen') === '1') {
-            $lastReceipt = $this->scopeTenant(WarehouseReceipt::withTrashed(), $companyId)->latest('id')->first();
-            $data['receipt_no'] = $lastReceipt ? 'WR-' . str_pad($lastReceipt->id + 1, 6, '0', STR_PAD_LEFT) : 'WR-000001';
+        // Auto-generate receipt_no if requested or empty (atomic, on save)
+        if ($request->input('auto_gen') === '1' || empty($data['receipt_no'])) {
+            $data['receipt_no'] = \App\Services\DocumentSequenceService::generateNumber('WR', WarehouseReceipt::class, 'receipt_no', $companyId);
         }
 
         // Save charges and memos as JSON
@@ -420,12 +418,115 @@ class WarehouseReceiptController extends Controller
     }
 
     /**
+     * Create an invoice reference from selected charges (JSON-stored charges).
+     */
+    public function createInvoiceFromCharges(Request $request, $id)
+    {
+        $companyId = $this->getCompanyId(true);
+        $receipt = $this->scopeTenant(WarehouseReceipt::query(), $companyId)->findOrFail($id);
+
+        $charges = is_array($receipt->charges_data) ? $receipt->charges_data : [];
+        if (empty($charges)) {
+            return response()->json(['success' => false, 'message' => 'No charges found. Please add charges and save first.'], 400);
+        }
+
+        // Billing type (INV/DN/CN): accept from request, else default by local vs overseas billing rule
+        $requestedType = strtoupper(trim((string) $request->input('type', '')));
+        $allowedTypes = ['INV', 'DN', 'CN'];
+
+        $ids = $request->input('ids', []);
+        $selectedIndices = [];
+        if (is_array($ids) && count($ids) > 0) {
+            foreach ($ids as $i) {
+                if (isset($charges[$i])) {
+                    $selectedIndices[] = (int) $i;
+                }
+            }
+        } else {
+            // default: all uninvoiced
+            foreach ($charges as $i => $c) {
+                $inv = $c['inv_no'] ?? '';
+                if ($inv === '' || $inv === '-' || $inv === null) {
+                    $selectedIndices[] = $i;
+                }
+            }
+        }
+
+        if (empty($selectedIndices)) {
+            // already invoiced?
+            $existing = null;
+            foreach ($charges as $c) {
+                if (!empty($c['inv_no']) && $c['inv_no'] !== '-') { $existing = $c['inv_no']; break; }
+            }
+            if ($existing) {
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Charges are already invoiced (' . $existing . ').',
+                    'invoice_no' => $existing,
+                ]);
+            }
+            return response()->json(['success' => false, 'message' => 'No charges selected.'], 400);
+        }
+
+        // Check already invoiced among selected
+        foreach ($selectedIndices as $i) {
+            $inv = $charges[$i]['inv_no'] ?? '';
+            if ($inv !== '' && $inv !== '-' && $inv !== null) {
+                return response()->json(['success' => false, 'message' => 'Selected charge(s) are already invoiced (' . $inv . ').'], 400);
+            }
+        }
+
+        // Invoice currency picked in the window (USD or BDT). Empty means use the charge currency.
+        $requestedCurrency = strtoupper(trim((string) $request->input('currency', '')));
+        if (!in_array($requestedCurrency, ['USD', 'BDT'], true)) {
+            $requestedCurrency = '';
+        }
+
+        // Determine document type (INV/DN/CN) by local vs overseas billing rule if not supplied
+        if (!in_array($requestedType, $allowedTypes, true)) {
+            // Default by local vs overseas billing rule, using the first selected charge (matches ocean/air auto-type)
+            $firstIdx = $selectedIndices[0] ?? null;
+            $pr = strtoupper(trim((string) ($firstIdx !== null ? ($charges[$firstIdx]['pr'] ?? 'REC') : 'REC')));
+            $curr = $requestedCurrency !== ''
+                ? $requestedCurrency
+                : strtoupper(trim((string) ($firstIdx !== null ? ($charges[$firstIdx]['currency'] ?? 'USD') : 'USD')));
+            if ($pr === 'PAY') {
+                $requestedType = 'CN';
+            } elseif ($curr === 'USD') {
+                $requestedType = 'DN';
+            } else {
+                $requestedType = 'INV';
+            }
+        }
+
+        $invNo = 'WR' . sprintf('%06d', $receipt->id) . '-' . date('Ymd');
+        foreach ($selectedIndices as $i) {
+            $charges[$i]['inv_no'] = $invNo;
+            $charges[$i]['doc_type'] = $requestedType;
+            if ($requestedCurrency !== '') {
+                $charges[$i]['invoice_currency'] = $requestedCurrency;
+            }
+            $charges[$i]['financial_date'] = $charges[$i]['financial_date'] ?? date('Y-m-d');
+        }
+
+        $receipt->charges_data = $charges;
+        $receipt->save();
+
+        return response()->json([
+            'success' => true,
+            'invoice_no' => $invNo,
+            'doc_type' => $requestedType,
+            'message' => 'Created invoice ' . $invNo . ' (' . $requestedType . ') for ' . count($selectedIndices) . ' charge(s).',
+        ]);
+    }
+
+    /**
      * Generate next receipt number (AJAX)
      */
     public function generateReceiptNo()
     {
-        $lastReceipt = WarehouseReceipt::withTrashed()->latest('id')->first();
-        $nextNo = $lastReceipt ? 'WR-' . str_pad($lastReceipt->id + 1, 6, '0', STR_PAD_LEFT) : 'WR-000001';
+        $companyId = $this->getCompanyId(false) ?? auth()->user()?->company_id ?? 1;
+        $nextNo = \App\Services\DocumentSequenceService::generateNumber('WR', WarehouseReceipt::class, 'receipt_no', $companyId);
         return response()->json(['receipt_no' => $nextNo]);
     }
 
@@ -469,10 +570,10 @@ class WarehouseReceiptController extends Controller
             'length_cm' => $length ?: null,
             'width_cm' => $width ?: null,
             'height_cm' => $height ?: null,
-            'dimension' => $itemData['dimension'] ?? null,
+            'dimension' => !empty($itemData['dimension']) ? $itemData['dimension'] : null,
             'pkg_qty' => $qty,
-            'unit' => $itemData['unit'] ?? null,
-            'sku_po' => $itemData['sku_po'] ?? null,
+            'unit' => !empty($itemData['unit']) ? $itemData['unit'] : null,
+            'sku_po' => !empty($itemData['sku_po']) ? $itemData['sku_po'] : null,
             'pallet_qty' => $itemData['pallet_qty'] ?? 0,
             'weight_kg' => $weightKg,
             'weight_lbs' => $weightLbs,
@@ -480,7 +581,7 @@ class WarehouseReceiptController extends Controller
             'volume_cft' => $cft,
             'act_weight_kg' => $actWeightKg,
             'act_weight_lbs' => $actWeightLbs,
-            'item_date' => $itemData['item_date'] ?? null,
+            'item_date' => !empty($itemData['item_date']) ? $itemData['item_date'] : null,
         ];
     }
 }

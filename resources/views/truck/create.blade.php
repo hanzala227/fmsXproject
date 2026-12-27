@@ -230,7 +230,7 @@
         </div>
 
         <!-- Load Quotation Data Modal -->
-        <template x-if="showQuoteModal">
+        <template x-if="false">
             <div class="modal-overlay">
                 <div class="modal-card" @click.away="closeQuoteModal()">
                     <div class="modal-header-premium">
@@ -552,7 +552,7 @@
                 <button type="submit" form="truckShipmentForm" class="btn-freightx" style="padding:6px 24px;"><i class="fa fa-save"></i> {{ isset($truckShipment) ? 'UPDATE' : 'SAVE' }}</button>
                 
                 <!-- Tools Dropdown Header -->
-                <div style="position: relative; display: inline-block;">
+                <div style="display: none !important; position: relative; display: inline-block;">
                     <button type="button" class="btn-default-gf" style="padding:6px 14px;" @click.stop="ToolsOpen = !ToolsOpen">
                         <i class="fa fa-cogs"></i> Docs <i class="fa fa-angle-down"></i>
                     </button>
@@ -590,7 +590,7 @@
                     <div class="caption caption-subject">
                         <i class="fa fa-shield" style="color: #3b82f6; margin-right: 6px;"></i> MB/L INFORMATION
                     </div>
-                    <div style="position: relative; display: inline-block;">
+                    <div style="display: none !important; position: relative; display: inline-block;">
                         <button type="button" class="btn-default-gf" @click.stop="ToolsOpen = !ToolsOpen"><i class="fa fa-cogs"></i> Docs <i class="fa fa-angle-down"></i></button>
                         <div x-show="ToolsOpen" @click.away="ToolsOpen = false" x-cloak
                              style="position: absolute; right: 0; top: 100%; margin-top: 4px; z-index: 1050; min-width: 160px; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 4px; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -4px rgba(0,0,0,0.1); padding: 4px 0;">
@@ -615,7 +615,7 @@
                         <div class="form-group-gf">
                             <span class="form-label-gf required">Booking No.</span>
                             <div class="form-input-container">
-                                <input type="text" name="file_no" class="form-control-gf" x-model="form.file_no" readonly>
+                                <input type="text" name="file_no" class="form-control-gf" x-model="form.file_no" readonly placeholder="Assigned on save">
                                 <span class="form-error" x-show="errors.file_no" x-text="errors.file_no"></span>
                             </div>
                         </div>
@@ -683,7 +683,6 @@
                                         <option value="{{ $quote->id }}">{{ $quote->quote_no }}</option>
                                     @endforeach
                                 </select>
-                                <button type="button" class="btn-default-gf dark" style="padding:0 6px;height:26px;" @click="showQuoteModal = true"><i class="fa fa-search"></i></button>
                             </div>
                         </div>
                         <div class="form-group-gf">
@@ -1479,7 +1478,7 @@
                         <span style="display: inline-block; width: 14px; height: 18px; background: #fff; clip-path: polygon(100% 0, 100% 66%, 50% 100%, 0 66%, 0 0); margin-right: 5px;"></span>
                         TRUCKING ACCOUNTING
                     </div>
-                    <div style="display: flex; gap: 5px; position: relative;">
+                    <div style="display: none !important; gap: 5px; position: relative;">
                         <button type="button" class="btn-default-gf" style="height: 22px; padding: 0 8px; font-size: 10px;" @click="ToolsOpen = !ToolsOpen">
                             <i class="fa fa-cogs"></i> Docs <i class="fa fa-angle-down"></i>
                         </button>
@@ -1629,7 +1628,7 @@
                         <span style="display: inline-block; width: 14px; height: 18px; background: #fff; clip-path: polygon(100% 0, 100% 66%, 50% 100%, 0 66%, 0 0); margin-right: 5px;"></span>
                         Status & History
                     </div>
-                    <div>
+                    <div style="display: none !important;">
                         <button type="button" class="btn-default-gf"><i class="fa fa-cogs"></i> Docs <i class="fa fa-angle-down"></i></button>
                     </div>
                 </div>
@@ -1879,14 +1878,9 @@
             return {
                 activeTab: (function() {
                     const validTabs = ['basic', 'container', 'accounting', 'doc', 'workorder', 'status'];
+                    const logTabs = ['status'];
                     const urlTab = new URLSearchParams(window.location.search).get('tab');
-                    if (urlTab && validTabs.includes(urlTab)) return urlTab;
-                    const sessionTab = '{{ session("active_tab", old("active_tab", "")) }}';
-                    if (sessionTab && validTabs.includes(sessionTab)) return sessionTab;
-                    const hash = window.location.hash.replace('#', '');
-                    if (validTabs.includes(hash)) return hash;
-                    const stored = sessionStorage.getItem('truck_create_active_tab_{{ $truckShipment->id ?? "new" }}') || sessionStorage.getItem('truck_create_active_tab');
-                    if (stored && validTabs.includes(stored)) return stored;
+                    if (urlTab && validTabs.includes(urlTab) && !logTabs.includes(urlTab)) return urlTab;
                     return 'basic';
                 })(),
                 saved: typeof truckShipmentSaved !== "undefined" ? truckShipmentSaved : @json(isset($truckShipment) ? true : false),
@@ -1898,16 +1892,19 @@
 
                 switchTab(tab) {
                     const validTabs = ['basic', 'container', 'accounting', 'doc', 'workorder', 'status'];
+                    const logTabs = ['status'];
                     if (!validTabs.includes(tab)) return;
                     this.activeTab = tab;
                     window.location.hash = tab;
-                    if (window.history && window.history.replaceState) {
-                        const url = new URL(window.location.href);
-                        url.searchParams.set('tab', tab);
-                        window.history.replaceState({}, '', url.toString());
+                    if (!logTabs.includes(tab)) {
+                        if (window.history && window.history.replaceState) {
+                            const url = new URL(window.location.href);
+                            url.searchParams.set('tab', tab);
+                            window.history.replaceState({}, '', url.toString());
+                        }
+                        sessionStorage.setItem('truck_create_active_tab_{{ $truckShipment->id ?? "new" }}', tab);
+                        sessionStorage.setItem('truck_create_active_tab', tab);
                     }
-                    sessionStorage.setItem('truck_create_active_tab_{{ $truckShipment->id ?? "new" }}', tab);
-                    sessionStorage.setItem('truck_create_active_tab', tab);
                 },
                 
                 // ===== Tools Dropdown Actions =====
@@ -2237,7 +2234,7 @@
                 
                 // ===== Form Data =====
                 form: {
-                    file_no: '{{ isset($truckShipment) ? $truckShipment->file_no : "MTR-" . date("YmdHis") }}',
+                    file_no: @json(old('file_no', $truckShipment->file_no ?? '')),
                     post_date: '{{ isset($truckShipment) && $truckShipment->post_date ? \Carbon\Carbon::parse($truckShipment->post_date)->format("Y-m-d") : date("Y-m-d") }}',
                     office_id: '{{ old('office_id', isset($truckShipment) && !empty($truckShipment->office_id) ? $truckShipment->office_id : (isset($copyShipment) ? $copyShipment->office_id : (auth()->user()->assigned_office_id ?? ''))) }}',
                     ship_type: '{{ isset($truckShipment) ? $truckShipment->ship_type : (isset($copyShipment) ? $copyShipment->ship_type : "Trucking") }}',
@@ -3282,7 +3279,22 @@
                 },
                 
                 openInTrackTrace() {
-                    window.openTrackTrace({ type: 'container', number: '' });
+                    const containers = ((this.form && this.form.containers) || this.containers || []).map(c => c.container_no).filter(Boolean);
+                    const mbl = (this.form && this.form.mbl_no) ? this.form.mbl_no : '';
+                    const hbl = (this.form && this.form.hbl_no) ? this.form.hbl_no : '';
+                    const number = containers[0] || mbl || hbl;
+                    if (!number) {
+                        if (typeof showToast === 'function') showToast('warning', 'Enter MBL, HBL, or container number first.');
+                        return;
+                    }
+                    window.openTrackTrace({
+                        type: 'container',
+                        number: number,
+                        fallbackNumbers: [...containers, mbl, hbl].filter(Boolean),
+                        shipmentId: @json(isset($truckShipment) ? $truckShipment->id : null),
+                        shipmentType: 'App\\Models\\TruckShipment',
+                        containers: containers
+                    });
                 },
                 
                 openMemoModal() {
@@ -3542,7 +3554,6 @@
                     this.errors = {};
                     let hasError = false;
                     const required = [
-                        { name: "file_no", label: "Booking No." },
                         { name: "post_date", label: "Post Date" },
                         { name: "office_id", label: "Office" }
                     ];

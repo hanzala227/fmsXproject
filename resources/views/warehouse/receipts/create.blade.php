@@ -13,6 +13,7 @@
         @media (max-width: 1100px) { .form-grid-4 { grid-template-columns: repeat(2, 1fr); } }
         @media (max-width: 768px) { .form-grid-4, .form-grid-3 { grid-template-columns: 1fr; } }
         .table-custom tbody input, .table-custom tbody select { height: 20px; font-size: 9px; padding: 0 3px; border: 1px solid #cbd5e1; border-radius: 2px; background: #fff; box-sizing: border-box; }
+        .charges-table-container input[type="checkbox"] { width: 16px !important; height: 16px !important; padding: 0 !important; margin: 0 auto !important; accent-color: #3b82f6; background: #fff !important; border: 1px solid #cbd5e1 !important; border-radius: 2px !important; -webkit-appearance: checkbox !important; appearance: auto !important; }
         .table-custom tbody input:focus, .table-custom tbody select:focus { border-color: #3b82f6; outline: none; }
         .btn-tool-icon { background: #fff; border: 1px solid #cbd5e1; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; cursor: pointer; color: #475569; border-radius: 2px; transition: all 0.2s; }
         .btn-tool-icon:hover { background: #f1f5f9; border-color: #94a3b8; }
@@ -89,6 +90,7 @@
             <!-- Tabs -->
             <ul class="gf-tabs">
                 <li :class="activeTab === 'basic' ? 'active' : ''"><a @click="activeTab = 'basic'">Basic</a></li>
+                <li :class="activeTab === 'charges' ? 'active' : ''"><a @click="activeTab = 'charges'">Charges</a></li>
                 <li style="display: none !important;" :class="activeTab === 'doc' ? 'active' : ''" class="@if(!isset($receipt)) disabled-tab @endif">
                     <a @if(isset($receipt)) @click="activeTab = 'doc'" @endif>
                         Doc Center
@@ -112,9 +114,9 @@
                                     <div class="form-input-container">
                                         <div style="display:flex;gap:2px;width:100%;">
                                             <div style="padding:2px 4px;border:1px solid #cbd5e1;border-right:none;border-radius:2px 0 0 2px;display:flex;align-items:center;background:#f8fafc;">
-                                                <input type="checkbox" x-model="autoGen" @change="if(autoGen) generateReceiptNo()" style="margin:0;">
+                                                <input type="checkbox" x-model="autoGen" style="margin:0;">
                                             </div>
-                                            <input type="text" name="receipt_no" class="form-control-gf" x-model="form.receipt_no" :readonly="autoGen" required style="border-radius:0 2px 2px 0;">
+                                            <input type="text" name="receipt_no" class="form-control-gf" x-model="form.receipt_no" :readonly="autoGen" style="border-radius:0 2px 2px 0;">
                                         </div>
                                     </div>
                                 </div>
@@ -241,8 +243,7 @@
                             <div class="form-group-gf">
                                 <label class="form-label-gf">Customer</label>
                                 <div class="form-input-container">
-                                    <x-inline-select name="customer_id" :options="$customers" module="trade-partner" x-model="form.customer_id" class="form-control-gf" x-show="form.cargo_type === 'OTH'" />
-                                    <x-inline-select name="customer_id" :options="$customers" module="trade-partner" x-model="form.customer_id" class="form-control-gf" x-show="form.cargo_type !== 'OTH'" />
+                                    <x-inline-select name="customer_id" :options="$customers" module="trade-partner" x-model="form.customer_id" class="form-control-gf" />
                                 </div>
                             </div>
                             <div class="form-group-gf">
@@ -303,7 +304,7 @@
                                         <th style="width:40px;">Width</th>
                                         <th style="width:40px;">Height</th>
                                         <th style="width:50px;">Dimension</th>
-                                        <th style="width:40px;">PKG</th>
+                                        <th style="width:65px;">PKG</th>
                                         <th style="width:45px;">Unit</th>
                                         <th>SKU/P.O.</th>
                                         <th style="width:35px;">Pallet</th>
@@ -326,7 +327,7 @@
                                         <td><input type="number" step="0.01" class="form-control-gf" style="height:18px;" x-model="item.width" @input="calcVolume(item)"></td>
                                         <td><input type="number" step="0.01" class="form-control-gf" style="height:18px;" x-model="item.height" @input="calcVolume(item)"></td>
                                         <td style="text-align:center;font-size:9px;" x-text="item.dimension || '-'"></td>
-                                        <td><input type="number" step="1" class="form-control-gf input-number" style="height:18px;" x-model="item.pkg_qty"></td>
+                                        <td><input type="number" step="1" class="form-control-gf input-number" style="height:18px;width:60px;" x-model="item.pkg_qty"></td>
                                         <td>
                                             <select class="form-control-gf" style="height:18px;font-size:9px;" x-model="item.unit">
                                                 <option value="">Sel</option>
@@ -410,6 +411,132 @@
                 </div>
             </div>
 
+            <!-- ═══════════════════════ CHARGES TAB ═══════════════════════ -->
+            <div x-show="activeTab === 'charges'" class="main-grid" x-cloak>
+                <div class="portlet light">
+                    <div class="portlet-body">
+                        @include('partials.charges-invoice-modal')
+                        @include('partials.charges-keyboard')
+
+                        <script>
+                            if (!window.tradePartnersList) {
+                                window.tradePartnersList = {!! json_encode(collect($shippers ?? [])->map(function($tp) { return ['id' => $tp->id, 'name' => $tp->name, 'label' => $tp->name . ' (' . ($tp->type ?? 'Partner') . ')']; })->toArray()) !!};
+                            }
+                        </script>
+
+                        <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 15px; padding: 6px 8px; background: #fff; border: 1px solid #e7ecf1; border-radius: 4px; align-items: center;">
+                            <template x-for="(filter, idx) in getChargeFilters()">
+                                <span style="background: #f1f3f6; padding: 2px 10px; border-radius: 3px; font-size: 11px; font-weight: 500; cursor: pointer;" :class="activeChargeFilter === filter.value ? 'bg-green' : ''" @click="activeChargeFilter = filter.value" x-text="filter.name"></span>
+                            </template>
+                            <div style="margin-left: auto; display: flex; align-items: center; gap: 8px;">
+                                <span style="font-size: 11px; color: #666;">A/R :</span>
+                                <span style="font-size: 11px; font-weight: 600; color: #16a34a;" x-text="calculateArCharges().toFixed(2)">0.00</span>
+                                <span style="font-size: 11px; color: #666;">A/P :</span>
+                                <span style="font-size: 11px; font-weight: 600; color: #dc2626;" x-text="calculateApCharges().toFixed(2)">0.00</span>
+                                <span style="font-size: 11px; color: #666;">Total :</span>
+                                <span style="font-size: 11px; font-weight: 700;" x-text="calculateTotalCharges().toFixed(2)">0.00</span>
+                            </div>
+                        </div>
+
+                        <div class="table-responsive charges-table-container" data-cg-grid style="margin-bottom: 15px; min-height: 250px; overflow-x: auto;">
+                            <table class="table-custom" style="font-size: 10px; width: 100%; border-collapse: collapse;">
+                                <thead>
+                                    <tr style="background: #f1f3f6;">
+                                        <th style="padding: 4px 3px; width: 42px; text-align: center;">
+                                            <div style="display: flex; align-items: center; justify-content: center; gap: 4px;">
+                                                <button type="button" @click="addNewCharge()" class="btn-tool-icon-blue" style="border:none; padding: 2px 4px; border-radius: 2px; cursor: pointer; display: inline-block;" title="Add Row">
+                                                    <i class="fa fa-plus"></i>
+                                                </button>
+                                                <input type="checkbox" @change="toggleAllCharges($event)" style="width: 16px !important; height: 16px !important; cursor: pointer; accent-color: #3b82f6; padding: 0 !important; margin: 0;" title="Select All">
+                                            </div>
+                                        </th>
+                                        <th style="padding: 4px 3px;">Party Type</th>
+                                        <th style="padding: 4px 3px;">Party Name</th>
+                                        <th style="padding: 4px 3px;">SAL</th>
+                                        <th style="padding: 4px 3px;">P/R</th>
+                                        <th style="padding: 4px 3px;">PP/C</th>
+                                        <th style="padding: 4px 3px;">Chrg</th>
+                                        <th style="padding: 4px 3px;">Curr.</th>
+                                        <th style="padding: 4px 3px;">Rate</th>
+                                        <th style="padding: 4px 3px;">Qty</th>
+                                        <th style="padding: 4px 3px;">Q.Type</th>
+                                        <th style="padding: 4px 3px;">F.Amnt</th>
+                                        <th style="padding: 4px 3px;">ROE</th>
+                                        <th style="padding: 4px 3px;">VAT</th>
+                                        <th style="padding: 4px 3px;">L.Amnt</th>
+                                        <th style="padding: 4px 3px;">Inv/Dr/Cr/No</th>
+                                        <th style="padding: 4px 3px;">Remark</th>
+                                        <th style="padding: 4px 3px; width: 22px; text-align: center;"></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <template x-for="(charge, idx) in charges" :key="idx">
+                                        <tr x-show="shouldShowChargeRow(charge)" :data-cg-row="idx" :class="{ 'bg-blue-50': !!selectedCharges[idx] }">
+                                            <td style="padding: 3px 2px; text-align: center;">
+                                                <label style="display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border: 2px solid #94a3b8; border-radius: 3px; background: #fff; cursor: pointer; margin: 0 auto; position: relative;">
+                                                    <input type="checkbox" x-model="selectedCharges[idx]" style="position: absolute; opacity: 0; width: 0; height: 0; margin: 0; padding: 0;">
+                                                    <span x-show="selectedCharges[idx]" style="color: #2563eb; font-size: 14px; font-weight: 900; line-height: 1; pointer-events: none;">&#10003;</span>
+                                                </label>
+                                                <input type="hidden" :name="'charges[' + idx + '][id]'" :value="charge.id">
+                                            </td>
+                                            <td style="padding: 3px 2px;">
+                                                <select class="form-control-gf" style="width: 62px; font-size: 10px; padding: 2px 2px; height: 24px;" data-cg-col="0" x-model="charge.party" :name="'charges[' + idx + '][party]'">
+                                                    <option value="Freight">Freight</option>
+                                                    <option value="THC">THC</option>
+                                                    <option value="Handling">Handling</option>
+                                                    <option value="Documentation">Documentation</option>
+                                                    <option value="Customs">Customs</option>
+                                                </select>
+                                            </td>
+                                            <td style="padding: 3px 2px;">
+                                                <div x-data="{ open: false, activeIndex: -1, search: charge.party_name || '', get filteredAgents() { let list = window.tradePartnersList || []; let q = (this.search || '').toLowerCase(); if (q === '') return list; return list.filter(tp => (tp.label || '').toLowerCase().includes(q)); } }" @click.away="open = false" style="position: relative;">
+                                                    <div style="position: relative;">
+                                                        <input type="text" class="form-control-gf" style="width: 90px; font-size: 10px; padding: 2px 14px 2px 3px; height: 24px;" x-model="search" data-cg-col="1" data-cg-combo="1" @input="charge.party_name = search; open = true; activeIndex = -1" @keydown.down.prevent="open = true; activeIndex = Math.min(activeIndex + 1, filteredAgents.length - 1)" @keydown.up.prevent="activeIndex = Math.max(activeIndex - 1, 0)" @keydown.enter="if (open && activeIndex >= 0 && filteredAgents[activeIndex]) { charge.party_name = filteredAgents[activeIndex].name; charge.party_name_id = filteredAgents[activeIndex].id; search = filteredAgents[activeIndex].name; activeIndex = -1; } open = false;" @keydown.escape="open = false; activeIndex = -1" @focus="open = true" @click="open = true" :name="'charges[' + idx + '][party_name]'" placeholder="Search Party..." autocomplete="off">
+                                                        <input type="hidden" :name="'charges[' + idx + '][party_name_id]'" x-model="charge.party_name_id">
+                                                        <i class="fa fa-caret-down" style="position: absolute; right: 3px; top: 50%; transform: translateY(-50%); color: #888; cursor: pointer; font-size: 9px;" @click="open = !open"></i>
+                                                    </div>
+                                                    <div x-show="open" style="display: none; position: absolute; z-index: 9999; background: white; border: 1px solid #ccc; max-height: 150px; overflow-y: auto; width: 180px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); border-radius: 2px;">
+                                                        <template x-for="(tp, tpIdx) in filteredAgents" :key="tp.name">
+                                                            <div style="padding: 6px 10px; font-size: 10px; cursor: pointer; border-bottom: 1px solid #eee;" :class="activeIndex === tpIdx ? 'bg-blue-50' : ''" @click="charge.party_name = tp.name; charge.party_name_id = tp.id; search = tp.name; open = false; activeIndex = -1" @mouseover="activeIndex = tpIdx" @mouseout="activeIndex = -1" x-text="tp.label"></div>
+                                                        </template>
+                                                        <div x-show="filteredAgents.length === 0" style="padding: 6px 10px; font-size: 10px; color: #999;">No match found</div>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td style="padding: 3px 2px;"><select class="form-control-gf" style="width: 42px; font-size: 10px; padding: 2px 1px; height: 24px;" data-cg-col="2" x-model="charge.sal" :name="'charges[' + idx + '][sal]'"><option value="Sea">Sea</option><option value="Air">Air</option><option value="Land">Land</option></select></td>
+                                            <td style="padding: 3px 2px;"><select class="form-control-gf" style="width: 44px; font-size: 10px; padding: 2px 1px; height: 24px;" data-cg-col="3" x-model="charge.pr" :name="'charges[' + idx + '][pr]'"><option value="Rec">Rec</option><option value="Pay">Pay</option></select></td>
+                                            <td style="padding: 3px 2px;"><select class="form-control-gf" style="width: 46px; font-size: 10px; padding: 2px 1px; height: 24px;" data-cg-col="4" x-model="charge.ppc" :name="'charges[' + idx + '][ppc]'"><option value="Colle">Colle</option><option value="Proj">Proj</option><option value="Prepaid">Prepaid</option></select></td>
+                                            <td style="padding: 3px 2px;"><input type="text" class="form-control-gf" style="width: 40px; font-size: 10px; padding: 2px 2px; height: 24px;" data-cg-col="5" x-model="charge.chrg_code" :name="'charges[' + idx + '][chrg_code]'" placeholder="Code"></td>
+                                            <td style="padding: 3px 2px;"><select class="form-control-gf" style="width: 46px; font-size: 10px; padding: 2px 1px; height: 24px;" data-cg-col="6" x-model="charge.currency" :name="'charges[' + idx + '][currency]'"><option value="">Select...</option>@foreach($currencies as $currency)<option value="{{ $currency->code }}">{{ $currency->code }}</option>@endforeach</select></td>
+                                            <td style="padding: 3px 2px;"><input type="number" class="form-control-gf" style="width: 44px; text-align: right; font-size: 10px; padding: 2px 2px; height: 24px;" data-cg-col="7" x-model="charge.rate" :name="'charges[' + idx + '][rate]'" @input="updateChargeAmount(idx)"></td>
+                                            <td style="padding: 3px 2px;"><input type="number" class="form-control-gf" style="width: 34px; text-align: right; font-size: 10px; padding: 2px 2px; height: 24px;" data-cg-col="8" x-model="charge.qty" :name="'charges[' + idx + '][qty]'" @input="updateChargeAmount(idx)"></td>
+                                            <td style="padding: 3px 2px;"><select class="form-control-gf" style="width: 48px; font-size: 10px; padding: 2px 1px; height: 24px;" data-cg-col="9" x-model="charge.qty_type" :name="'charges[' + idx + '][qty_type]'"><option value="">Select...</option>@foreach($packageUnits as $unit)<option value="{{ $unit->code }}">{{ $unit->code }}</option>@endforeach</select></td>
+                                            <td style="padding: 3px 2px;"><span x-text="((parseFloat(charge.rate) || 0) * (parseFloat(charge.qty) || 0)).toFixed(2)" style="display: inline-block; min-width: 42px; text-align: right; font-size: 10px;">0.00</span></td>
+                                            <td style="padding: 3px 2px;"><input type="number" step="any" class="form-control-gf" style="width: 62px; min-width: 62px; text-align: right; font-size: 10px; padding: 2px 3px; height: 24px;" data-cg-col="10" x-model="charge.roe" :name="'charges[' + idx + '][roe]'" @input="updateLocalAmount(idx)"></td>
+                                            <td style="padding: 3px 2px;"><input type="number" class="form-control-gf" style="width: 32px; text-align: right; font-size: 10px; padding: 2px 2px; height: 24px;" data-cg-col="11" x-model="charge.vat" :name="'charges[' + idx + '][vat]'" @input="updateLocalAmount(idx)"></td>
+                                            <td style="padding: 3px 2px;"><span x-text="calculateLocalAmount(charge).toFixed(2)" style="display: inline-block; min-width: 42px; text-align: right; font-size: 10px;">0.00</span></td>
+                                            <td style="padding: 3px 2px;">
+                                                <template x-if="charge.inv_no && charge.inv_no.trim() !== '' && charge.inv_no !== '-'"><a :href="'/accounting/invoice?search=' + encodeURIComponent(charge.inv_no)" target="_blank" style="display: inline-block; min-width: 58px; color: #2563eb; font-weight: bold; font-size: 10px; text-decoration: underline; cursor: pointer;" x-text="charge.inv_no"></a></template>
+                                                <template x-if="!charge.inv_no || charge.inv_no.trim() === '' || charge.inv_no === '-'"><span style="display: inline-block; min-width: 58px; color: #94a3b8; font-size: 10px;">-</span></template>
+                                                <input type="hidden" :name="'charges[' + idx + '][inv_no]'" :value="charge.inv_no">
+                                                <input type="hidden" :name="'charges[' + idx + '][financial_date]'" :value="charge.financial_date || ''">
+                                                <input type="hidden" :name="'charges[' + idx + '][mbl_no]'" :value="charge.mbl_no">
+                                            </td>
+                                            <td style="padding: 3px 2px;"><input type="text" class="form-control-gf" style="width: 75px; font-size: 10px; padding: 2px 3px; height: 24px;" data-cg-col="12" x-model="charge.remark" :name="'charges[' + idx + '][remark]'" placeholder="Remark"></td>
+                                            <td style="padding: 3px 2px; text-align: center;"><button type="button" @click="removeCharge(idx)" class="btn-tool-icon" style="color: #ef4444; border:none; padding: 2px; background: transparent; cursor: pointer; display: inline-block;" title="Delete Row"><i class="fa fa-trash"></i></button></td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div style="display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-start; align-items: center; padding: 10px 0; border-top: 1px solid #e7ecf1;">
+                            <button type="button" class="btn-freightx" style="background: #16a34a; color: white; border: none; padding: 6px 14px; font-weight: 600; border-radius: 3px; font-size: 11px; cursor: pointer;" @click="createInvoice()">Generate Invoice</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- ═══════════════════════ DOC CENTER TAB ═══════════════════════ -->
             <div x-show="activeTab === 'doc'" x-cloak>
                 <div class="portlet light">
@@ -474,14 +601,6 @@
                 </div>
             </div>
 
-            <!-- Action Bar -->
-            <div class="action-bar">
-                <button type="submit" class="btn-tool green" @click="saveAction='save_close'; if(!validateForm()) $event.preventDefault();"><i class="fa fa-save"></i> @if(isset($receipt)) UPDATE @else SAVE @endif</button>
-                @if(!isset($receipt))
-                <button type="submit" class="btn-tool" @click="saveAction='save_new'; if(!validateForm()) $event.preventDefault();"><i class="fa fa-plus-circle"></i> SAVE &amp; NEW</button>
-                @endif
-                <a href="{{ route('warehouse.receipts.index') }}" class="btn-tool" target="_blank"><i class="fa fa-arrow-left"></i> CANCEL</a>
-            </div>
         </form>
 
         <!-- Memo Modal -->
@@ -591,6 +710,16 @@
 
                 // Charges (kept for JSON serialization)
                 charges: [],
+                selectedCharges: {},
+                activeChargeFilter: 'All',
+
+                // Invoice modal state (kept for charges-invoice-modal partial compatibility)
+                showInvoiceModal: false,
+                invoiceModalData: {
+                    type: 'INV', is_locked: false, fin_date: '', due_date: '', currency: 'USD',
+                    internal_ref: '', remarks: '', selected_ids: [], charges_count: 0,
+                    party_info: '', manif_amt: 0, loc_amt: 0
+                },
 
                 // Memos
                 memos: @json($memoData ?? []),
@@ -601,6 +730,126 @@
 
                 // Preview
                 itemPreviewOpen: false,
+
+                getChargeFilters() {
+                    let list = [{ name: 'All', value: 'All' }];
+                    if (this.form.receipt_no) {
+                        list.push({ name: 'Receipt: ' + this.form.receipt_no, value: this.form.receipt_no });
+                    }
+                    return list;
+                },
+                shouldShowChargeRow(charge) {
+                    if (this.activeChargeFilter === 'All') return true;
+                    let filterVal = (this.activeChargeFilter || '').trim().toLowerCase();
+                    let mbl = (charge.mbl_no || '').trim().toLowerCase();
+                    return mbl === filterVal;
+                },
+                calculateLocalAmount(charge) {
+                    let rate = parseFloat(charge.rate) || 0;
+                    let qty = parseFloat(charge.qty) || 0;
+                    let roe = parseFloat(charge.roe) || 1;
+                    let vat = parseFloat(charge.vat) || 0;
+                    let famt = rate * qty;
+                    let lamt = famt * roe;
+                    lamt = lamt + (lamt * vat / 100);
+                    return lamt;
+                },
+                calculateArCharges() {
+                    let sum = 0;
+                    this.charges.forEach(c => { if (c.pr === 'Rec') sum += this.calculateLocalAmount(c); });
+                    return sum;
+                },
+                calculateApCharges() {
+                    let sum = 0;
+                    this.charges.forEach(c => { if (c.pr === 'Pay') sum += this.calculateLocalAmount(c); });
+                    return sum;
+                },
+                calculateTotalCharges() {
+                    let sum = 0;
+                    this.charges.forEach(c => { sum += this.calculateLocalAmount(c); });
+                    return sum;
+                },
+                updateChargeAmount(idx) {},
+                updateLocalAmount(idx) {},
+                addNewCharge() {
+                    this.charges.push({
+                        id: null, _selected: false, selected: false,
+                        party: 'Freight', party_name: '', party_name_id: '',
+                        sal: 'Sea', pr: 'Rec', ppc: 'Colle', chrg_code: '',
+                        currency: 'USD', rate: 0, qty: 1, qty_type: '', roe: 1.0, vat: 0,
+                        inv_no: '', financial_date: new Date().toISOString().split('T')[0],
+                        eq_bl_no: '', remark: '', mbl_no: this.form.receipt_no || ''
+                    });
+                },
+                removeCharge(idx) {
+                    this.charges.splice(idx, 1);
+                    const newSelected = {};
+                    Object.keys(this.selectedCharges).forEach(k => {
+                        const i = parseInt(k);
+                        if (i === idx) return;
+                        newSelected[i > idx ? i - 1 : i] = this.selectedCharges[i];
+                    });
+                    this.selectedCharges = newSelected;
+                },
+                toggleAllCharges(e) {
+                    let checked = e.target.checked;
+                    if (checked) {
+                        this.charges.forEach((_, i) => { this.selectedCharges[i] = true; });
+                    } else {
+                        this.selectedCharges = {};
+                    }
+                    this.charges.forEach((c, i) => { c._selected = checked; });
+                },
+                openInvoiceModal() {
+                    const firstIdx = Object.keys(this.selectedCharges).find(k => this.selectedCharges[k]);
+                    const firstCharge = firstIdx !== undefined ? (this.charges[parseInt(firstIdx)] || {}) : {};
+                    this.invoiceModalData.currency = (firstCharge.currency || 'USD').toUpperCase();
+                    this.showInvoiceModal = true;
+                },
+                processInvoiceModal() { this.createInvoice(); },
+                previewInvoiceModal() { /* no-op for warehouse */ },
+                async createInvoice() {
+                    const receiptId = '{{ isset($receipt) ? $receipt->id : '' }}';
+                    if (!receiptId) {
+                        alert('Please save the receipt first.');
+                        return;
+                    }
+                    let selectedIndices = Object.keys(this.selectedCharges).filter(k => this.selectedCharges[k]).map(k => parseInt(k));
+                    if (selectedIndices.length === 0) {
+                        alert('Please select at least one charge.');
+                        return;
+                    }
+                    // Default document type by local vs overseas billing rule (matches ocean/air auto-type)
+                    let firstCharge = this.charges[selectedIndices[0]] || {};
+                    let pr = (firstCharge.pr === 'Pay') ? 'Pay' : 'Rec';
+                    let curr = (firstCharge.currency || 'USD').toUpperCase();
+                    let autoType = 'INV';
+                    if (pr === 'Pay') {
+                        autoType = 'CN';
+                    } else if (curr === 'USD') {
+                        autoType = 'DN';
+                    } else {
+                        autoType = 'INV';
+                    }
+                    try {
+                        const res = await fetch('/warehouse/receipt/' + receiptId + '/charges/create-invoice', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+                            body: JSON.stringify({ ids: selectedIndices, type: autoType, currency: (this.invoiceModalData.currency || curr) })
+                        });
+                        const data = await res.json();
+                                                    if (data.success) {
+                                alert(data.message || 'Invoice created.');
+                                if (data.invoice_no) {
+                                    selectedIndices.forEach(i => { this.charges[i].inv_no = data.invoice_no; this.charges[i].doc_type = data.doc_type || autoType; });
+                                }
+                            } else {
+                            alert(data.message || 'Failed to create invoice.');
+                        }
+                    } catch (e) {
+                        alert('Error creating invoice.');
+                    }
+                },
 
                 get totals() {
                     let t = { pkg: 0, pallet: 0, pcs: 0, weight_kg: 0, weight_lbs: 0, volume_cbm: 0, volume_cft: 0, act_weight_kg: 0, act_weight_lbs: 0 };
@@ -640,7 +889,9 @@
                         }));
                     @endif
                     @if(isset($receipt) && $receipt->charges_data)
-                        this.charges = @json($receipt->charges_data);
+                        this.charges = (@json($receipt->charges_data) || []).map(c => Object.assign({}, c, { _selected: false, selected: false }));
+                        this.selectedCharges = {};
+                        this.charges.forEach((c, i) => { if (c._selected || c.selected) this.selectedCharges[i] = true; });
                     @endif
                     @if(isset($receipt) && $receipt->memos_data)
                         this.memos = @json($receipt->memos_data);
@@ -790,7 +1041,6 @@
                 // Validation
                 validateForm() {
                     let errors = [];
-                    if (!this.form.receipt_no || this.form.receipt_no.trim() === '') errors.push('Receipt No. is required');
                     if (!this.form.receipt_date) errors.push('Received Date/Time is required');
                     if (errors.length > 0) {
                         alert('Please fix the following errors:\n\n' + errors.join('\n'));

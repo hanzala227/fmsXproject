@@ -163,6 +163,34 @@ class OceanExportController extends Controller
         $quotations = \App\Models\Quotation::with(['customer', 'salesPerson', 'pol', 'pod', 'carrier', 'op', 'agent', 'office', 'items.currency'])->forModule('Ocean Export')->latest()->get();
         $history = [];
         $chargesList = [];
+        $preCarriageCarriers = \App\Models\OceanExportHbl::query()
+            ->whereNotNull('pre_carriage_by')
+            ->where('pre_carriage_by', '!=', '')
+            ->distinct()
+            ->orderBy('pre_carriage_by')
+            ->limit(100)
+            ->pluck('pre_carriage_by')
+            ->all();
+        $preCarriageVoyages = \App\Models\OceanExportHbl::query()
+            ->whereNotNull('pre_carriage_voyage')
+            ->where('pre_carriage_voyage', '!=', '')
+            ->distinct()
+            ->orderBy('pre_carriage_voyage')
+            ->limit(100)
+            ->pluck('pre_carriage_voyage')
+            ->merge(
+                \App\Models\OceanExport::query()
+                    ->whereNotNull('voyage')
+                    ->where('voyage', '!=', '')
+                    ->distinct()
+                    ->orderBy('voyage')
+                    ->limit(200)
+                    ->pluck('voyage')
+            )
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
 
         $oceanExport = null;
         if ($request->query('copy')){
@@ -172,7 +200,7 @@ class OceanExportController extends Controller
                 return redirect()->route('ocean-export.create')->with('error', 'Source shipment not found for copy.');
             }
             $oceanExport = $source->replicate();
-            $oceanExport->file_no = \App\Services\DocumentSequenceService::generateBookingNo('MOE', OceanExport::class);
+            $oceanExport->file_no = null;
             $oceanExport->mbl_no = null;
             $oceanExport->post_date = now();
             $oceanExport->setRelation('hbls', $source->hbls->map->replicate());
@@ -198,7 +226,7 @@ class OceanExportController extends Controller
             
             // Create new shipment based on existing one
             $oceanExport = $shipment->replicate();
-            $oceanExport->file_no = \App\Services\DocumentSequenceService::generateBookingNo('MOE', OceanExport::class);
+            $oceanExport->file_no = null;
             $oceanExport->mbl_no = null;
             $oceanExport->post_date = now();
             $oceanExport->exists = false; // Mark as new record
@@ -232,7 +260,7 @@ class OceanExportController extends Controller
             }));
         }
         
-        return view('ocean-export.index', compact('offices', 'ports', 'vessels', 'agents', 'carriers', 'users', 'containerTypes', 'packageUnits', 'incoterms', 'currencies', 'serviceTerms', 'page', 'quotations', 'oceanExport', 'history', 'chargesList'));
+        return view('ocean-export.index', compact('offices', 'ports', 'vessels', 'agents', 'carriers', 'users', 'containerTypes', 'packageUnits', 'incoterms', 'currencies', 'serviceTerms', 'page', 'quotations', 'oceanExport', 'history', 'chargesList', 'preCarriageVoyages', 'preCarriageCarriers'));
     }
 
     private function sanitizeShipmentData(array $data): array
@@ -485,6 +513,7 @@ class OceanExportController extends Controller
                     'date' => $log->created_at->format('Y-m-d H:i:s'),
                     'user' => $log->user?->name ?? 'System',
                     'action' => $log->status_name ?? $log->action ?? 'UPDATED',
+                    'status_code' => $log->status_code ?? '',
                     'details' => $log->details,
                 ];
             });
@@ -521,7 +550,36 @@ class OceanExportController extends Controller
             })
             : [];
         
-        return view('ocean-export.index', compact('oceanExport', 'offices', 'ports', 'vessels', 'agents', 'carriers', 'users', 'containerTypes', 'packageUnits', 'incoterms', 'currencies', 'serviceTerms', 'quotations', 'page', 'history', 'chargesList'));
+        $preCarriageCarriers = \App\Models\OceanExportHbl::query()
+            ->whereNotNull('pre_carriage_by')
+            ->where('pre_carriage_by', '!=', '')
+            ->distinct()
+            ->orderBy('pre_carriage_by')
+            ->limit(100)
+            ->pluck('pre_carriage_by')
+            ->all();
+        $preCarriageVoyages = \App\Models\OceanExportHbl::query()
+            ->whereNotNull('pre_carriage_voyage')
+            ->where('pre_carriage_voyage', '!=', '')
+            ->distinct()
+            ->orderBy('pre_carriage_voyage')
+            ->limit(100)
+            ->pluck('pre_carriage_voyage')
+            ->merge(
+                \App\Models\OceanExport::query()
+                    ->whereNotNull('voyage')
+                    ->where('voyage', '!=', '')
+                    ->distinct()
+                    ->orderBy('voyage')
+                    ->limit(200)
+                    ->pluck('voyage')
+            )
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        return view('ocean-export.index', compact('oceanExport', 'offices', 'ports', 'vessels', 'agents', 'carriers', 'users', 'containerTypes', 'packageUnits', 'incoterms', 'currencies', 'serviceTerms', 'quotations', 'page', 'history', 'chargesList', 'preCarriageVoyages', 'preCarriageCarriers'));
     }
 
     public function update(UpdateOceanExportRequest $request, OceanExport $oceanExport)
@@ -1570,7 +1628,9 @@ class OceanExportController extends Controller
             $oceanExportId,
             'Export',
             'Sea',
-            $charges
+            $charges,
+            $request->input('type'),
+            $request->input('currency')
         );
 
         if (!$result['success']) {
@@ -1670,8 +1730,6 @@ class OceanExportController extends Controller
         $users = User::when(auth()->user()?->company_id, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
         $statuses = Quotation::select('status')->distinct()->whereNotNull('status')->pluck('status');
         $quotations = Quotation::with(['customer:id,name', 'salesPerson:id,name', 'pol:id,name', 'pod:id,name', 'carrier:id,name', 'op:id,name', 'items'])->forModule('Ocean Export')->latest()->get();
-        $latestBooking = OceanBooking::latest()->value('booking_no');
-        $nextBookingNo = $latestBooking ? 'OBE-' . str_pad((int) substr($latestBooking, 4) + 1, 6, '0', STR_PAD_LEFT) : 'OBE-000001';
         $quotationsData = $quotations->map(function ($q) {
             return [
                 'id' => $q->id,
@@ -1705,7 +1763,7 @@ class OceanExportController extends Controller
             ];
         });
 
-        return view('ocean-export.create-quote-booking', compact('customers', 'ports', 'users', 'statuses', 'quotationsData', 'nextBookingNo'));
+        return view('ocean-export.create-quote-booking', compact('customers', 'ports', 'users', 'statuses', 'quotationsData'));
     }
 
     public function profitSummaryView($id, Request $request)
@@ -1844,6 +1902,25 @@ class OceanExportController extends Controller
         })->values()->toArray();
 
         return view('ocean-export.dev-seg', compact('shipment', 'containerList', 'hblList'));
+    }
+
+    public function manifest($id)
+    {
+        $companyId = $this->getCompanyId(false);
+        $shipment = $this->scopeTenant(OceanExport::query(), $companyId)->findOrFail($id);
+        $manifest = \App\Services\CargoManifestBuilder::fromOceanExport($shipment);
+
+        return view('documents.cargo-manifest', compact('manifest'));
+    }
+
+    public function shippingAdvice($id, Request $request)
+    {
+        $companyId = $this->getCompanyId(false);
+        $shipment = $this->scopeTenant(OceanExport::query(), $companyId)->findOrFail($id);
+        $hblId = $request->query('hbl_id') ? (int) $request->query('hbl_id') : null;
+        $advice = \App\Services\ShippingAdviceBuilder::fromOceanExport($shipment, $hblId);
+
+        return view('documents.shipping-advice', compact('advice'));
     }
 
     public function renderHblHtml(Request $request, $shipmentId, $hblId)

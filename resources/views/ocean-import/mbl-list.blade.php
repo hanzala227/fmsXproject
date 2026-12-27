@@ -1074,7 +1074,7 @@
         }
         
         showToast('info', 'Generating Arrival Notice...');
-        const url = `/ocean-import/${ids[0]}/batch-print-view`;
+        const url = `/ocean-import/${ids[0]}/arrival-notice`;
         window.open(url, '_blank');
     }
 

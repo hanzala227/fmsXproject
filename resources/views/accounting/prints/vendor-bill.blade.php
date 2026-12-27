@@ -49,7 +49,7 @@
         gap: 8px;
     }
     .btn-action {
-        background: #059669;
+        background: #2563eb;
         color: #fff;
         border: none;
         padding: 5px 14px;
@@ -63,7 +63,7 @@
         text-decoration: none;
         transition: background 0.15s;
     }
-    .btn-action:hover { background: #047857; }
+    .btn-action:hover { background: #1d4ed8; }
     .btn-action.secondary {
         background: #334155;
         color: #e2e8f0;
@@ -82,6 +82,23 @@
         flex-direction: column;
         justify-content: space-between;
         position: relative;
+    }
+    .draft-watermark {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%) rotate(-35deg);
+        font-size: 150px;
+        font-weight: 900;
+        color: rgba(120, 120, 120, 0.22);
+        letter-spacing: 16px;
+        pointer-events: none;
+        z-index: 5;
+        white-space: nowrap;
+        user-select: none;
+    }
+    @media print {
+        .draft-watermark { display: none !important; }
     }
 
     /* ── 1. Top Header ── */
@@ -102,7 +119,7 @@
     .brand-tagline {
         font-size: 8px;
         font-weight: 800;
-        color: #064e3b;
+        color: #113e6f;
         letter-spacing: 0.8px;
         margin-top: 3px;
         line-height: 1.15;
@@ -116,14 +133,14 @@
     .company-info-block .comp-name {
         font-size: 11.5px;
         font-weight: 800;
-        color: #064e3b;
+        color: #113e6f;
         margin-bottom: 2px;
     }
     .scope-info-block {
         text-align: right;
         font-size: 8.5px;
         font-weight: 800;
-        color: #064e3b;
+        color: #113e6f;
         line-height: 1.35;
         letter-spacing: 0.3px;
     }
@@ -144,7 +161,7 @@
     .doc-main-title {
         font-size: 26px;
         font-weight: 900;
-        color: #065f46;
+        color: #113e6f;
         letter-spacing: 0.5px;
         text-transform: uppercase;
         line-height: 1;
@@ -162,8 +179,8 @@
         line-height: 1.25;
     }
     .meta-box-table td.meta-label {
-        background: #d1fae5;
-        color: #064e3b;
+        background: #dceaf7;
+        color: #113e6f;
         font-weight: 700;
         width: 105px;
     }
@@ -182,8 +199,8 @@
         table-layout: fixed;
     }
     .details-table th {
-        background: #d1fae5;
-        color: #064e3b;
+        background: #dceaf7;
+        color: #113e6f;
         font-size: 9px;
         font-weight: 800;
         text-transform: uppercase;
@@ -204,7 +221,7 @@
     .details-table .party-title {
         font-size: 9.5px;
         font-weight: 800;
-        color: #064e3b;
+        color: #113e6f;
         margin-bottom: 2px;
     }
     .details-table .field-row {
@@ -218,7 +235,7 @@
         display: inline-block;
         width: 7px;
         height: 7px;
-        background: #065f46;
+        background: #113e6f;
         margin-right: 4px;
         vertical-align: middle;
     }
@@ -231,12 +248,12 @@
         margin-bottom: 12px;
     }
     .charges-table th {
-        background: #065f46;
+        background: #113e6f;
         color: #ffffff;
         font-size: 8.5px;
         font-weight: 800;
         padding: 6px 6px;
-        border: 1px solid #065f46;
+        border: 1px solid #113e6f;
         text-transform: uppercase;
         letter-spacing: 0.3px;
     }
@@ -263,8 +280,8 @@
         border: 1px solid #b8c8d5;
     }
     .remarks-card .title {
-        background: #d1fae5;
-        color: #064e3b;
+        background: #dceaf7;
+        color: #113e6f;
         font-size: 9px;
         font-weight: 800;
         text-transform: uppercase;
@@ -293,11 +310,11 @@
         padding: 4px 8px;
     }
     .totals-box-table tr.grand-row td {
-        background: #065f46;
+        background: #113e6f;
         color: #ffffff;
         font-size: 10.5px;
         font-weight: 800;
-        border-color: #065f46;
+        border-color: #113e6f;
     }
 
     /* ── 6. Payment & Signatures Container ── */
@@ -322,7 +339,7 @@
     .foot-col-title {
         font-size: 8.5px;
         font-weight: 800;
-        color: #064e3b;
+        color: #113e6f;
         text-transform: uppercase;
         margin-bottom: 5px;
         letter-spacing: 0.3px;
@@ -370,7 +387,7 @@
 {{-- TOP SCREEN TOOLBAR (Hidden on print) --}}
 <div class="screen-toolbar">
     <div class="title">
-        <i class="fa fa-print" style="color:#34d399;"></i>
+        <i class="fa fa-print" style="color:#60a5fa;"></i>
         <span>Print Preview &mdash; PAYMENT VOUCHER #{{ $invoice->invoice_no }}</span>
     </div>
     <div class="actions">
@@ -385,6 +402,9 @@
 
 {{-- A4 PRINT PAGE --}}
 <div class="document-page">
+    @if(strtoupper($invoice->status ?? '') === 'DRAFT' || ($invoice->invoice_no ?? '') === 'DRAFT' || ($invoice->verification_status ?? '') !== 'Verified')
+        <div class="draft-watermark">DRAFT</div>
+    @endif
     <div>
         {{-- 1. TOP HEADER --}}
         <table class="header-table">
@@ -393,7 +413,7 @@
                     @if(!empty($companyLogo))
                         <img src="{{ $companyLogo }}" alt="{{ $companyName }}" style="max-height: 48px; max-width: 150px; object-fit: contain;">
                     @else
-                        <div class="brand-logo-txt"><span style="color:#064e3b;">Freit</span><span style="color:#059669;">X</span></div>
+                        <div class="brand-logo-txt"><span style="color:#113e6f;">Freit</span><span style="color:#2563eb;">X</span></div>
                         <div class="brand-tagline">FREIGHT FORWARDING<br>ERP</div>
                     @endif
                 </td>
@@ -430,7 +450,7 @@
                     <table class="meta-box-table">
                         <tr>
                             <td class="meta-label">Voucher / Bill No.</td>
-                            <td class="meta-val" style="font-weight:700;color:#065f46;">{{ $invoice->invoice_no }}</td>
+                            <td class="meta-val" style="font-weight:700;color:#113e6f;">{{ $invoice->invoice_no }}</td>
                         </tr>
                         <tr>
                             <td class="meta-label">Bill Date</td>
@@ -490,7 +510,7 @@
                         <div class="field-row"><span class="field-label">Due Date:</span> {{ $invoice->due_date ? $invoice->due_date->format('d M Y') : 'Due on verification' }}</div>
                         <div class="field-row"><span class="field-label">Job No.:</span> {{ $jobNo }}</div>
                         <div style="margin-top:8px;">
-                            <div style="font-weight:800;color:#064e3b;margin-bottom:4px;font-size:8.5px;">Disbursement Type</div>
+                            <div style="font-weight:800;color:#113e6f;margin-bottom:4px;font-size:8.5px;">Disbursement Type</div>
                             <div>
                                 <span class="square-bullet"></span> Carrier Disbursement
                             </div>

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\TradePartner;
 use App\Models\TradePartnerCredit;
+use App\Models\Invoice;
 use App\Models\CreditLimitGroup;
 use App\Models\AccountGroup;
 use App\Http\Requests\StoreTradePartnerCreditRequest;
@@ -19,7 +20,9 @@ class TradePartnerCreditController extends Controller
      */
     public function index(Request $request)
     {
+        $companyId = auth()->user()?->company_id;
         $query = TradePartner::with(['accountGroup', 'creditLimitGroup'])
+            ->when($companyId, fn($q, $c) => $q->where('company_id', $c))
             ->select([
                 'id', 'code', 'name', 'alias', 'type',
                 'account_group_id', 'payment_type', 'credit_term_unit',
@@ -58,12 +61,28 @@ class TradePartnerCreditController extends Controller
 
         $partners = $query->orderBy('name')->paginate(50)->withQueryString();
 
-        $creditLimitGroups = CreditLimitGroup::with('tradePartners')->orderBy('name')->get();
+        $creditLimitGroups = CreditLimitGroup::with('tradePartners')->when($companyId, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
         $accountGroups = AccountGroup::orderBy('name')->get();
-        $totalCreditLimitAll = TradePartner::sum('credit_limit');
+        $totalCreditLimitAll = TradePartner::when($companyId, fn($q, $c) => $q->where('company_id', $c))->sum('credit_limit');
+
+        // Compute real current balance per customer from open AR invoices
+        $partnerIds = $partners->pluck('id')->all();
+        $balanceMap = [];
+        if (!empty($partnerIds)) {
+            $rows = Invoice::where('company_id', $companyId)
+                ->whereIn('bill_to_id', $partnerIds)
+                ->where('type', 'AR')
+                ->where('balance_amount', '>', 0)
+                ->groupBy('bill_to_id')
+                ->selectRaw('bill_to_id, SUM(balance_amount) as total')
+                ->get();
+            foreach ($rows as $row) {
+                $balanceMap[$row->bill_to_id] = (float) $row->total;
+            }
+        }
 
         return view('trade-partner.credit-entry', compact(
-            'partners', 'creditLimitGroups', 'accountGroups', 'totalCreditLimitAll'
+            'partners', 'creditLimitGroups', 'accountGroups', 'totalCreditLimitAll', 'balanceMap'
         ));
     }
 
@@ -72,7 +91,9 @@ class TradePartnerCreditController extends Controller
      */
     public function exportCsv()
     {
+        $companyId = auth()->user()?->company_id;
         $partners = TradePartner::with('accountGroup')
+            ->when($companyId, fn($q, $c) => $q->where('company_id', $c))
             ->select([
                 'id', 'code', 'name', 'alias', 'type',
                 'account_group_id', 'payment_type', 'credit_term_unit',
@@ -143,12 +164,34 @@ class TradePartnerCreditController extends Controller
             ], 422);
         }
 
+        $allowedPayments = ['COD', 'CREDIT', 'PREPAID', 'COLLECT'];
+        $errors = [];
+        foreach ($entries as $idx => $entry) {
+            if (!isset($entry['id'])) continue;
+            if (array_key_exists('credit_limit', $entry) && (!is_numeric($entry['credit_limit']) || (float) $entry['credit_limit'] < 0)) {
+                $errors[] = 'Entry ' . ($idx + 1) . ': credit limit must be a number >= 0.';
+            }
+            if (array_key_exists('credit_term_days', $entry) && (!is_numeric($entry['credit_term_days']) || (int) $entry['credit_term_days'] < 0 || (int) $entry['credit_term_days'] > 9999)) {
+                $errors[] = 'Entry ' . ($idx + 1) . ': credit term days must be between 0 and 9999.';
+            }
+            if (array_key_exists('payment_type', $entry) && $entry['payment_type'] !== null && $entry['payment_type'] !== '' && !in_array($entry['payment_type'], $allowedPayments)) {
+                $errors[] = 'Entry ' . ($idx + 1) . ': invalid payment type.';
+            }
+        }
+        if (!empty($errors)) {
+            return response()->json([
+                'success' => false,
+                'message' => implode(' ', $errors),
+            ], 422);
+        }
+
         DB::beginTransaction();
         try {
+            $companyId = auth()->user()?->company_id;
             foreach ($entries as $entry) {
                 if (!isset($entry['id'])) continue;
 
-                $partner = TradePartner::find($entry['id']);
+                $partner = TradePartner::when($companyId, fn($q, $c) => $q->where('company_id', $c))->find($entry['id']);
                 if (!$partner) continue;
 
                 $updateData = [];
@@ -183,7 +226,7 @@ class TradePartnerCreditController extends Controller
                 'success' => true,
                 'message' => 'Credit entries saved successfully.',
                 'updated_count' => count($entries),
-                'totalCreditLimitAll' => TradePartner::sum('credit_limit')
+                'totalCreditLimitAll' => TradePartner::when($companyId, fn($q, $c) => $q->where('company_id', $c))->sum('credit_limit')
             ]);
         } catch (\Exception $e) {
             DB::rollBack();
@@ -205,7 +248,8 @@ class TradePartnerCreditController extends Controller
      */
     public function listGroups()
     {
-        $groups = CreditLimitGroup::withCount('tradePartners')->orderBy('name')->get();
+        $companyId = auth()->user()?->company_id;
+        $groups = CreditLimitGroup::withCount('tradePartners')->when($companyId, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
         return response()->json(['success' => true, 'data' => $groups]);
     }
 
@@ -245,6 +289,10 @@ class TradePartnerCreditController extends Controller
      */
     public function updateGroup(Request $request, CreditLimitGroup $group)
     {
+        $authCompanyId = auth()->user()?->company_id;
+        if ($authCompanyId && $group->company_id && (int) $group->company_id !== (int) $authCompanyId) {
+            abort(403, 'Unauthorized.');
+        }
         $companyId = $group->company_id ?: $this->getCompanyId();
 
         $validated = $request->validate([
@@ -277,6 +325,10 @@ class TradePartnerCreditController extends Controller
      */
     public function destroyGroup(CreditLimitGroup $group)
     {
+        $authCompanyId = auth()->user()?->company_id;
+        if ($authCompanyId && $group->company_id && (int) $group->company_id !== (int) $authCompanyId) {
+            abort(403, 'Unauthorized.');
+        }
         $memberCount = $group->tradePartners()->count();
         if ($memberCount > 0) {
             return response()->json([
@@ -303,7 +355,8 @@ class TradePartnerCreditController extends Controller
             return response()->json(['success' => false, 'message' => 'No groups selected.'], 422);
         }
 
-        $groups = CreditLimitGroup::whereIn('id', $ids)->get();
+        $companyId = auth()->user()?->company_id;
+        $groups = CreditLimitGroup::when($companyId, fn($q, $c) => $q->where('company_id', $c))->whereIn('id', $ids)->get();
         $deleted = 0;
         $skipped = [];
 

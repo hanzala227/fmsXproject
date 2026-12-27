@@ -139,7 +139,7 @@ class StoreOceanExportRequest extends FormRequest
 
         return [
             'file_no' => [
-                'required',
+                'nullable',
                 'string',
                 Rule::unique('ocean_exports', 'file_no')->where(fn($q) => $q->where('company_id', $companyId)),
             ],

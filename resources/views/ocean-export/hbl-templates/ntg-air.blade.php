@@ -18,7 +18,7 @@
 #ntg_ref_no         { top: 9.9%; left: 52%; width: 27%; height: 1.5%; }
 #ntg_bl_no          { top: 9.9%; left: 79.7%; width: 17%; height: 1.5%; }
 #ntg_export_ref     { top: 13.0%; left: 52%; width: 44%; height: 3.5%; }
-#ntg_fwd_agent      { top: 17.7%; left: 52%; width: 44%; height: 4%; }
+#ntg_fwd_agent      { top: 17.7%; left: 52%; width: 44%; height: 4%; overflow: hidden; }
 #ntg_origin         { top: 23.2%; left: 52%; width: 44%; height: 1.8%; }
 #ntg_routing        { top: 26.5%; left: 52%; width: 44%; height: 5%; }
 #ntg_pre_carriage   { top: 33.2%; left:3%; width: 26%; height: 1.8%; }
@@ -63,7 +63,7 @@
         <input type="text" id="ntg_bl_no" class="hbl-field" value="{{ $data['hbl_number'] ?? '' }}">
         <textarea id="ntg_export_ref" class="hbl-field">{{ $data['export_references'] ?? '' }}</textarea>
         
-        <input type="text" id="ntg_fwd_agent" class="hbl-field" value="{{ $data['forwarding_agent'] ?? '' }}">
+        <textarea id="ntg_fwd_agent" class="hbl-field">{{ $data['forwarding_agent'] ?? '' }}</textarea>
         <input type="text" id="ntg_origin" class="hbl-field" value="{{ $data['place_of_receipt'] ?? '' }}">
         <textarea id="ntg_routing" class="hbl-field"></textarea>
         

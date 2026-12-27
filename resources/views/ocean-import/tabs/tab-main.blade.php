@@ -1,3 +1,33 @@
+@php
+    $pcvOptions = collect($preCarriageVoyages ?? []);
+    $oldHblRows = old('hbls', []);
+    foreach (is_array($oldHblRows) ? $oldHblRows : [] as $oldHbl) {
+        $oldVoyage = is_array($oldHbl) ? ($oldHbl['pre_carriage_voyage'] ?? null) : null;
+        if ($oldVoyage !== null && $oldVoyage !== '' && $oldVoyage !== '__other__') {
+            $pcvOptions->push($oldVoyage);
+        }
+    }
+    $pcvOptions = $pcvOptions->filter(fn($v) => $v !== null && $v !== '')->unique()->sort()->values();
+    $pcbOptions = collect($preCarriageCarriers ?? []);
+    foreach (is_array($oldHblRows) ? $oldHblRows : [] as $oldHbl) {
+        $oldCarrier = is_array($oldHbl) ? ($oldHbl['pre_carriage_by'] ?? null) : null;
+        if ($oldCarrier !== null && $oldCarrier !== '') {
+            $pcbOptions->push($oldCarrier);
+        }
+    }
+    $pcbExtra = $pcbOptions->filter(fn($v) => $v !== null && $v !== '')->unique()->diff(collect($agents)->pluck('name')->filter())->values();
+    $hbfOptions = collect($hblFreightOptions ?? [])->filter(fn($v) => $v !== null && $v !== '');
+    foreach (is_array($oldHblRows) ? $oldHblRows : [] as $oldHbl) {
+        $oldFreight = is_array($oldHbl) ? ($oldHbl['hbl_freight'] ?? null) : null;
+        if ($oldFreight !== null && $oldFreight !== '') {
+            $hbfOptions->push($oldFreight);
+        }
+    }
+    $hbfExtra = $hbfOptions->unique()->diff(['Prepaid', 'Collect', '__other__'])->values();
+@endphp
+<script>window.PCV_OPTIONS = @json($pcvOptions->values());
+window.PCB_OPTIONS = @json(collect($agents)->pluck('name')->filter()->merge($pcbExtra)->unique()->values());
+window.HBF_OPTIONS = @json(collect(['Prepaid', 'Collect'])->merge($hbfExtra)->unique()->values());</script>
 <!-- BASIC / MAIN TAB (MBL & HBL INFORMATION) -->
 <div x-show="activeTab === 'basic'" class="main-grid">
     <div class="portlet light">
@@ -30,7 +60,6 @@
                             <li><button type="button" @click="saved ? ToolsAction('delivery_order') : null; showMblDocsMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; color:#374151; cursor:pointer;"><i class="fa fa-truck" style="width:14px; text-align:center; margin-right:4px;"></i> Delivery Order</button></li>
                             <li><button type="button" @click="saved ? ToolsAction('profit_summary') : null; showMblDocsMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; color:#374151; cursor:pointer;"><i class="fa fa-bar-chart" style="width:14px; text-align:center; margin-right:4px;"></i> Profit Summary</button></li>
                             <li><button type="button" @click="saved ? ToolsAction('profit_detail') : null; showMblDocsMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; color:#374151; cursor:pointer;"><i class="fa fa-pie-chart" style="width:14px; text-align:center; margin-right:4px;"></i> Profit Detail</button></li>
-                            <li><button type="button" @click="saved ? ToolsAction('cargo_manifest_status') : null; showMblDocsMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; color:#374151; cursor:pointer;"><i class="fa fa-ship" style="width:14px; text-align:center; margin-right:4px;"></i> Cargo Manifest</button></li>
                             <li><button type="button" @click="saved ? ToolsAction('track_trace') : null; showMblDocsMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; color:#374151; cursor:pointer;"><i class="fa fa-map-marker" style="width:14px; text-align:center; margin-right:4px;"></i> Track-Trace</button></li>
                         </ul>
                     </div>
@@ -112,7 +141,7 @@
                 <div class="form-group-gf">
                     <label class="form-label-gf">Booking No.</label>
                     <div class="form-input-container">
-                        <input type="text" name="file_no" class="form-control-gf" x-model="form.file_no" readonly style="background:#f5f5f5;">
+                        <input type="text" name="file_no" class="form-control-gf" x-model="form.file_no" readonly placeholder="Assigned on save" style="background:#f5f5f5;">
                     </div>
                 </div>
                 <div class="form-group-gf">
@@ -753,7 +782,7 @@
                                 <li><button type="button" @click="ToolsAction('release_order', index); openHblMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; color:#374151; cursor:pointer;"><i class="fa fa-unlock-alt" style="width:14px; text-align:center; margin-right:4px;"></i> Release Order</button></li>
                                 <li><button type="button" @click="ToolsAction('carrier_certificate', index); openHblMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; color:#374151; cursor:pointer;"><i class="fa fa-certificate" style="width:14px; text-align:center; margin-right:4px;"></i> Carrier Certificate</button></li>
                                 <li><button type="button" @click="ToolsAction('pickup_delivery', index); openHblMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; color:#374151; cursor:pointer;"><i class="fa fa-truck" style="width:14px; text-align:center; margin-right:4px;"></i> Pickup &amp; Delivery Instr.</button></li>
-                                <li><button type="button" @click="ToolsAction('forwarder_cargo_receipt', index); openHblMenu = false" class="dropdown-item" style="width:100%; text-align:left; padding:6px 12px; border:none; background:none; font-size:11px; color:#374151; cursor:pointer;"><i class="fa fa-file-text-o" style="width:14px; text-align:center; margin-right:4px;"></i> Forwarder Cargo Receipt</button></li>
+                                
                             </ul>
                         </div>
                     </div>
@@ -913,9 +942,34 @@
     </div>
 </div>
                         <div class="form-group-gf">
-                            <label class="form-label-gf" style="margin-right: 15px;">PRE-CARRIAGE VOYAGE</label>
+                            <label class="form-label-gf label-full">PRE-CARRIAGE BY</label>
                             <div class="form-input-container">
-                                <input type="text" :name="'hbls['+index+'][pre_carriage_voyage]'" class="form-control-gf" x-model="hbl.pre_carriage_voyage">
+                                <select x-show="!pcbIsCustom(hbl)" :name="pcbIsCustom(hbl) ? '' : 'hbls['+index+'][pre_carriage_by]'" class="form-control-gf no-search" x-model="hbl.pre_carriage_by" @change="if (hbl.pre_carriage_by === '__other__') { hbl.pre_carriage_by = ''; hbl.pcb_other = true; }">
+                                    <option value="">Select...</option>
+                                    @foreach($agents as $agent)
+                                        <option value="{{ $agent->name }}">{{ $agent->name }}</option>
+                                    @endforeach
+                                    @foreach($pcbExtra as $pcb)
+                                        <option value="{{ $pcb }}">{{ $pcb }} (saved)</option>
+                                    @endforeach
+                                    <option value="__other__">+ Other (type new)</option>
+                                </select>
+                                <input x-show="pcbIsCustom(hbl)" :name="pcbIsCustom(hbl) ? 'hbls['+index+'][pre_carriage_by]' : ''" type="text" class="form-control-gf" x-model="hbl.pre_carriage_by" placeholder="Type pre-carriage by">
+                                <button x-show="pcbIsCustom(hbl)" type="button" class="btn-default-gf" style="height:18px; padding:0 4px;" title="Back to list" @click="hbl.pcb_other = false; hbl.pre_carriage_by = '';">&times;</button>
+                            </div>
+                        </div>
+                        <div class="form-group-gf">
+                            <label class="form-label-gf label-full">PRE-CARRIAGE VOYAGE</label>
+                            <div class="form-input-container">
+                                <select x-show="!pcvIsCustom(hbl)" :name="pcvIsCustom(hbl) ? '' : 'hbls['+index+'][pre_carriage_voyage]'" class="form-control-gf no-search" x-model="hbl.pre_carriage_voyage" @change="if (hbl.pre_carriage_voyage === '__other__') { hbl.pre_carriage_voyage = ''; hbl.pc_voyage_other = true; }">
+                                    <option value="">Select...</option>
+                                    @foreach($pcvOptions as $pcv)
+                                        <option value="{{ $pcv }}">{{ $pcv }}</option>
+                                    @endforeach
+                                    <option value="__other__">+ Other (type new)</option>
+                                </select>
+                                <input x-show="pcvIsCustom(hbl)" :name="pcvIsCustom(hbl) ? 'hbls['+index+'][pre_carriage_voyage]' : ''" type="text" class="form-control-gf" x-model="hbl.pre_carriage_voyage" placeholder="Type voyage">
+                                <button x-show="pcvIsCustom(hbl)" type="button" class="btn-default-gf" style="height:18px; padding:0 4px;" title="Back to list" @click="hbl.pc_voyage_other = false; hbl.pre_carriage_voyage = '';">&times;</button>
                             </div>
                         </div>
                         <div class="form-group-gf">
@@ -1123,7 +1177,17 @@
                         <div class="form-group-gf">
                             <label class="form-label-gf">HBL Freight</label>
                             <div class="form-input-container">
-                                <input type="text" :name="'hbls['+index+'][hbl_freight]'" class="form-control-gf" x-model="hbl.hbl_freight">
+                                <select x-show="!hbfIsCustom(hbl)" :name="hbfIsCustom(hbl) ? '' : 'hbls['+index+'][hbl_freight]'" class="form-control-gf no-search" x-model="hbl.hbl_freight" @change="if (hbl.hbl_freight === '__other__') { hbl.hbl_freight = ''; hbl.hbf_other = true; }">
+                                    <option value="">Select...</option>
+                                    <option value="Prepaid">Prepaid</option>
+                                    <option value="Collect">Collect</option>
+                                    @foreach($hbfExtra as $hbf)
+                                        <option value="{{ $hbf }}">{{ $hbf }}</option>
+                                    @endforeach
+                                    <option value="__other__">+ Other (type new)</option>
+                                </select>
+                                <input x-show="hbfIsCustom(hbl)" :name="hbfIsCustom(hbl) ? 'hbls['+index+'][hbl_freight]' : ''" type="text" class="form-control-gf" x-model="hbl.hbl_freight" placeholder="Type freight term">
+                                <button x-show="hbfIsCustom(hbl)" type="button" class="btn-default-gf" style="height:18px; padding:0 4px;" title="Back to list" @click="hbl.hbf_other = false; hbl.hbl_freight = '';">&times;</button>
                             </div>
                         </div>
                         <div class="form-group-gf">

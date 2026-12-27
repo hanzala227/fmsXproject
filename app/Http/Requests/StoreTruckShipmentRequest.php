@@ -18,7 +18,7 @@ class StoreTruckShipmentRequest extends FormRequest
 
         return [
             'file_no' => [
-                'required',
+                'nullable',
                 'string',
                 Rule::unique('truck_shipments', 'file_no')->where(fn($q) => $q->where('company_id', $companyId)),
             ],

@@ -6,6 +6,7 @@ use App\Models\TradePartner;
 use App\Models\TradePartnerMapping;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Validation\Rule;
 
 class TradePartnerMappingController extends Controller
 {
@@ -14,7 +15,9 @@ class TradePartnerMappingController extends Controller
      */
     public function index()
     {
+        $companyId = auth()->user()?->company_id;
         $mappings = TradePartnerMapping::with('tradePartner')
+            ->when($companyId, fn($q, $c) => $q->where('company_id', $c))
             ->when(request('search'), function ($q, $search) {
                 $q->where(function ($q) use ($search) {
                     $q->where('target', 'like', "%{$search}%")
@@ -33,7 +36,7 @@ class TradePartnerMappingController extends Controller
             ->paginate(25)
             ->withQueryString();
 
-        $tradePartners = TradePartner::whereNotNull('name')->orderBy('name')->get(['id', 'name', 'code']);
+        $tradePartners = TradePartner::whereNotNull('name')->when($companyId, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get(['id', 'name', 'code']);
 
         if (request()->ajax()) {
             return response()->json([
@@ -53,15 +56,24 @@ class TradePartnerMappingController extends Controller
      */
     public function store(Request $request)
     {
+        $companyId = auth()->user()?->company_id;
+
         $validated = $request->validate([
             'target' => 'nullable|string|max:255',
             'status' => 'nullable|string|max:100',
             'sender_id' => 'nullable|string|max:255',
             'key' => 'nullable|string|max:255',
             'init_target_code' => 'nullable|string|max:255',
-            'trade_partner_id' => 'nullable|exists:trade_partners,id',
+            'trade_partner_id' => [
+                'nullable',
+                Rule::exists('trade_partners', 'id')->where('company_id', $companyId),
+            ],
             'target_code' => 'nullable|string|max:255',
         ]);
+
+        if ($companyId) {
+            $validated['company_id'] = $companyId;
+        }
 
         TradePartnerMapping::create($validated);
 
@@ -73,13 +85,18 @@ class TradePartnerMappingController extends Controller
      */
     public function update(Request $request, TradePartnerMapping $tradePartnerMapping)
     {
+        $companyId = auth()->user()?->company_id;
+
         $validated = $request->validate([
             'target' => 'nullable|string|max:255',
             'status' => 'nullable|string|max:100',
             'sender_id' => 'nullable|string|max:255',
             'key' => 'nullable|string|max:255',
             'init_target_code' => 'nullable|string|max:255',
-            'trade_partner_id' => 'nullable|exists:trade_partners,id',
+            'trade_partner_id' => [
+                'nullable',
+                Rule::exists('trade_partners', 'id')->where('company_id', $companyId),
+            ],
             'target_code' => 'nullable|string|max:255',
         ]);
 
@@ -108,7 +125,8 @@ class TradePartnerMappingController extends Controller
             'ids.*' => 'exists:trade_partner_mappings,id',
         ]);
 
-        TradePartnerMapping::whereIn('id', $request->ids)->delete();
+        $companyId = auth()->user()?->company_id;
+        TradePartnerMapping::when($companyId, fn($q, $c) => $q->where('company_id', $c))->whereIn('id', $request->ids)->delete();
 
         return response()->json(['success' => true, 'message' => count($request->ids) . ' mapping(s) deleted.']);
     }

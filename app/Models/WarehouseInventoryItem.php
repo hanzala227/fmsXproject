@@ -28,6 +28,8 @@ class WarehouseInventoryItem extends Model
         'inner_pack',
         'on_hand_qty',
         'available_qty',
+        'allocated_qty',
+        'held_qty',
         'unit_id',
         'weight_kg',
         'volume_cbm',
@@ -48,7 +50,7 @@ class WarehouseInventoryItem extends Model
 
     public function warehouse()
     {
-        return $this->belongsTo(TradePartner::class, 'warehouse_id')->whereIn('type', ['WH', 'WAREHOUSE']);
+        return $this->belongsTo(TradePartner::class, 'warehouse_id')->whereIn('type', ['WH', 'CF', 'CY', 'WAREHOUSE', 'CFS']);
     }
 
     public function customer()

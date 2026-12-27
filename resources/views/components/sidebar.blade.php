@@ -1,5 +1,5 @@
 @props(['type' => 'admin'])
-<aside class="flex-shrink-0 z-[2000] relative h-full overflow-hidden"
+<aside id="app-sidebar" data-turbo-permanent class="flex-shrink-0 z-[2000] relative h-full overflow-hidden"
        x-data="{
     activeMenu: '{{ Request::segment(1) }}',
     openMenus: [],
@@ -19,10 +19,6 @@ x-init="
         openMenus = [activeMenu]; 
         if(activeMenu === 'settings') openMenus = ['settings-menu']; 
     }
-    $nextTick(() => {
-        const sc = $el.querySelector('.custom-sidebar-scrollbar');
-        if (sc) sc.scrollTop = 0;
-    });
 ">
     <div class="flex flex-col w-[200px] h-full border-r border-white/10" style="background-color: #405189 !important; color: #ffffff !important;">
         <!-- Logo Area -->
@@ -44,6 +40,13 @@ x-init="
                     <div class="flex items-center" :class="isCollapsed ? 'justify-center w-full' : ''">
                         <i class="fa fa-dashboard text-center text-[14px]" :class="isCollapsed ? '!mr-0 !w-auto' : 'mr-3 w-5'"></i>
                         <span x-show="!isCollapsed" class="uppercase tracking-widest font-bold">Dashboard</span>
+                    </div>
+                </a>
+
+                <a href="/chat" class="sidebar-nav-item flex items-center transition-all duration-200 {{ request()->is('chat*') ? 'active-link' : 'nav-link' }}" style="text-decoration: none;" :class="isCollapsed ? 'justify-center px-0' : 'px-4'">
+                    <div class="flex items-center" :class="isCollapsed ? 'justify-center w-full' : ''">
+                        <i class="fa fa-comments text-center text-[14px]" :class="isCollapsed ? '!mr-0 !w-auto' : 'mr-3 w-5'"></i>
+                        <span x-show="!isCollapsed" class="uppercase tracking-widest font-bold">Chat</span>
                     </div>
                 </a>
 
@@ -133,6 +136,8 @@ x-init="
                                     ['url' => '/warehouse/items', 'label' => 'Item List'],
                                     ['url' => '/warehouse/inventory/summary', 'label' => 'Inventory Summary'],
                                     ['url' => '/warehouse/inventory/detail', 'label' => 'Inventory Detail'],
+                                    ['url' => '/warehouse/adjustments', 'label' => 'Stock Adjustments'],
+                                    ['url' => '/warehouse/ledger', 'label' => 'Stock Ledger'],
                                 ]],
                                 ['url' => '/warehouse/automobile', 'label' => 'Automobile List'],
                             ]],
@@ -185,7 +190,6 @@ x-init="
                                 ['url' => '/trade-partner/create', 'label' => 'New Customer'],
                                 ['url' => '/trade-partner/credit-entry', 'label' => 'Customer Credit Entry'],
                                 ['url' => '/trade-partner/list', 'label' => 'Customer List'],
-                                ['url' => '/trade-partner/mapping-list', 'label' => 'Customer Mapping List'],
                             ]],
                             ['id' => 'reports', 'label' => 'Report', 'icon' => 'fa-bar-chart', 'sub' => [
                                 ['url' => '/report/advanced', 'label' => 'Advanced Report'],
@@ -410,10 +414,11 @@ x-init="
                             <i class="fa fa-plug mr-2 text-cyan-400" style="font-size: 9px;"></i> Integrations & API
                         </a>
                         
-                        <!-- HBL Templates Link -->
+                        {{-- HBL Templates Link - hidden in sidebar (route still works at /settings/hbl-templates; uncomment to show again)
                         <a href="{{ route('settings.hbl-templates') }}" class="sidebar-sub-item block transition-all duration-200 {{ Request::is('settings/hbl-templates*') ? 'active-sub-link' : 'sub-link' }} uppercase tracking-widest border-b border-white/5 last:border-none">
                             <i class="fa fa-file-text mr-2" style="font-size: 9px;"></i> HBL Templates
                         </a>
+                        --}}
                         
                     </div>
                 </div>

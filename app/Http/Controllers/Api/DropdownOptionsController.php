@@ -13,6 +13,7 @@ use App\Models\ContainerType;
 use App\Models\Warehouse;
 use App\Models\Currency;
 use App\Models\Quotation;
+use App\Models\Country;
 use Illuminate\Http\Request;
 
 class DropdownOptionsController extends Controller
@@ -42,8 +43,10 @@ class DropdownOptionsController extends Controller
                         'is_shipper' => in_array($type, ['SH', 'KS', 'SHIPPER_KNOWN', 'SHIPPER_UNKNOWN']),
                         // Consignee types: CN, CONSIGNEE
                         'is_consignee' => in_array($type, ['CN', 'CONSIGNEE']),
-                        // Oversea Agent types: PR, AGENT, FR, FORWARDER, FW, AG, OA
-                        'is_oversea_agent' => in_array($type, ['PR', 'AGENT', 'FR', 'FORWARDER', 'FW', 'AG', 'OA']),
+                        // Oversea Agent: type stored as 'OVERSEAS AGENT' in DB
+                        'is_oversea_agent' => $type === 'OVERSEAS AGENT',
+                        // Local Agent: agent types that are not oversea agents (PR, FR, FW, AG, OA)
+                        'is_local_agent' => in_array($type, ['PR', 'FR', 'FW', 'AG', 'OA']),
                         // Trucker types: TK, TRUCKER, TR
                         'is_trucker' => in_array($type, ['TK', 'TRUCKER', 'TR']),
                         // Vendor types: VR, VENDOR
@@ -127,6 +130,15 @@ class DropdownOptionsController extends Controller
             ->get();
 
         return response()->json(['data' => $warehouses]);
+    }
+
+    public function countries(Request $request)
+    {
+        $countries = Country::orderBy('name')
+            ->select('id', 'name', 'code')
+            ->get();
+
+        return response()->json(['data' => $countries]);
     }
 
     public function currencies(Request $request)

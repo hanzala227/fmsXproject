@@ -59,6 +59,16 @@ class UpdateAirImportRequest extends FormRequest
         };
         
         $companyId = auth()->user()?->company_id ?? 1;
+
+        $existingMawb = is_object($param) ? ($param->mawb_no ?? null) : null;
+        $mawbRules = [
+            'nullable',
+            'string',
+            Rule::unique('air_imports', 'mawb_no')->where(fn($q) => $q->where('company_id', $companyId))->ignore($id),
+        ];
+        if (trim((string) $this->input('mawb_no')) !== trim((string) $existingMawb)) {
+            $mawbRules[] = new IataMawbRule();
+        }
         
         return [
             'file_no' => [
@@ -66,12 +76,7 @@ class UpdateAirImportRequest extends FormRequest
                 'string',
                 Rule::unique('air_imports', 'file_no')->where(fn($q) => $q->where('company_id', $companyId))->ignore($id),
             ],
-            'mawb_no' => [
-                'nullable',
-                'string',
-                Rule::unique('air_imports', 'mawb_no')->where(fn($q) => $q->where('company_id', $companyId))->ignore($id),
-                new IataMawbRule(),
-            ],
+            'mawb_no' => $mawbRules,
             'post_date' => 'nullable|date',
             'office_id' => 'nullable|exists:offices,id',
             'op_id' => 'nullable|exists:users,id',

@@ -9,7 +9,7 @@
                 <span>Dashboard</span>
                 <span style="font-size: 10px; font-weight: 700; background: #e0e7ff; color: #4338ca; padding: 2px 8px; border-radius: 9999px; text-transform: uppercase; letter-spacing: 0.5px;">Freight SaaS 2.0</span>
             </h1>
-            <p style="font-size: 12px; color: #64748b; margin: 4px 0 0;">Multi-tenant freight forwarding operations, tenant health, and platform infrastructure</p>
+            <p style="font-size: 12px; color: #64748b; margin: 4px 0 0;">Platform overview</p>
         </div>
         <div style="display: flex; align-items: center; gap: 8px;">
             <div style="display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; height: 32px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 4px; font-size: 11px; color: #64748b;">
@@ -54,20 +54,19 @@
     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-bottom: 20px;">
         @php
             $cards = [
-                ['label' => 'Total Companies', 'key' => 'total_companies', 'value' => $stats['total_companies'], 'icon' => 'fa-building', 'color' => '#3b82f6', 'bg' => 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)', 'sub' => 'Freight Tenants'],
-                ['label' => 'Active Tenants', 'key' => 'active_companies', 'value' => $stats['active_companies'], 'icon' => 'fa-check-circle', 'color' => '#10b981', 'bg' => 'linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%)', 'sub' => '100% Operational'],
-                ['label' => 'Trial Accounts', 'key' => 'trial_companies', 'value' => $stats['trial_companies'], 'icon' => 'fa-clock-o', 'color' => '#f59e0b', 'bg' => 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)', 'sub' => 'Active Trials'],
-                ['label' => 'Suspended', 'key' => 'suspended_companies', 'value' => $stats['suspended_companies'], 'icon' => 'fa-ban', 'color' => '#ef4444', 'bg' => 'linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%)', 'sub' => 'Zero Lockouts'],
-                ['label' => 'Total Users', 'key' => 'total_users', 'value' => $stats['total_users'], 'icon' => 'fa-users', 'color' => '#8b5cf6', 'bg' => 'linear-gradient(135deg, #f5f3ff 0%, #ede9fe 100%)', 'sub' => 'Across All Tenants'],
-                ['label' => 'Open Bugs', 'key' => 'open_bugs', 'value' => $stats['open_bugs'], 'icon' => 'fa-bug', 'color' => '#f43f5e', 'bg' => 'linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%)', 'sub' => 'Active In System'],
-                ['label' => 'Support Tickets', 'key' => 'support_tickets', 'value' => $stats['support_tickets'], 'icon' => 'fa-life-ring', 'color' => '#6366f1', 'bg' => 'linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%)', 'sub' => 'Pending Review'],
+                ['label' => 'Total Companies', 'key' => 'total_companies', 'value' => $stats['total_companies'], 'icon' => 'fa-building', 'color' => '#3b82f6', 'bg' => 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)', 'sub' => 'Tenants'],
+                ['label' => 'Active Tenants', 'key' => 'active_companies', 'value' => $stats['active_companies'], 'icon' => 'fa-check-circle', 'color' => '#10b981', 'bg' => 'linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%)', 'sub' => 'Active'],
+                ['label' => 'Trial Accounts', 'key' => 'trial_companies', 'value' => $stats['trial_companies'], 'icon' => 'fa-clock-o', 'color' => '#f59e0b', 'bg' => 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)', 'sub' => 'Trials'],
+                ['label' => 'Suspended', 'key' => 'suspended_companies', 'value' => $stats['suspended_companies'], 'icon' => 'fa-ban', 'color' => '#ef4444', 'bg' => 'linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%)', 'sub' => 'Suspended'],
+                ['label' => 'Total Users', 'key' => 'total_users', 'value' => $stats['total_users'], 'icon' => 'fa-users', 'color' => '#8b5cf6', 'bg' => 'linear-gradient(135deg, #f5f3ff 0%, #ede9fe 100%)', 'sub' => 'Users'],
+                ['label' => 'Open Bugs', 'key' => 'open_bugs', 'value' => $stats['open_bugs'], 'icon' => 'fa-bug', 'color' => '#f43f5e', 'bg' => 'linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%)', 'sub' => 'Open'],
+                ['label' => 'Support Tickets', 'key' => 'support_tickets', 'value' => $stats['support_tickets'], 'icon' => 'fa-life-ring', 'color' => '#6366f1', 'bg' => 'linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%)', 'sub' => 'Tickets'],
                 ['label' => 'Monthly Revenue', 'key' => 'monthly_revenue', 'value' => ($stats['currency_symbol'] ?? '$') . number_format($stats['monthly_revenue']), 'icon' => 'fa-line-chart', 'color' => '#059669', 'bg' => 'linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%)', 'sub' => 'MRR (' . ($stats['currency_code'] ?? 'USD') . ')'],
             ];
         @endphp
 
         @foreach($cards as $card)
-        <div style="background: #fff; border: 1px solid rgba(226, 232, 240, 0.8); border-radius: 14px; padding: 18px 20px; display: flex; align-items: flex-start; justify-content: space-between; box-shadow: 0 2px 4px rgba(0,0,0,0.02); transition: all 0.25s ease; position: relative; overflow: hidden;" onmouseover="this.style.transform='translateY(-2px)'; this.style.boxShadow='0 10px 15px -3px rgba(0, 0, 0, 0.05)'" onmouseout="this.style.transform='none'; this.style.boxShadow='0 2px 4px rgba(0,0,0,0.02)'">
-            <div style="position: absolute; top: -15px; right: -15px; width: 90px; height: 90px; background: {{ $card['bg'] }}; border-radius: 50%; opacity: 0.5; z-index: 0; filter: blur(18px);"></div>
+        <div style="background: #fff; border: 1px solid #e7ecf1; border-radius: 6px; padding: 16px 18px; display: flex; align-items: flex-start; justify-content: space-between; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05); transition: all 0.2s ease; position: relative; overflow: hidden;" onmouseover="this.style.transform='translateY(-2px)'; this.style.boxShadow='0 10px 15px -3px rgba(0, 0, 0, 0.05)'" onmouseout="this.style.transform='none'; this.style.boxShadow='0 2px 4px rgba(0,0,0,0.02)'">
             <div style="z-index: 1;">
                 <div style="font-size: 11px; color: #64748b; font-weight: 700; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;">{{ $card['label'] }}</div>
                 <div style="font-size: 28px; font-weight: 800; color: #0f172a; font-family: 'Inter', sans-serif; letter-spacing: -0.5px; line-height: 1;">
@@ -75,7 +74,7 @@
                 </div>
                 <div style="font-size: 11px; color: #94a3b8; margin-top: 6px; font-weight: 500;">{{ $card['sub'] }}</div>
             </div>
-            <div style="width: 44px; height: 44px; border-radius: 12px; background: {{ $card['bg'] }}; display: flex; align-items: center; justify-content: center; z-index: 1; border: 1px solid rgba(255,255,255,0.7); box-shadow: 0 2px 4px rgba(0,0,0,0.04);">
+            <div style="width: 44px; height: 44px; border-radius: 6px; background: #fff; display: flex; align-items: center; justify-content: center; z-index: 1; border: 1px solid rgba(226,232,240,0.8);">
                 <i class="fa {{ $card['icon'] }}" style="font-size: 18px; color: {{ $card['color'] }};"></i>
             </div>
         </div>
@@ -83,76 +82,69 @@
     </div>
 
     {{-- FREIGHT STANDARD OPERATIONS PULSE (Platform-Wide Logistics Activity) --}}
-    <div style="background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); border-radius: 16px; padding: 20px 24px; color: #fff; margin-bottom: 24px; box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.25);">
+    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 16px 20px; color: #1e293b; margin-bottom: 20px;">
         <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 12px;">
             <div style="display: flex; align-items: center; gap: 10px;">
                 <div style="width: 32px; height: 32px; border-radius: 8px; background: rgba(59, 130, 246, 0.2); display: flex; align-items: center; justify-content: center; color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4);">
                     <i class="fa fa-globe" style="font-size: 16px;"></i>
                 </div>
                 <div>
-                    <h2 style="font-size: 14px; font-weight: 700; margin: 0; color: #fff; letter-spacing: 0.5px; text-transform: uppercase;">Freight Operations Pulse (All Tenants)</h2>
-                    <p style="font-size: 11px; color: #94a3b8; margin: 2px 0 0;">Live platform-wide logistics throughput across multimodal freight corridors</p>
+                    <h2 style="font-size: 14px; font-weight: 700; margin: 0; color: #1e293b; letter-spacing: 0.5px; text-transform: uppercase;">Freight Operations Pulse (All Tenants)</h2>
+                    <p style="font-size: 11px; color: #64748b; margin: 2px 0 0;">Platform-wide logistics throughput</p>
                 </div>
             </div>
             <div style="display: flex; align-items: center; gap: 12px;">
-                <span style="font-size: 11px; background: rgba(16, 185, 129, 0.2); color: #34d399; padding: 4px 10px; border-radius: 20px; font-weight: 600; border: 1px solid rgba(16, 185, 129, 0.3);">
+                <span style="font-size: 11px; background: #ecfdf5; color: #059669; padding: 4px 10px; border-radius: 20px; font-weight: 600; border: 1px solid #a7f3d0;">
                     <i class="fa fa-circle" style="font-size: 8px; margin-right: 4px;"></i> Carrier APIs Active (<span x-text="stats.active_carrier_apis">{{ $stats['active_carrier_apis'] }}</span>)
-                </span>
-                <span style="font-size: 11px; background: rgba(139, 92, 246, 0.2); color: #c084fc; padding: 4px 10px; border-radius: 20px; font-weight: 600; border: 1px solid rgba(139, 92, 246, 0.3);">
-                    <i class="fa fa-bolt" style="margin-right: 4px;"></i> Frexo AI Resilient
                 </span>
             </div>
         </div>
 
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px;">
             {{-- Ocean Freight --}}
-            <div style="background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 14px 16px;">
+            <div style="background: #fff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px 14px;">
                 <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
                     <span style="font-size: 11px; font-weight: 600; color: #38bdf8; text-transform: uppercase; letter-spacing: 0.5px;">Ocean Freight</span>
                     <i class="fa fa-ship" style="color: #38bdf8;"></i>
                 </div>
-                <div style="font-size: 24px; font-weight: 800; color: #fff;"><span x-text="stats.ocean_shipments">{{ $stats['ocean_shipments'] }}</span> <span style="font-size: 11px; font-weight: 500; color: #94a3b8;">Shipments</span></div>
-                <div style="font-size: 10px; color: #cbd5e1; margin-top: 6px; display: flex; justify-content: space-between;">
+                <div style="font-size: 24px; font-weight: 800; color: #1e293b;"><span x-text="stats.ocean_shipments">{{ $stats['ocean_shipments'] }}</span> <span style="font-size: 11px; font-weight: 500; color: #64748b;">Shipments</span></div>
+                <div style="font-size: 10px; color: #64748b; margin-top: 6px; display: flex; justify-content: space-between;">
                     <span>Containers: <strong><span x-text="stats.ocean_containers">{{ $stats['ocean_containers'] }}</span> TEU</strong></span>
                     <span>HBLs: <strong><span x-text="stats.ocean_hbls">{{ $stats['ocean_hbls'] }}</span></strong></span>
                 </div>
             </div>
 
             {{-- Air Cargo --}}
-            <div style="background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 14px 16px;">
+            <div style="background: #fff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px 14px;">
                 <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
                     <span style="font-size: 11px; font-weight: 600; color: #a78bfa; text-transform: uppercase; letter-spacing: 0.5px;">Air Cargo</span>
                     <i class="fa fa-plane" style="color: #a78bfa;"></i>
                 </div>
-                <div style="font-size: 24px; font-weight: 800; color: #fff;"><span x-text="stats.air_shipments">{{ $stats['air_shipments'] }}</span> <span style="font-size: 11px; font-weight: 500; color: #94a3b8;">Shipments</span></div>
-                <div style="font-size: 10px; color: #cbd5e1; margin-top: 6px; display: flex; justify-content: space-between;">
+                <div style="font-size: 24px; font-weight: 800; color: #1e293b;"><span x-text="stats.air_shipments">{{ $stats['air_shipments'] }}</span> <span style="font-size: 11px; font-weight: 500; color: #64748b;">Shipments</span></div>
+                <div style="font-size: 10px; color: #64748b; margin-top: 6px; display: flex; justify-content: space-between;">
                     <span>HAWBs: <strong><span x-text="stats.air_hawbs">{{ $stats['air_hawbs'] }}</span></strong></span>
                     <span>IATA Standard: <strong>1:6000</strong></span>
                 </div>
             </div>
 
             {{-- Land Transport --}}
-            <div style="background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 14px 16px;">
+            <div style="background: #fff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px 14px;">
                 <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
                     <span style="font-size: 11px; font-weight: 600; color: #fbbf24; text-transform: uppercase; letter-spacing: 0.5px;">Land Transport</span>
                     <i class="fa fa-truck" style="color: #fbbf24;"></i>
                 </div>
-                <div style="font-size: 24px; font-weight: 800; color: #fff;"><span x-text="stats.truck_shipments">{{ $stats['truck_shipments'] }}</span> <span style="font-size: 11px; font-weight: 500; color: #94a3b8;">Shipments</span></div>
-                <div style="font-size: 10px; color: #cbd5e1; margin-top: 6px;">
-                    <span>Cross-Border & Drayage Dispatch</span>
-                </div>
+                <div style="font-size: 24px; font-weight: 800; color: #1e293b;"><span x-text="stats.truck_shipments">{{ $stats['truck_shipments'] }}</span> <span style="font-size: 11px; font-weight: 500; color: #64748b;">Shipments</span></div>
+
             </div>
 
             {{-- Total Movements --}}
-            <div style="background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 14px 16px;">
+            <div style="background: #fff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px 14px;">
                 <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
                     <span style="font-size: 11px; font-weight: 600; color: #34d399; text-transform: uppercase; letter-spacing: 0.5px;">Total Movements</span>
                     <i class="fa fa-exchange" style="color: #34d399;"></i>
                 </div>
-                <div style="font-size: 24px; font-weight: 800; color: #fff;"><span x-text="stats.total_freight_movements">{{ $stats['total_freight_movements'] }}</span> <span style="font-size: 11px; font-weight: 500; color: #94a3b8;">Jobs</span></div>
-                <div style="font-size: 10px; color: #cbd5e1; margin-top: 6px;">
-                    <span>Multimodal Cloud Architecture</span>
-                </div>
+                <div style="font-size: 24px; font-weight: 800; color: #1e293b;"><span x-text="stats.total_freight_movements">{{ $stats['total_freight_movements'] }}</span> <span style="font-size: 11px; font-weight: 500; color: #64748b;">Jobs</span></div>
+
             </div>
         </div>
     </div>
@@ -160,7 +152,7 @@
     {{-- Charts and Primary Tables Grid --}}
     <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 24px; margin-bottom: 24px;">
         {{-- Real Dynamic Freight & Company Growth Charts --}}
-        <div style="background: #fff; border: 1px solid rgba(226, 232, 240, 0.8); border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.02); display: flex; flex-direction: column;">
+        <div style="background: #fff; border: 1px solid rgba(226, 232, 240, 0.8); border-radius: 6px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.02); display: flex; flex-direction: column;">
             <div style="padding: 20px 24px; border-bottom: 1px solid rgba(226, 232, 240, 0.5); display: flex; align-items: center; justify-content: space-between; background: #f8fafc; flex-wrap: wrap; gap: 10px;">
                 <div>
                     <h3 style="margin: 0; font-size: 15px; font-weight: 700; color: #0f172a;">Freight Volume & Tenant Growth</h3>
@@ -220,7 +212,7 @@
         {{-- Right Column: Recent Companies & Open Tickets --}}
         <div style="display: flex; flex-direction: column; gap: 20px;">
             {{-- Recent Freight Forwarder Tenants --}}
-            <div style="background: #fff; border: 1px solid rgba(226, 232, 240, 0.8); border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.02);">
+            <div style="background: #fff; border: 1px solid rgba(226, 232, 240, 0.8); border-radius: 6px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.02);">
                 <div style="padding: 16px 20px; border-bottom: 1px solid rgba(226, 232, 240, 0.5); display: flex; align-items: center; justify-content: space-between; background: #f8fafc;">
                     <span style="font-size: 14px; font-weight: 700; color: #0f172a;">Recent Tenants</span>
                     <a href="{{ route('super-admin.companies.index') }}" style="font-size: 11px; color: #6366f1; text-decoration: none; font-weight: 700; background: #eef2ff; padding: 3px 8px; border-radius: 12px;">View All →</a>
@@ -249,7 +241,7 @@
             </div>
 
             {{-- Open Support & Bugs Quick Resolution --}}
-            <div style="background: #fff; border: 1px solid rgba(226, 232, 240, 0.8); border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.02);">
+            <div style="background: #fff; border: 1px solid rgba(226, 232, 240, 0.8); border-radius: 6px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.02);">
                 <div style="padding: 16px 20px; border-bottom: 1px solid rgba(226, 232, 240, 0.5); display: flex; align-items: center; justify-content: space-between; background: #f8fafc;">
                     <span style="font-size: 14px; font-weight: 700; color: #0f172a;">Active Tickets & Bugs</span>
                     <a href="{{ route('super-admin.support-center.index') }}" style="font-size: 11px; color: #6366f1; text-decoration: none; font-weight: 700; background: #eef2ff; padding: 3px 8px; border-radius: 12px;">Manage →</a>
@@ -283,7 +275,7 @@
     {{-- Bottom Row: Live Freight Activity Feed & System Audit Logs --}}
     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
         {{-- Live Platform Freight Shipments --}}
-        <div style="background: #fff; border: 1px solid rgba(226, 232, 240, 0.8); border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.02);">
+        <div style="background: #fff; border: 1px solid rgba(226, 232, 240, 0.8); border-radius: 6px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.02);">
             <div style="padding: 16px 20px; border-bottom: 1px solid rgba(226, 232, 240, 0.5); display: flex; align-items: center; justify-content: space-between; background: #f8fafc;">
                 <span style="font-size: 14px; font-weight: 700; color: #0f172a;"><i class="fa fa-cubes text-blue-500"></i> Recent Freight Movements</span>
                 <span style="font-size: 11px; color: #64748b; font-weight: 500;">Live Feed</span>
@@ -311,7 +303,7 @@
         </div>
 
         {{-- System Audit Logs --}}
-        <div style="background: #fff; border: 1px solid rgba(226, 232, 240, 0.8); border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.02);">
+        <div style="background: #fff; border: 1px solid rgba(226, 232, 240, 0.8); border-radius: 6px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.02);">
             <div style="padding: 16px 20px; border-bottom: 1px solid rgba(226, 232, 240, 0.5); display: flex; align-items: center; justify-content: space-between; background: #f8fafc;">
                 <span style="font-size: 14px; font-weight: 700; color: #0f172a;"><i class="fa fa-shield text-indigo-500"></i> Platform Security & Audit Logs</span>
                 <a href="{{ route('super-admin.audit-log') }}" style="font-size: 11px; color: #6366f1; text-decoration: none; font-weight: 700; background: #eef2ff; padding: 3px 8px; border-radius: 12px;">Full Log →</a>

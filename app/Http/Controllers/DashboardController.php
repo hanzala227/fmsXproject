@@ -99,7 +99,28 @@ class DashboardController extends Controller
             $activeLastYearIds = $this->getActiveCustomerIds($companyId, $allClientIds, $twelveMonthsAgo);
         }
 
-        $activeCustomers = $activeIds->count();
+        // Active / Deactivated customer counts use the same rule as the Customer List filter:
+        // Active = not soft-deleted AND status is not INACTIVE.
+        // Deactivated = soft-deleted OR status is INACTIVE.
+        $activeCustomers = 0;
+        $deactivatedCustomers = 0;
+        try {
+            $activeCustomers = $this->scopeTenant(TradePartner::query(), $companyId)
+                ->where(function ($q) {
+                    $q->whereNull('status')
+                      ->orWhereRaw('UPPER(status) != ?', ['INACTIVE']);
+                })
+                ->count();
+        } catch (\Exception $e) {}
+        try {
+            $deactivatedCustomers = $this->scopeTenant(TradePartner::withTrashed(), $companyId)
+                ->where(function ($q) {
+                    $q->whereNotNull('deleted_at')
+                      ->orWhereRaw('UPPER(status) = ?', ['INACTIVE']);
+                })
+                ->count();
+        } catch (\Exception $e) {}
+
         $lostCustomers   = $allClientIds->diff($activeLastYearIds)->count();
         $totalProfit     = $arTotal - $apTotal;
 
@@ -129,7 +150,7 @@ class DashboardController extends Controller
         $volumeChangePercent = $prevVolume > 0 ? round((($totalVolume - $prevVolume) / $prevVolume) * 100, 1) : 0;
 
         return compact('totalProfit', 'totalVolume', 'activeCustomers', 'lostCustomers',
-            'profitChangePercent', 'volumeChangePercent', 'prevProfit', 'prevVolume');
+            'deactivatedCustomers', 'profitChangePercent', 'volumeChangePercent', 'prevProfit', 'prevVolume');
     }
 
     // ─────────────────────────────────────────────────────────
@@ -481,48 +502,60 @@ class DashboardController extends Controller
                     }
                 }
 
-                if ($hblCandidates->isEmpty() && !empty($q->customer_id)) {
-                    if ($h = $this->scopeTenant(\App\Models\OceanExportHbl::query(), $companyId)->where('customer_id', $q->customer_id)->latest('updated_at')->first()) {
-                        if ($h->hbl_no) $hblCandidates->push(['model' => $h, 'no' => $h->hbl_no, 'type' => 'OE_HBL', 'time' => $h->updated_at ?? $h->created_at ?? $h->id]);
-                    }
-                    if ($h = $this->scopeTenant(\App\Models\AirExportHbl::query(), $companyId)->where('customer_id', $q->customer_id)->latest('updated_at')->first()) {
-                        if ($h->hawb_no) $hblCandidates->push(['model' => $h, 'no' => $h->hawb_no, 'type' => 'AE_HAWB', 'time' => $h->updated_at ?? $h->created_at ?? $h->id]);
-                    }
-                    if ($h = $this->scopeTenant(\App\Models\OceanImportHbl::query(), $companyId)->where('customer_id', $q->customer_id)->latest('updated_at')->first()) {
-                        if ($h->hbl_no) $hblCandidates->push(['model' => $h, 'no' => $h->hbl_no, 'type' => 'OI_HBL', 'time' => $h->updated_at ?? $h->created_at ?? $h->id]);
-                    }
-                    if ($h = $this->scopeTenant(\App\Models\AirImportHbl::query(), $companyId)->where('customer_id', $q->customer_id)->latest('updated_at')->first()) {
-                        if ($h->hawb_no) $hblCandidates->push(['model' => $h, 'no' => $h->hawb_no, 'type' => 'AI_HAWB', 'time' => $h->updated_at ?? $h->created_at ?? $h->id]);
-                    }
-                }
-
                 $bestHbl = $hblCandidates->sortByDesc('time')->first();
                 $hblHawbNo = $bestHbl ? $bestHbl['no'] : '--';
 
-                // Workflow Milestones (Ticket 04)
-                $hasAms = $connectedShipment && (!empty($connectedShipment->ams_no) || !empty($connectedShipment->isf_no));
-                $hasHbl = !empty($bestHbl);
-                $hasBooking = !empty($q->booking_no);
-                $qStatusLower = strtolower($q->status ?? 'draft');
+                // Status: the real record wins over a guess (Ticket 04)
+                $qStatusLower = strtolower(trim((string) ($q->status ?? 'draft')));
 
-                if ($hasAms) {
+                $closedStatusLabels = [
+                    'cancelled' => 'Cancelled',
+                    'canceled'  => 'Cancelled',
+                    'lost'      => 'Lost',
+                    'rejected'  => 'Rejected',
+                    'expired'   => 'Expired',
+                    'ghosted'   => 'Ghosted',
+                ];
+
+                // Latest status log entry, but skip the generic ones.
+                $logStatusName = null;
+                if ($connectedShipment) {
+                    $log = $this->scopeTenant(ShipmentStatusLog::query(), $companyId)
+                        ->where('shipment_type', get_class($connectedShipment))
+                        ->where('shipment_id', $connectedShipment->id)
+                        ->orderByDesc('event_time')
+                        ->orderByDesc('id')
+                        ->first();
+
+                    $genericNames = ['created', 'updated', 'shipment created', 'shipment modified', 'status updated'];
+                    if ($log && !empty($log->status_name) && !in_array(strtolower(trim($log->status_name)), $genericNames, true)) {
+                        $logStatusName = trim($log->status_name);
+                    }
+                }
+
+                if (isset($closedStatusLabels[$qStatusLower])) {
+                    $milestoneStatus = $closedStatusLabels[$qStatusLower];
+                    $milestoneBadge  = in_array($qStatusLower, ['expired', 'ghosted'], true)
+                        ? 'badge-subtle-secondary'
+                        : 'badge-subtle-danger';
+                } elseif ($logStatusName !== null) {
+                    $milestoneStatus = $logStatusName;
+                    $milestoneBadge  = $this->statusBadge($logStatusName);
+                } elseif ($connectedShipment && (!empty($connectedShipment->ams_no) || !empty($connectedShipment->isf_no))) {
                     $milestoneStatus = 'AMS Submitted';
                     $milestoneBadge  = 'badge-subtle-success';
-                } elseif ($hasHbl) {
-                    $milestoneStatus = ($bestHbl['type'] ?? '') === 'AE_HAWB' ? 'HAWB Created' : 'HBL Created';
+                } elseif ($bestHbl) {
+                    $milestoneStatus = str_contains((string) ($bestHbl['type'] ?? ''), 'HAWB') ? 'HAWB Created' : 'HBL Created';
                     $milestoneBadge  = 'badge-subtle-info';
-                } elseif ($hasBooking) {
+                } elseif (!empty($q->booking_no)) {
                     $milestoneStatus = 'Booking Created';
                     $milestoneBadge  = 'badge-subtle-warning';
-                } elseif (in_array($qStatusLower, ['approved', 'won', 'closed'])) {
+                } elseif (in_array($qStatusLower, ['approved', 'won', 'closed'], true)) {
                     $milestoneStatus = 'Quotation Approved';
                     $milestoneBadge  = 'badge-subtle-success';
-                } elseif (in_array($qStatusLower, ['sent', 'negotiation', 'pending'])) {
+                } elseif (in_array($qStatusLower, ['sent', 'negotiation', 'pending'], true)) {
                     $milestoneStatus = 'Quotation Sent';
                     $milestoneBadge  = 'badge-subtle-warning';
-                } elseif (in_array($qStatusLower, ['lost', 'cancelled', 'rejected'])) {
-                    $milestoneStatus = 'Cancelled';
-                    $milestoneBadge  = 'badge-subtle-danger';
                 } else {
                     $milestoneStatus = 'Draft Created';
                     $milestoneBadge  = 'badge-subtle-secondary';
@@ -542,7 +575,9 @@ class DashboardController extends Controller
                 }
 
                 $tasks[] = [
-                    'name'              => $q->customer?->name ?? $q->customer?->company ?? 'Unknown',
+                    'name'              => $q->customer?->name
+                        ?? $q->customer?->company
+                        ?? ($q->quote_no ? 'Quote ' . $q->quote_no : 'Quote #' . $q->id),
                     'last_contacted'    => $q->updated_at ? $q->updated_at->format('M d, Y') : '--',
                     'op_rep_name'       => $opRepName,
                     'op_rep_initial'    => $opRepInitial,
@@ -550,11 +585,35 @@ class DashboardController extends Controller
                     'status'            => $milestoneStatus,
                     'badgeClass'        => $milestoneBadge,
                     'submitted_date'    => $submittedDate,
+                    'edit_url'          => route('sales.quotations.edit', $q->id),
                 ];
             }
         } catch (\Exception $e) {}
 
         return $tasks;
+    }
+
+    /**
+     * Badge class for a free-text status name.
+     */
+    protected function statusBadge(string $name): string
+    {
+        $n = strtolower($name);
+
+        foreach (['cancel', 'lost', 'reject', 'block', 'fail'] as $word) {
+            if (str_contains($n, $word)) return 'badge-subtle-danger';
+        }
+        foreach (['approv', 'won', 'deliver', 'arriv', 'complet', 'paid'] as $word) {
+            if (str_contains($n, $word)) return 'badge-subtle-success';
+        }
+        foreach (['created', 'submit', 'sent'] as $word) {
+            if (str_contains($n, $word)) return 'badge-subtle-info';
+        }
+        foreach (['expire', 'ghost', 'draft'] as $word) {
+            if (str_contains($n, $word)) return 'badge-subtle-secondary';
+        }
+
+        return 'badge-subtle-warning';
     }
 
     /**

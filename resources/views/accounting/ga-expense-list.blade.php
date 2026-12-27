@@ -286,7 +286,7 @@
                                         <td>{{ $expense->due_date ? $expense->due_date->format('m-d-Y') : '--' }}</td>
                                         <td style="text-align:center;">
                                             @php($isOverdue = $expense->due_date && $expense->due_date < now() && $expense->status !== 'PAID' && $expense->status !== 'VOID')
-                                            <span class="{{ $isOverdue ? 'badge-overdue' : '' }}">{{ $isOverdue ? $expense->due_date->diffInDays(now()) : '0' }}</span>
+                                            <span class="{{ $isOverdue ? 'badge-overdue' : '' }}">{{ $isOverdue ? (int) $expense->due_date->diffInDays(now()) : '0' }}</span>
                                         </td>
                                         <td>{{ $expense->office ? $expense->office->code : '--' }}</td>
                                         <td>{{ $expense->issuer ? $expense->issuer->name : '--' }}</td>

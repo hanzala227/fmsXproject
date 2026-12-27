@@ -23,6 +23,7 @@ use App\Http\Controllers\TradePartnerMappingController;
 use App\Http\Controllers\OceanImportController;
 use App\Http\Controllers\OceanExportController;
 use App\Http\Controllers\AirImportController;
+use App\Http\Controllers\ChatController;
 use App\Http\Controllers\AirExportController;
 use App\Http\Controllers\TruckShipmentController;
 use App\Http\Controllers\WarehouseReceiptController;
@@ -235,6 +236,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/ocean-export/{id}/batch-print-view', [OceanExportController::class, 'batchPrintView'])->name('ocean-export.batch-print-view');
     Route::get('/ocean-export/{id}/mbl-print', [OceanExportController::class, 'batchPrintView'])->name('ocean-export.mbl-print');
     Route::get('/ocean-export/{id}/dev-seg', [OceanExportController::class, 'devSegView'])->name('ocean-export.dev-seg');
+    Route::get('/ocean-export/{id}/manifest', [OceanExportController::class, 'manifest'])->name('ocean-export.manifest');
+    Route::get('/ocean-export/{id}/shipping-advice', [OceanExportController::class, 'shippingAdvice'])->name('ocean-export.shipping-advice');
     Route::get('/ocean-export/{id}/hbl-print/{hblIndex?}', [OceanExportController::class, 'hblPrint'])->name('ocean-export.hbl-print');
 
     // EDI Standard Maritime & Air Export Services (UN/EDIFACT IFTMIN, VERMAS & IATA Cargo-IMP)
@@ -360,6 +363,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/air-import/create-quote', [AirImportController::class, 'create'])->name('air-import.create-quote');
     Route::post('/air-import', [AirImportController::class, 'store'])->name('air-import.store');
     Route::get('/air-import/{air_import}/edit', [AirImportController::class, 'edit'])->name('air-import.edit');
+    Route::get('/air-import/{id}/manifest', [AirImportController::class, 'manifest'])->name('air-import.manifest');
+    Route::get('/air-import/{id}/arrival-notice', [AirImportController::class, 'arrivalNotice'])->name('air-import.arrival-notice');
     Route::put('/air-import/{air_import}', [AirImportController::class, 'update'])->name('air-import.update');
     Route::delete('/air-import/{air_import}', [AirImportController::class, 'destroy'])->name('air-import.destroy');
     Route::get('/air-import/list/mbl', [AirImportController::class, 'mblList'])->name('air-import.mbl-list');
@@ -396,6 +401,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/air-import/{id}/profit-detail', [AirImportController::class, 'profitDetailView'])->name('air-import.profit-detail');
 
     Route::get('/air-import/{air_import}/history', [AirImportController::class, 'getHistory'])->name('air-import.history');
+    Route::post('/air-import/{air_import}/status', [AirImportController::class, 'addStatusLog'])->name('air-import.status.store');
 
     Route::post('/air-import/{air_import}/documents', [AirImportController::class, 'uploadDocument'])->name('air-import.documents.store');
     Route::delete('/air-import/documents/{document}', [AirImportController::class, 'deleteDocument'])->name('air-import.documents.destroy');
@@ -428,6 +434,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/air-export/{air_export}/internal-message', [AirExportController::class, 'saveInternalMessage'])->name('air-export.internal-message');
     Route::get('/air-export/{id}/document-package', [AirExportController::class, 'documentPackage'])->name('air-export.document-package');
     Route::get('/air-export/{id}/consolidated-manifest', [AirExportController::class, 'consolidatedManifest'])->name('air-export.consolidated-manifest');
+    Route::get('/air-export/{id}/shipping-advice', [AirExportController::class, 'shippingAdvice'])->name('air-export.shipping-advice');
     Route::get('/air-export/{id}/booking-confirmation', [AirExportController::class, 'bookingConfirmation'])->name('air-export.booking-confirmation');
     Route::get('/air-export/{id}/mawb-package-label', [AirExportController::class, 'mawbPackageLabel'])->name('air-export.mawb-package-label');
     Route::post('/air-export/{id}/label-description', [AirExportController::class, 'updateLabelDescription'])->name('air-export.label-description.update');
@@ -696,6 +703,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('/warehouse/receipt/{id}', [WarehouseReceiptController::class, 'destroy'])->name('warehouse.receipts.destroy');
     Route::post('/warehouse/receipt/bulk-delete', [WarehouseReceiptController::class, 'bulkDelete'])->name('warehouse.receipts.bulk-delete');
     Route::patch('/warehouse/receipt/{id}/color', [WarehouseReceiptController::class, 'updateColor'])->name('warehouse.receipts.update-color');
+    Route::post('/warehouse/receipt/{id}/charges/create-invoice', [WarehouseReceiptController::class, 'createInvoiceFromCharges'])->name('warehouse.receipts.charges.create-invoice');
     Route::get('/warehouse/receipt/export-csv', [WarehouseReceiptController::class, 'exportCsv'])->name('warehouse.receipts.export-csv');
     // Receipt Documents
     Route::post('/warehouse/receipt/{warehouse_receipt}/documents', [WarehouseReceiptController::class, 'uploadDocument'])->name('warehouse.receipts.documents.store');
@@ -753,6 +761,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('/warehouse/inventory/detail/{id}', [WarehouseInventoryItemController::class, 'detailDestroy'])->name('inventory.detail.destroy');
     Route::match(['GET', 'POST', 'DELETE'], '/warehouse/inventory/detail/bulk-delete', [WarehouseInventoryItemController::class, 'detailBulkDelete'])->name('inventory.detail.bulk-delete');
     Route::get('/warehouse/inventory/detail/export-csv', [WarehouseInventoryItemController::class, 'detailExportCsv'])->name('inventory.detail.export-csv');
+
+    // Warehouse Stock Adjustments / Holds / Transfers
+    Route::get('/warehouse/adjustments', [\App\Http\Controllers\WarehouseStockAdjustmentController::class, 'index'])->name('warehouse.adjustments.index');
+    Route::post('/warehouse/adjustments', [\App\Http\Controllers\WarehouseStockAdjustmentController::class, 'store'])->name('warehouse.adjustments.store');
+
+    Route::get('/warehouse/ledger', [\App\Http\Controllers\WarehouseStockLedgerController::class, 'index'])->name('warehouse.ledger.index');
 
     // Warehouse Automobile
     Route::get('/warehouse/automobile', [WarehouseAutomobileController::class, 'index'])->name('warehouse.automobile.index');
@@ -959,6 +973,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/accounting/invoice/export-csv', [InvoiceController::class, 'exportCsv'])->name('accounting.invoices.export-csv');
     Route::match(['GET', 'POST', 'DELETE'], '/accounting/invoice/bulk-delete', [InvoiceController::class, 'bulkDelete'])->name('accounting.invoices.bulk-delete');
     Route::post('/accounting/invoice/batch-update-status', [InvoiceController::class, 'batchUpdateStatus'])->name('accounting.invoices.batch-update-status');
+    Route::post('/accounting/invoice/lock', [InvoiceController::class, 'toggleLock'])->name('accounting.invoices.toggle-lock');
     Route::patch('/accounting/invoice/{invoice}/color', [InvoiceController::class, 'updateColor'])->name('accounting.invoices.update-color');
     Route::get('/accounting/invoice/{invoice}/duplicate', [InvoiceController::class, 'duplicate'])->name('accounting.invoices.duplicate');
     // Invoice Documents
@@ -1426,7 +1441,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/ocean-import/{ocean_import}/send-batch-email', [App\Http\Controllers\OceanImportController::class, 'sendBatchEmail'])->name('ocean-import.send-batch-email');
     Route::post('/ocean-import/{ocean_import}/send-manifest-email', [App\Http\Controllers\OceanImportController::class, 'sendManifestEmail'])->name('ocean-import.send-manifest-email');
     Route::get('/ocean-import/{id}/batch-print-view', [App\Http\Controllers\OceanImportController::class, 'batchPrintView'])->name('ocean-import.batch-print-view');
-    Route::get('/ocean-import/{id}/arrival-notice', [App\Http\Controllers\OceanImportController::class, 'batchPrintView'])->name('ocean-import.arrival-notice');
+    Route::get('/ocean-import/{id}/arrival-notice', [App\Http\Controllers\OceanImportController::class, 'arrivalNotice'])->name('ocean-import.arrival-notice');
     Route::get('/ocean-import/{id}/dev-seg', [App\Http\Controllers\OceanImportController::class, 'devSegView'])->name('ocean-import.dev-seg');
     Route::get('/ocean-import/{id}/delivery-order', [App\Http\Controllers\OceanImportController::class, 'deliveryOrderView'])->name('ocean-import.delivery-order');
     Route::get('/ocean-import/{id}/profit-summary', [App\Http\Controllers\OceanImportController::class, 'profitSummaryView'])->name('ocean-import.profit-summary');
@@ -1435,3 +1450,19 @@ Route::middleware(['auth'])->group(function () {
 
 // Public Paddle Webhook (No CSRF & No Session Auth)
 Route::post('/paddle/webhook', [\App\Http\Controllers\Api\PaddleWebhookController::class, 'handleWebhook'])->name('paddle.webhook');
+
+Route::middleware(['auth'])->get('/chat', [ChatController::class, 'page'])->name('chat.page');
+
+Route::middleware(['auth', 'throttle:60,1'])->prefix('chat')->name('chat.')->group(function () {
+    Route::get('/users', [ChatController::class, 'searchUsers'])->name('users.search');
+    Route::get('/contacts', [ChatController::class, 'contacts'])->name('contacts.index');
+    Route::post('/contacts', [ChatController::class, 'addContact'])->name('contacts.store');
+    Route::delete('/contacts/{contact}', [ChatController::class, 'removeContact'])->name('contacts.destroy');
+    Route::get('/conversations', [ChatController::class, 'index'])->name('conversations.index');
+    Route::post('/conversations', [ChatController::class, 'store'])->name('conversations.store');
+    Route::get('/conversations/{conversation}', [ChatController::class, 'show'])->name('conversations.show');
+    Route::post('/conversations/{conversation}/messages', [ChatController::class, 'sendMessage'])->name('messages.store');
+    Route::post('/conversations/{conversation}/typing', [ChatController::class, 'typing'])->name('typing.store');
+    Route::get('/conversations/{conversation}/typing', [ChatController::class, 'typingStatus'])->name('typing.status');
+    Route::post('/conversations/{conversation}/read', [ChatController::class, 'markRead'])->name('conversations.read');
+});

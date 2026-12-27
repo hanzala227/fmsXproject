@@ -184,6 +184,42 @@ class OceanImportController extends Controller
         $incoterms = \App\Models\Incoterm::all();
         $currencies = Currency::all();
         $serviceTerms = \App\Models\ServiceTerm::all();
+        $hblFreightOptions = \App\Models\OceanImportHbl::query()
+            ->whereNotNull('hbl_freight')
+            ->where('hbl_freight', '!=', '')
+            ->distinct()
+            ->orderBy('hbl_freight')
+            ->limit(100)
+            ->pluck('hbl_freight')
+            ->all();
+        $preCarriageCarriers = \App\Models\OceanImportHbl::query()
+            ->whereNotNull('pre_carriage_by')
+            ->where('pre_carriage_by', '!=', '')
+            ->distinct()
+            ->orderBy('pre_carriage_by')
+            ->limit(100)
+            ->pluck('pre_carriage_by')
+            ->all();
+        $preCarriageVoyages = \App\Models\OceanImportHbl::query()
+            ->whereNotNull('pre_carriage_voyage')
+            ->where('pre_carriage_voyage', '!=', '')
+            ->distinct()
+            ->orderBy('pre_carriage_voyage')
+            ->limit(100)
+            ->pluck('pre_carriage_voyage')
+            ->merge(
+                \App\Models\OceanImport::query()
+                    ->whereNotNull('voyage')
+                    ->where('voyage', '!=', '')
+                    ->distinct()
+                    ->orderBy('voyage')
+                    ->limit(200)
+                    ->pluck('voyage')
+            )
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
 
         $page = $request->segment(2);
         $quotations = Quotation::with(['customer', 'salesPerson', 'pol', 'pod', 'carrier', 'op', 'agent', 'office', 'items.currency'])->forModule('Ocean Import')->latest()->get();
@@ -203,14 +239,15 @@ class OceanImportController extends Controller
 
             $oceanImport = $source->replicate();
             
-            // Generate standard short file_no (e.g. MOI-26100001)
-            $oceanImport->file_no = \App\Services\DocumentSequenceService::generateBookingNo('MOI', OceanImport::class);
+            // Keep the booking number empty until the new record is saved.
+            $oceanImport->file_no = '';
             $oceanImport->mbl_no = null;
-            $oceanImport->save();
+            $clonedContainers = collect();
+            $clonedHbls = collect();
 
             foreach ($source->containers as $container) {
                 $clonedContainer = $container->replicate();
-                $clonedContainer->ocean_import_id = $oceanImport->id;
+                $clonedContainer->ocean_import_id = null;
                 
                 $cleanContainerNo = preg_replace('/(-Copy(-\d+)?)+$/i', '', $container->container_no ?? '');
                 if (!$cleanContainerNo) $cleanContainerNo = 'CNTR';
@@ -221,15 +258,17 @@ class OceanImportController extends Controller
                     $maxBaseLength = 255 - strlen($uniqueSuffix);
                     $proposedContainerNo = (strlen($cleanContainerNo) > $maxBaseLength) ? substr($cleanContainerNo, 0, $maxBaseLength) . $uniqueSuffix : $cleanContainerNo . $uniqueSuffix;
                     $containerAttempt++;
-                } while (\App\Models\OceanImportContainer::where('container_no', $proposedContainerNo)->where('ocean_import_id', $oceanImport->id)->exists());
+                } while (\App\Models\OceanImportContainer::where('container_no', $proposedContainerNo)->exists());
                 
                 $clonedContainer->container_no = $proposedContainerNo;
-                $clonedContainer->save();
+                $clonedContainer->setRelation('containerType', $container->containerType);
+                $clonedContainers->push($clonedContainer);
             }
+            $oceanImport->setRelation('containers', $clonedContainers);
 
             foreach ($source->hbls as $hbl) {
                 $clonedHbl = $hbl->replicate();
-                $clonedHbl->ocean_import_id = $oceanImport->id;
+                $clonedHbl->ocean_import_id = null;
                 
                 // Clean base HBL number by stripping any accumulated "- Copy ..." suffixes
                 $cleanBaseHblNo = preg_replace('/(\s*-\s*Copy(\s+\d+)?)+$/i', '', $hbl->hbl_no ?? '');
@@ -247,57 +286,42 @@ class OceanImportController extends Controller
                 } while (OceanImportHbl::where('hbl_no', $proposedHblNo)->exists());
 
                 $clonedHbl->hbl_no = $proposedHblNo;
-                $clonedHbl->save();
 
-                foreach ($hbl->containers as $container) {
-                    $clonedHbl->containers()->attach($container->id, [
-                        'pkg_qty' => $container->pivot->pkg_qty ?? null,
-                        'pkg_unit' => $container->pivot->pkg_unit ?? null,
-                        'weight_kg' => $container->pivot->weight_kg ?? null,
-                        'weight_unit' => $container->pivot->weight_unit ?? null,
-                        'measure_cbm' => $container->pivot->measure_cbm ?? null,
-                        'measure_unit' => $container->pivot->measure_unit ?? null,
-                        'po_no' => $container->pivot->po_no ?? null,
-                    ]);
-                }
+                $clonedHbl->setRelation('customer', $hbl->customer);
+                $clonedHbl->setRelation('shipper', $hbl->shipper);
+                $clonedHbl->setRelation('consignee', $hbl->consignee);
+                $clonedHbl->setRelation('containers', $hbl->containers->map(function ($container) {
+                    $cloned = $container->replicate();
+                    if ($container->pivot) {
+                        $cloned->setRelation('pivot', $container->pivot);
+                    }
+                    return $cloned;
+                }));
+                $clonedHbl->setRelation('commodities', $hbl->commodities->map->replicate());
+                $clonedHbl->setRelation('receipts', $hbl->receipts->map->replicate());
+                $clonedHbls->push($clonedHbl);
 
-                foreach ($hbl->commodities as $commodity) {
-                    $clonedHbl->commodities()->create($commodity->toArray());
-                }
-
-                foreach ($hbl->receipts as $receipt) {
-                    $clonedHbl->receipts()->create($receipt->toArray());
-                }
             }
+            $oceanImport->setRelation('hbls', $clonedHbls);
 
-            foreach ($source->charges as $charge) {
+            $clonedCharges = $source->charges->map(function ($charge) {
                 $clonedCharge = $charge->replicate();
-                $clonedCharge->ocean_import_id = $oceanImport->id;
+                $clonedCharge->ocean_import_id = null;
                 $clonedCharge->invoice_no = null;
                 $clonedCharge->invoice_date = null;
                 $clonedCharge->is_invoiced = false;
-                $clonedCharge->save();
-            }
+                $clonedCharge->setRelation('currency', $charge->currency);
+                return $clonedCharge;
+            });
+            $oceanImport->setRelation('charges', $clonedCharges);
 
-            foreach ($source->memos as $memo) {
-                $oceanImport->memos()->create([
-                    'subject' => $memo->subject,
-                    'content' => $memo->content,
-                    'user_id' => auth()->id(),
-                ]);
-            }
+            $oceanImport->setRelation('memos', $source->memos->map->replicate());
+            $oceanImport->setRelation('documents', collect());
 
-            OceanImportHistory::create([
-                'ocean_import_id' => $oceanImport->id,
-                'action' => 'Copied',
-                'details' => "Shipment copied from ID: {$source->id}",
-                'user_id' => auth()->id(),
-            ]);
 
-            $oceanImport->load(['hbls.customer', 'hbls.shipper', 'hbls.consignee', 'hbls.containers', 'hbls.commodities', 'hbls.receipts', 'containers.containerType', 'charges.currency', 'memos']);
         }
 
-        return view('ocean-import.index', compact('offices', 'ports', 'vessels', 'agents', 'carriers', 'users', 'containerTypes', 'packageUnits', 'page', 'quotations', 'oceanImport', 'incoterms', 'currencies', 'serviceTerms'));
+        return view('ocean-import.index', compact('offices', 'ports', 'vessels', 'agents', 'carriers', 'users', 'containerTypes', 'packageUnits', 'page', 'quotations', 'oceanImport', 'incoterms', 'currencies', 'serviceTerms', 'preCarriageVoyages', 'preCarriageCarriers', 'hblFreightOptions'));
     }
 
     public function store(StoreOceanImportRequest $request)
@@ -614,7 +638,44 @@ class OceanImportController extends Controller
         $serviceTerms = \App\Models\ServiceTerm::all();
         $quotations = Quotation::with(['customer', 'salesPerson', 'pol', 'pod', 'carrier', 'op', 'items.currency'])->forModule('Ocean Import')->latest()->get();
 
-        return view('ocean-import.index', compact('oceanImport', 'offices', 'ports', 'vessels', 'agents', 'carriers', 'users', 'containerTypes', 'packageUnits', 'quotations', 'incoterms', 'currencies', 'serviceTerms'));
+        $hblFreightOptions = \App\Models\OceanImportHbl::query()
+            ->whereNotNull('hbl_freight')
+            ->where('hbl_freight', '!=', '')
+            ->distinct()
+            ->orderBy('hbl_freight')
+            ->limit(100)
+            ->pluck('hbl_freight')
+            ->all();
+        $preCarriageCarriers = \App\Models\OceanImportHbl::query()
+            ->whereNotNull('pre_carriage_by')
+            ->where('pre_carriage_by', '!=', '')
+            ->distinct()
+            ->orderBy('pre_carriage_by')
+            ->limit(100)
+            ->pluck('pre_carriage_by')
+            ->all();
+        $preCarriageVoyages = \App\Models\OceanImportHbl::query()
+            ->whereNotNull('pre_carriage_voyage')
+            ->where('pre_carriage_voyage', '!=', '')
+            ->distinct()
+            ->orderBy('pre_carriage_voyage')
+            ->limit(100)
+            ->pluck('pre_carriage_voyage')
+            ->merge(
+                \App\Models\OceanImport::query()
+                    ->whereNotNull('voyage')
+                    ->where('voyage', '!=', '')
+                    ->distinct()
+                    ->orderBy('voyage')
+                    ->limit(200)
+                    ->pluck('voyage')
+            )
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        return view('ocean-import.index', compact('oceanImport', 'offices', 'ports', 'vessels', 'agents', 'carriers', 'users', 'containerTypes', 'packageUnits', 'quotations', 'incoterms', 'currencies', 'serviceTerms', 'preCarriageVoyages', 'preCarriageCarriers', 'hblFreightOptions'));
     }
 
     public function update(UpdateOceanImportRequest $request, OceanImport $oceanImport)
@@ -919,7 +980,7 @@ class OceanImportController extends Controller
         $companyId = $this->getCompanyId(false);
         $operators = $this->scopeTenant(User::query(), $companyId)->orderBy('name')->get();
         $salesPersons = $this->scopeTenant(User::query(), $companyId)->orderBy('name')->get();
-        $ports = Port::all();
+        $ports = Port::where('type', 'SEA')->orderBy('name')->get();
 
         // Return JSON for AJAX requests
         if ($request->ajax() || $request->wantsJson()) {
@@ -2095,7 +2156,9 @@ class OceanImportController extends Controller
             $oceanImportId,
             'Import',
             'Sea',
-            $charges
+            $charges,
+            $request->input('type'),
+            $request->input('currency')
         );
 
         if (!$result['success']) {
@@ -2455,14 +2518,11 @@ class OceanImportController extends Controller
 
     public function exportShipmentPdf($id)
     {
-        $shipment = OceanImport::with([
-            'office', 'operator', 'carrier', 'vessel',
-            'portOfLoading', 'portOfDischarge',
-            'dmCustomer', 'dmConsignee', 'overseaAgent',
-            'containers.containerType', 'hbls', 'documents'
-        ])->findOrFail($id);
+        $companyId = $this->getCompanyId(false);
+        $shipment = $this->scopeTenant(OceanImport::query(), $companyId)->findOrFail($id);
+        $manifest = \App\Services\CargoManifestBuilder::fromOceanImport($shipment);
 
-        return view('ocean-import.print-pdf', compact('shipment'));
+        return view('documents.cargo-manifest', compact('manifest'));
     }
 
     public function exportContainersCsv(Request $request)
@@ -2698,6 +2758,20 @@ class OceanImportController extends Controller
                 'message' => 'Batch emails processed successfully.'
             ]);
         }
+    }
+
+    public function arrivalNotice($id, Request $request)
+    {
+        $companyId = $this->getCompanyId(false);
+        $shipment = $this->scopeTenant(OceanImport::query(), $companyId)->findOrFail($id);
+        $hblId = $request->query('hbl_id') ? (int) $request->query('hbl_id') : null;
+        if (!$hblId && $request->filled('hbl_ids')) {
+            $first = array_filter(explode(',', (string) $request->query('hbl_ids')));
+            $hblId = !empty($first) ? (int) reset($first) : null;
+        }
+        $notice = \App\Services\ArrivalNoticeBuilder::fromOceanImport($shipment, $hblId);
+
+        return view('documents.arrival-notice', compact('notice'));
     }
 
     public function batchPrintView($id, Request $request)

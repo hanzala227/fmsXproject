@@ -182,7 +182,7 @@ class VesselScheduleController extends Controller
     protected function formView($schedule = null)
     {
         $vessels       = Vessel::all();
-        $ports         = Port::latest()->take(10)->get();
+        $ports         = Port::where('type', 'SEA')->latest()->take(10)->get();
         $offices       = Office::where('is_active', true)->get();
         $users         = User::when(auth()->user()?->company_id, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
         $serviceTerms  = ServiceTerm::all();

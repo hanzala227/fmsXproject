@@ -253,7 +253,7 @@
                     </button>
                     <div style="position:relative;display:inline-flex;align-items:center;">
                         <button class="btn-action-round" id="btn-config" onclick="toggleConfig()" title="Column visibility">
-                            <i class="fa fa-cogs"></i> Config
+                            <i class="fa fa-cogs"></i> Settings
                         </button>
                         <div class="config-panel" id="config-panel" style="display:none;">
                             <div class="config-panel-title">Column Visibility</div>
@@ -282,15 +282,11 @@
                     </div>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;">
-                    @if(request('trashed'))
-                        <a href="{{ route('trade-partner.index') }}" class="btn-action-round" style="font-size:10px;height:20px;padding:0 8px;background:#ef4444;color:#fff;border-color:#dc2626;" title="Show Active">
-                            <i class="fa fa-eye-slash"></i> Viewing Trashed
-                        </a>
-                    @else
-                        <a href="{{ route('trade-partner.index', ['trashed' => 1]) }}" class="btn-action-round white" style="font-size:10px;height:20px;padding:0 8px;" title="Show Deleted">
-                            <i class="fa fa-trash-o"></i> Trash
-                        </a>
-                    @endif
+                    <select class="select-tool no-search" id="cust-state-filter" style="height:22px;font-size:10px;" onchange="applyCustState(this.value)">
+                        <option value="" {{ (request('cust_state','') == '' && !request('trashed')) ? 'selected' : '' }}>Active</option>
+                        <option value="deactivated" {{ (request('cust_state') == 'deactivated' || request('trashed')) ? 'selected' : '' }}>Deactivated</option>
+                        <option value="all" {{ request('cust_state') == 'all' ? 'selected' : '' }}>All</option>
+                    </select>
                     <i class="fa fa-search" style="font-size:10px;color:#94a3b8;"></i>
                     <input type="text" id="quick-search" class="input-inline" style="width:160px;"
                            placeholder="Quick search..." value="{{ request('search') }}"
@@ -452,8 +448,10 @@
                                     </td>
                                     <td><span class="badge-status bg-blue">{{ $p->type }}</span></td>
                                     <td>
-                                        @if($p->status)
-                                            <span class="{{ in_array(strtolower($p->status), ['active','business']) ? 'status-active' : (strtolower($p->status) == 'inactive' ? 'status-inactive' : 'status-default') }}">{{ $p->status }}</span>
+                                        @if($p->trashed() || strtoupper($p->status ?? '') === 'INACTIVE')
+                                            <span class="status-inactive">Deactivated</span>
+                                        @elseif($p->status)
+                                            <span class="{{ in_array(strtolower($p->status), ['active','business']) ? 'status-active' : (strtolower($p->status) == 'inactive' ? 'status-inactive' : 'status-default') }}">{{ in_array(strtoupper($p->status), ['ACTIVE','BUSINESS']) ? 'Active' : $p->status }}</span>
                                         @else --
                                         @endif
                                     </td>
@@ -504,8 +502,10 @@
                                     </div>
                                     <div class="mobile-card-badges">
                                         <span class="badge-status bg-blue">{{ $p->type }}</span>
-                                        @if($p->status)
-                                            <span class="{{ in_array(strtolower($p->status), ['active','business']) ? 'status-active' : (strtolower($p->status) == 'inactive' ? 'status-inactive' : 'status-default') }}">{{ $p->status }}</span>
+                                        @if($p->trashed() || strtoupper($p->status ?? '') === 'INACTIVE')
+                                            <span class="status-inactive">Deactivated</span>
+                                        @elseif($p->status)
+                                            <span class="{{ in_array(strtolower($p->status), ['active','business']) ? 'status-active' : (strtolower($p->status) == 'inactive' ? 'status-inactive' : 'status-default') }}">{{ in_array(strtoupper($p->status), ['ACTIVE','BUSINESS']) ? 'Active' : $p->status }}</span>
                                         @endif
                                     </div>
                                 </div>
@@ -875,6 +875,13 @@
     function applyFiltersTyping() {
         clearTimeout(filterDebounce);
         filterDebounce = setTimeout(applyFilters, 400);
+    }
+    function applyCustState(val) {
+        var url = new URL(window.location.href);
+        url.searchParams.delete('trashed');
+        if (val) url.searchParams.set('cust_state', val);
+        else url.searchParams.delete('cust_state');
+        window.location.href = url.toString();
     }
     function applyFilters() {
         clearTimeout(filterDebounce);

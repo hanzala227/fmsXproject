@@ -20,7 +20,10 @@
                 </div>
                 <div>
                     <label style="font-size: 10px; font-weight: 600; color: #475569; display: block; margin-bottom: 3px;">Currency</label>
-                    <input type="text" class="form-control-gf" style="height: 26px; font-size: 11px; padding: 2px 6px; width: 100%; background: #f1f5f9; font-weight: 600;" value="USD" readonly>
+                    <select class="form-control-gf" style="height: 26px; font-size: 11px; padding: 2px 4px; width: 100%; font-weight: 600;" x-model="invoiceModalData.currency">
+                        <option value="USD">USD</option>
+                        <option value="BDT">BDT</option>
+                    </select>
                 </div>
                 <div>
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px;">
@@ -33,7 +36,7 @@
                         </button>
                         @endif
                     </div>
-                    <select class="form-control-gf" 
+                    <select class="form-control-gf no-search" 
                             style="height: 26px; font-size: 11px; padding: 2px 4px; width: 100%;" 
                             x-model="invoiceModalData.type"
                             :disabled="invoiceModalData.is_locked"

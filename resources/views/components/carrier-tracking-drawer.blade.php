@@ -646,6 +646,8 @@ function carrierTrackingDrawer() {
         selectedCarrier: '',
         shipmentId: null,
         shipmentType: null,
+        trackingType: '',
+        autoRefreshTimer: null,
         availableContainers: [],
         trackingData: {},
         statusBadge: {},
@@ -682,21 +684,54 @@ function carrierTrackingDrawer() {
         },
 
         openTracking(opts = {}) {
-            this.trackingNumber = (opts.number || opts.trackingNumber || '').trim();
+            let number = (opts.number || opts.trackingNumber || '').trim();
+            const fallbacks = Array.isArray(opts.fallbackNumbers) ? opts.fallbackNumbers.filter(Boolean) : [];
+            if (!number && fallbacks.length > 0) {
+                number = String(fallbacks[0]).trim();
+            }
+
+            this.trackingNumber = number;
             this.selectedCarrier = opts.carrier && opts.carrier !== 'shipmentbeat' ? opts.carrier : '';
             this.shipmentId = opts.shipmentId || null;
             this.shipmentType = opts.shipmentType || null;
-            this.availableContainers = opts.containers || (this.trackingNumber ? [this.trackingNumber] : []);
+            this.trackingType = opts.type || '';
+            this.availableContainers = (opts.containers && opts.containers.length > 0) ? opts.containers : (this.trackingNumber ? [this.trackingNumber] : []);
             this.copied = false;
+
+            // Reset old data so the drawer never shows the previous shipment
+            this.trackingData = {};
+            this.statusBadge = {};
+            this.events = [];
+            this.isSyncing = false;
+
             this.isOpen = true;
+            this.startAutoRefresh();
 
             if (this.trackingNumber || this.shipmentId) {
                 this.loadDetails();
             }
         },
 
+        startAutoRefresh() {
+            this.stopAutoRefresh();
+            // Live refresh while the drawer stays open. 60s keeps within the sync rate limit.
+            this.autoRefreshTimer = setInterval(() => {
+                if (this.isOpen && !this.isSyncing && this.trackingNumber) {
+                    this.syncLiveTracking(true);
+                }
+            }, 60000);
+        },
+
+        stopAutoRefresh() {
+            if (this.autoRefreshTimer) {
+                clearInterval(this.autoRefreshTimer);
+                this.autoRefreshTimer = null;
+            }
+        },
+
         close() {
             this.isOpen = false;
+            this.stopAutoRefresh();
         },
 
         currentStepIndex() {
@@ -741,11 +776,14 @@ function carrierTrackingDrawer() {
                 || (this.formatCarrierName() + ' Vessel');
         },
 
-        validateNumber(number) {
+                validateNumber(number) {
             const raw = (number || '').trim().toUpperCase();
             if (!raw) {
-                return { valid: false, message: 'Please enter a container number or Master B/L.' };
+                return { valid: false, message: 'Please enter a container number, B/L or AWB number.' };
             }
+
+            // Air Waybill: 3-digit airline prefix + 8 digits (e.g. 999-05191105 or 99905191105)
+            const awbPattern = /^[0-9]{3}-?[0-9]{8}$/;
 
             // Pure letters with no digits (e.g. "jhdhsj")
             if (/^[A-Z]+$/.test(raw)) {
@@ -756,25 +794,25 @@ function carrierTrackingDrawer() {
             }
 
             // Minimum length check
-            if (raw.length < 8) {
-                return { 
-                    valid: false, 
-                    message: `Invalid format "${raw}". Container numbers must be 4 letters followed by 6 or 7 digits (e.g. MEDU4387708).` 
-                };
-            }
-
-            // Standard container format (4 letters + 6 or 7 digits) or alphanumeric B/L
-            const containerPattern = /^[A-Z]{4}[0-9]{6,7}$/;
-            const blPattern = /^[A-Z0-9]{8,20}$/;
-
-            if (!containerPattern.test(raw) && !blPattern.test(raw)) {
+            if (raw.length < 4) {
                 return {
                     valid: false,
-                    message: `Invalid tracking number "${raw}". Please enter a valid 11-character container number (e.g., MEDU4387708) or standard B/L.`
+                    message: `Invalid format "${raw}". Enter a container number (e.g. MEDU4387708), B/L or AWB number.`
                 };
             }
 
-            // ISO 6346 Container Check-Digit Validation
+            // Standard container format (4 letters + 6 or 7 digits), AWB or alphanumeric B/L / HAWB
+            const containerPattern = /^[A-Z]{4}[0-9]{6,7}$/;
+            const blPattern = /^[A-Z0-9][A-Z0-9-]{3,24}$/;
+
+            if (!containerPattern.test(raw) && !awbPattern.test(raw) && !blPattern.test(raw)) {
+                return {
+                    valid: false,
+                    message: `Invalid tracking number "${raw}". Please enter a valid container number (e.g., MEDU4387708), B/L or AWB.`
+                };
+            }
+
+            // ISO 6346 Container Check-Digit Validation (containers only)
             if (/^[A-Z]{4}[0-9]{7}$/.test(raw) && window.iso6346Validator) {
                 const v = window.iso6346Validator.validate(raw);
                 if (v && (v.status === 'mismatch' || v.status === 'invalid')) {
@@ -805,31 +843,43 @@ function carrierTrackingDrawer() {
             this.syncLiveTracking();
         },
 
-        syncLiveTracking() {
+        syncApiType() {
+            const t = (this.trackingType || '').toLowerCase();
+            if (t === 'mbl' || t === 'bol' || t === 'bill_of_lading') return 'mbl';
+            if (t === 'booking' || t === 'booking_number') return 'booking';
+            if (t === 'aircargo' || t === 'awb' || t === 'mawb' || t === 'hawb') return 'mbl';
+            return 'container';
+        },
+
+        syncLiveTracking(silent = false) {
             const raw = (this.trackingNumber || '').trim();
             if (!raw) return;
 
             const check = this.validateNumber(raw);
             if (!check.valid) {
-                if (typeof showToast === 'function') {
-                    showToast('error', check.message);
-                } else {
-                    alert(check.message);
+                if (!silent) {
+                    if (typeof showToast === 'function') {
+                        showToast('error', check.message);
+                    } else {
+                        alert(check.message);
+                    }
                 }
                 return; // STOP: Prevents unnecessary API calls
             }
 
-            this.trackingNumber = check.clean;
+            this.trackingNumber = check.clean || raw.toUpperCase();
             this.isSyncing = true;
 
             fetch('{{ route("api.tracking.sync") }}', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
+                    'Accept': 'application/json',
                     'X-CSRF-TOKEN': '{{ csrf_token() }}'
                 },
                 body: JSON.stringify({
                     tracking_number: this.trackingNumber,
+                    type: this.syncApiType(),
                     carrier_code: this.selectedCarrier || '',
                     shipment_id: this.shipmentId,
                     shipment_type: this.shipmentType
@@ -845,17 +895,17 @@ function carrierTrackingDrawer() {
                         this.selectedCarrier = res.tracking.carrier_code;
                     }
                     this.renderMap();
-                    if (typeof showToast === 'function') {
+                    if (!silent && typeof showToast === 'function') {
                         showToast('success', res.message || 'Tracking updated successfully.');
                     }
-                } else {
+                } else if (!silent) {
                     if (typeof showToast === 'function') {
                         showToast('error', res.message || 'Tracking sync failed.');
                     }
                 }
             })
             .catch(err => {
-                if (typeof showToast === 'function') {
+                if (!silent && typeof showToast === 'function') {
                     showToast('error', 'Error syncing tracking with carrier.');
                 }
             })

@@ -383,11 +383,6 @@ window.triggerPrimarySave = function() {
     // 3. Air Export handling
     const airExportForm = document.getElementById('airExportForm');
     if (airExportForm) {
-        const fileNo = airExportForm.querySelector('input[name="file_no"]');
-        if (fileNo && !fileNo.value.trim()) {
-            window.highlightAndScrollTo(fileNo, 'File No. is required');
-            return;
-        }
         if (typeof airExportForm.requestSubmit === 'function') {
             airExportForm.requestSubmit();
         } else {

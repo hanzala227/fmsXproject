@@ -18,6 +18,9 @@
         #grid-loading .spinner { width: 24px; height: 24px; border: 3px solid #e2e8f0; border-top-color: #3b82f6; border-radius: 50%; animation: spin 0.6s linear infinite; }
         @keyframes spin { to { transform: rotate(360deg); } }
 
+        /* Empty state: keep the message centered in the grid */
+        #grid-body #empty-row td { text-align: center !important; white-space: normal; }
+
         @media print {
             /* Hide all UI elements except table */
             .page-sidebar-wrapper,

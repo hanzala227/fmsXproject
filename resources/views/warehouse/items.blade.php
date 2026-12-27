@@ -71,7 +71,7 @@
             }
             
             /* Hide checkboxes and color columns */
-            th[data-col="check"], td:nth-child(1),
+            th[data-col="check"], td:nth-child(1) {
                 display: none !important;
             }
             
@@ -105,6 +105,12 @@
             tr {
                 page-break-inside: avoid !important;
             }
+        }
+
+        /* Desktop: grid ko portlet ki poori width tak stretch karo (white gap fix) */
+        @media (min-width: 769px) {
+            .grid-table { width: 100% !important; min-width: 100% !important; }
+            #empty-row td { text-align: center !important; padding: 30px !important; }
         }
 
         /* Mobile Responsive - copied from Ocean Import */

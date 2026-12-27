@@ -98,10 +98,11 @@ class WarehouseShippingController extends Controller
 
     public function create()
     {
-        $warehouses = TradePartner::whereIn('type', ['WH', 'WAREHOUSE'])->orderBy('name')->get();
-        $tradePartners = TradePartner::all();
-        $offices = Office::where('is_active', true)->get();
-        $users = User::when(auth()->user()?->company_id, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
+        $companyId = $this->getCompanyId(false);
+        $warehouses = $this->scopeTenant(TradePartner::query(), $companyId)->whereIn('type', ['WH', 'CF', 'CY', 'WAREHOUSE', 'CFS'])->orderBy('name')->get();
+        $tradePartners = $this->scopeTenant(TradePartner::query(), $companyId)->get();
+        $offices = Office::forCurrentTenant($companyId)->where('is_active', true)->get();
+        $users = User::when($companyId, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
         return view('warehouse.shipping.create', compact('warehouses', 'tradePartners', 'offices', 'users'));
     }
 
@@ -113,6 +114,10 @@ class WarehouseShippingController extends Controller
             $data = $request->validated();
             $data['company_id'] = $companyId;
 
+            if (empty($data['shipping_no'])) {
+                $data['shipping_no'] = \App\Services\DocumentSequenceService::generateNumber('WS', WarehouseShipping::class, 'shipping_no', $companyId);
+            }
+
             if ($request->filled('memos_json')) {
                 $data['memos_data'] = json_decode($request->input('memos_json'), true);
             }
@@ -121,6 +126,9 @@ class WarehouseShippingController extends Controller
             }
 
             $shipping = WarehouseShipping::create($data);
+
+            // Reduce stock from shipped items (throws if insufficient)
+            app(\App\Services\WarehouseStockService::class)->applyShipping($shipping);
 
             DB::commit();
 
@@ -170,7 +178,7 @@ class WarehouseShippingController extends Controller
             'created_at' => $d->created_at?->format('Y-m-d') ?? '',
         ])->values()->toArray();
         $memoData = $shipping->memos_data ?? [];
-        $warehouses = $this->scopeTenant(TradePartner::query(), $companyId)->whereIn('type', ['WH', 'WAREHOUSE'])->orderBy('name')->get();
+        $warehouses = $this->scopeTenant(TradePartner::query(), $companyId)->whereIn('type', ['WH', 'CF', 'CY', 'WAREHOUSE', 'CFS'])->orderBy('name')->get();
         $tradePartners = $this->scopeTenant(TradePartner::query(), $companyId)->get();
         $offices = Office::forCurrentTenant($companyId)->where('is_active', true)->get();
         $users = User::when($companyId, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
@@ -185,8 +193,29 @@ class WarehouseShippingController extends Controller
         try {
             $companyId = $this->getCompanyId(true);
             $shipping = $this->scopeTenant(WarehouseShipping::query(), $companyId)->findOrFail($id);
+
+            // Capture old state for stock reversal
+            $oldItemsData = is_array($shipping->items_data) ? $shipping->items_data : [];
+            $oldWarehouseId = $shipping->warehouse_id;
+            $oldCustomerId = $shipping->customer_id;
+
+            app(\App\Services\WarehouseStockService::class)->reverseShippingItems(
+                (int) $shipping->company_id,
+                $oldWarehouseId,
+                $oldCustomerId,
+                $oldItemsData,
+                'shipping_reversal',
+                \App\Models\WarehouseShipping::class,
+                $shipping->id,
+                $shipping->shipping_no
+            );
+
             $data = $request->validated();
             unset($data['company_id']);
+
+            if (empty($data['shipping_no'])) {
+                $data['shipping_no'] = \App\Services\DocumentSequenceService::generateNumber('WS', WarehouseShipping::class, 'shipping_no', $companyId);
+            }
 
             if ($request->filled('memos_json')) {
                 $data['memos_data'] = json_decode($request->input('memos_json'), true);
@@ -196,6 +225,10 @@ class WarehouseShippingController extends Controller
             }
 
             $shipping->update($data);
+
+            // Apply new stock (throws if insufficient)
+            $shipping->refresh();
+            app(\App\Services\WarehouseStockService::class)->applyShipping($shipping);
 
             DB::commit();
 
@@ -228,6 +261,7 @@ class WarehouseShippingController extends Controller
     {
         $companyId = $this->getCompanyId(true);
         $shipping = $this->scopeTenant(WarehouseShipping::query(), $companyId)->findOrFail($id);
+        app(\App\Services\WarehouseStockService::class)->reverseShipping($shipping);
         $shipping->delete();
         if ($request->wantsJson() || $request->ajax()) {
             return response()->json(['success' => true, 'message' => 'Shipping record deleted successfully.']);
@@ -302,7 +336,13 @@ class WarehouseShippingController extends Controller
             return redirect()->route('shipping.index');
         }
         $request->validate(['ids' => 'required|array', 'ids.*' => 'integer|exists:warehouse_shippings,id']);
-        $count = WarehouseShipping::whereIn('id', $request->ids)->delete();
+        $companyId = $this->getCompanyId(true);
+        $records = $this->scopeTenant(WarehouseShipping::query(), $companyId)->whereIn('id', $request->ids)->get();
+        $stock = app(\App\Services\WarehouseStockService::class);
+        foreach ($records as $s) {
+            $stock->reverseShipping($s);
+        }
+        $count = $this->scopeTenant(WarehouseShipping::query(), $companyId)->whereIn('id', $request->ids)->delete();
         if ($request->wantsJson()) {
             return response()->json([
                 'success' => true,

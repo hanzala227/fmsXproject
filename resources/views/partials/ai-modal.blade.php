@@ -46,22 +46,30 @@
                     $isUnlimited = (bool) ($tenantCompany?->frexo_ai_unlimited ?? false);
                 @endphp
                 @if($tenantCompany)
-                <div style="display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer;"
+                <div class="frexo-credits-chip"
                     @click="typeof refreshAiCredits === 'function' && refreshAiCredits()"
-                    :style="(typeof frexoAiUnlimited !== 'undefined' && frexoAiUnlimited) ? 'background: #dcfce7; color: #166534; border: 1px solid #bbf7d0;' : (((typeof frexoAiCredits !== 'undefined' ? frexoAiCredits : {{ $initialCredits }}) > 50) ? 'background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe;' : 'background: #fee2e2; color: #991b1b; border: 1px solid #fecaca;')"
+                    :style="(typeof frexoAiUnlimited !== 'undefined' && frexoAiUnlimited) ? 'background: #ecfdf5; color: #166534; border: 1px solid #a7f3d0;' : (((typeof frexoAiCredits !== 'undefined' ? frexoAiCredits : {{ $initialCredits }}) > 50) ? 'background: #ffffff; color: #1e3a8a; border: 1px solid #bfdbfe;' : 'background: #fef2f2; color: #991b1b; border: 1px solid #fecaca;')"
                     title="Click to refresh Frexo AI credit balance">
-                    <i class="fa fa-bolt" style="color: #f59e0b;"></i>
-                    <template x-if="typeof frexoAiUnlimited !== 'undefined' && frexoAiUnlimited">
-                        <span>Unlimited AI</span>
-                    </template>
-                    <template x-if="typeof frexoAiUnlimited === 'undefined' || !frexoAiUnlimited">
-                        <span style="display: inline-flex; align-items: center; gap: 4px;">
-                            <span x-text="typeof frexoAiCredits !== 'undefined' ? (Number(frexoAiCredits).toLocaleString(undefined, {minimumFractionDigits: 1, maximumFractionDigits: 1}) + ' Credits') : '{{ number_format($initialCredits, 1) }} Credits'">{{ number_format($initialCredits, 1) }} Credits</span>
-                            <template x-if="typeof lastCreditsDeducted !== 'undefined' && lastCreditsDeducted">
-                                <span style="font-size: 10px; color: #dc2626; background: #fee2e2; padding: 1px 4px; border-radius: 3px; font-weight: 700;" x-text="'-' + Number(lastCreditsDeducted).toFixed(1)"></span>
-                            </template>
-                        </span>
-                    </template>
+                    <span class="frexo-credits-icon"><i class="fa fa-bolt"></i></span>
+                    <span class="frexo-credits-body">
+                        <template x-if="typeof frexoAiUnlimited !== 'undefined' && frexoAiUnlimited">
+                            <span class="frexo-credits-label">AI Credits</span>
+                        </template>
+                        <template x-if="typeof frexoAiUnlimited === 'undefined' || !frexoAiUnlimited">
+                            <span class="frexo-credits-label">AI Credits</span>
+                        </template>
+                        <template x-if="typeof frexoAiUnlimited !== 'undefined' && frexoAiUnlimited">
+                            <span class="frexo-credits-value">Unlimited</span>
+                        </template>
+                        <template x-if="typeof frexoAiUnlimited === 'undefined' || !frexoAiUnlimited">
+                            <span class="frexo-credits-value">
+                                <span x-text="typeof frexoAiCredits !== 'undefined' ? Number(frexoAiCredits).toLocaleString(undefined, {minimumFractionDigits: 1, maximumFractionDigits: 1}) : '{{ number_format($initialCredits, 1) }}'">{{ number_format($initialCredits, 1) }}</span>
+                                <template x-if="typeof lastCreditsDeducted !== 'undefined' && lastCreditsDeducted">
+                                    <span class="frexo-credits-delta" x-text="'-' + Number(lastCreditsDeducted).toFixed(1)"></span>
+                                </template>
+                            </span>
+                        </template>
+                    </span>
                 </div>
                 @endif
 
@@ -377,7 +385,7 @@
 
                     <!-- Fields Table -->
                     <div class="frexo-table-container">
-                        <table class="frexo-table">
+                        <table class="frexo-table" :class="{ 'is-empty': !{{ $loadingVar }} && extractedData.length === 0 }">
                             <thead>
                                 <tr>
                                     <th style="width: 34%;">Field Name</th>
@@ -484,11 +492,13 @@
 
                                 <!-- Empty State -->
                                 <tr x-show="!{{ $loadingVar }} && extractedData.length === 0">
-                                    <td colspan="3" style="text-align: center; padding: 40px 15px; color: #64748b;">
-                                        <i class="fa fa-file-text-o" style="font-size: 32px; color: #cbd5e1; margin-bottom: 8px; display: block;"></i>
-                                        <div style="font-weight: 600; color: #334155; margin-bottom: 4px;">No Fields Extracted</div>
-                                        <div style="font-size: 12px; color: #64748b; margin-bottom: 12px;">Could not recognize structured shipment data from this document.</div>
-                                        <button type="button" class="frexo-btn-secondary" @click="aiPreviewMode = false;">Try Another File</button>
+                                    <td colspan="3" class="frexo-table-empty">
+                                        <div class="frexo-empty-block">
+                                            <span class="frexo-empty-icon"><i class="fa fa-file-text-o"></i></span>
+                                            <div class="frexo-empty-title">No Fields Extracted</div>
+                                            <div class="frexo-empty-text">Could not recognize structured shipment data from this document.</div>
+                                            <button type="button" class="frexo-btn-secondary frexo-empty-btn" @click="aiPreviewMode = false;"><i class="fa fa-repeat"></i> Try Another File</button>
+                                        </div>
                                     </td>
                                 </tr>
                             </tbody>
@@ -1679,6 +1689,698 @@
 }
 
 /* ==========================================================================
+   VISUAL POLISH (CSS only).
+   Same class names and same DOM. No Alpine state, no markup, no logic change.
+   Kept above the media queries so small-screen rules still win.
+   ========================================================================== */
+
+/* Softer, deeper backdrop */
+.frexo-modal-overlay {
+    background: rgba(15, 23, 42, 0.55);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+}
+
+/* Card-like modal shell */
+.frexo-modal-container {
+    max-width: 940px;
+    border-radius: 14px;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 24px 60px -12px rgba(15, 23, 42, 0.35), 0 8px 20px -8px rgba(15, 23, 42, 0.2);
+}
+
+/* Thin brand accent, no heavy block of color */
+.frexo-top-bar {
+    height: 3px;
+    background: linear-gradient(90deg, #2563eb 0%, #3b82f6 55%, #60a5fa 100%);
+}
+
+/* Light header: calmer, less "template" look */
+.frexo-modal-header {
+    background: #ffffff;
+    color: #0f172a;
+    padding: 14px 20px;
+    border-bottom: 1px solid #eef2f7;
+}
+
+.frexo-logo-box {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+    border: none;
+    font-size: 14px;
+    box-shadow: 0 3px 8px -2px rgba(37, 99, 235, 0.5);
+}
+
+.frexo-brand-name {
+    font-size: 15px;
+    font-weight: 650;
+    color: #0f172a;
+    letter-spacing: -0.2px;
+}
+
+.frexo-brand-badge {
+    background: #f1f5f9;
+    color: #475569;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
+    padding: 2px 7px;
+    border-radius: 999px;
+}
+
+.frexo-brand-tagline {
+    font-size: 11.5px;
+    color: #64748b;
+}
+
+.frexo-status-live {
+    background: #eff6ff;
+    border: 1px solid #dbeafe;
+    color: #1d4ed8;
+    border-radius: 999px;
+}
+
+.frexo-close-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: #f8fafc;
+    border: 1px solid #e8edf3;
+    color: #64748b;
+    font-size: 12px;
+    transition: all 0.15s ease;
+}
+
+.frexo-close-btn:hover {
+    background: #fef2f2;
+    border-color: #fecaca;
+    color: #dc2626;
+}
+
+/* Soft neutral canvas so cards read as separate surfaces */
+.frexo-modal-body {
+    padding: 20px;
+    background: #f8fafc;
+}
+
+.frexo-upload-state {
+    gap: 16px;
+}
+
+/* Info line: quiet, not a loud alert */
+.frexo-info-banner {
+    background: #ffffff;
+    border: 1px solid #e6ebf2;
+    border-left: 3px solid #3b82f6;
+    color: #475569;
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 11.5px;
+    line-height: 1.5;
+}
+
+.frexo-info-banner i {
+    color: #3b82f6;
+}
+
+/* Dropzone: cleaner, more clickable surface */
+.frexo-dropzone {
+    background: #ffffff;
+    border: 1.5px dashed #cbd5e1;
+    border-radius: 12px;
+    padding: 38px 22px;
+    transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.frexo-dropzone:hover,
+.frexo-dropzone.is-dragging {
+    border-color: #3b82f6;
+    background: #f8fbff;
+    box-shadow: 0 10px 28px -18px rgba(37, 99, 235, 0.55);
+}
+
+.frexo-dropzone-content {
+    gap: 10px;
+}
+
+.frexo-drop-icon {
+    width: 56px;
+    height: 56px;
+    border-radius: 16px;
+    background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
+    border: 1px solid #dbeafe;
+    font-size: 22px;
+    margin-bottom: 4px;
+}
+
+.frexo-drop-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: #0f172a;
+    letter-spacing: -0.1px;
+}
+
+.frexo-browse-link {
+    text-decoration: none;
+    border-bottom: 1.5px solid #bfdbfe;
+    padding-bottom: 1px;
+}
+
+.frexo-drop-desc {
+    font-size: 12px;
+    color: #64748b;
+    line-height: 1.55;
+    max-width: 520px;
+}
+
+.frexo-formats-row {
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.frexo-format-pill {
+    background: #f1f5f9;
+    border: none;
+    color: #475569;
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+}
+
+.frexo-format-pill i {
+    color: #3b82f6;
+}
+
+/* Capability cards: even 3 columns, subtle hover */
+.frexo-cards-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 2px;
+}
+
+.frexo-card {
+    background: #ffffff;
+    border: 1px solid #e6ebf2;
+    border-radius: 10px;
+    padding: 12px 13px;
+    gap: 10px;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.frexo-card:hover {
+    border-color: #dbe3ee;
+    box-shadow: 0 6px 18px -14px rgba(15, 23, 42, 0.45);
+}
+
+.frexo-card-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: #eff6ff;
+    color: #2563eb;
+    font-size: 12px;
+}
+
+.frexo-card-content {
+    gap: 3px;
+}
+
+.frexo-card-content strong {
+    font-size: 11.5px;
+    font-weight: 650;
+    color: #1e293b;
+}
+
+.frexo-card-content span {
+    font-size: 10.5px;
+    color: #64748b;
+    line-height: 1.45;
+}
+
+/* Footer: white bar, modern buttons */
+.frexo-modal-footer {
+    padding: 12px 20px;
+    background: #ffffff;
+    border-top: 1px solid #eef2f7;
+}
+
+.frexo-footer-status {
+    font-size: 11.5px;
+    color: #64748b;
+}
+
+.frexo-btn-secondary {
+    background: #ffffff;
+    border: 1px solid #dfe5ee;
+    color: #334155;
+    padding: 7px 16px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    transition: all 0.15s ease;
+}
+
+.frexo-btn-secondary:hover:not(:disabled) {
+    background: #f8fafc;
+    border-color: #cbd5e1;
+}
+
+.frexo-btn-primary {
+    background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+    border: 1px solid #1d4ed8;
+    padding: 7px 18px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 650;
+    box-shadow: 0 6px 16px -8px rgba(37, 99, 235, 0.7);
+    transition: filter 0.15s ease, box-shadow 0.15s ease;
+}
+
+.frexo-btn-primary:hover:not(:disabled) {
+    background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+    filter: brightness(0.96);
+    box-shadow: 0 8px 20px -8px rgba(37, 99, 235, 0.75);
+}
+
+.frexo-error-alert {
+    border-radius: 8px;
+    font-size: 11.5px;
+}
+
+/* ---------- Credits chip in the header (CSS only, values untouched) ------ */
+.frexo-credits-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 12px 4px 5px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.frexo-credits-chip:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 7px 16px -9px rgba(30, 64, 175, 0.65);
+}
+
+.frexo-credits-chip:active {
+    transform: translateY(0);
+}
+
+.frexo-credits-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(180deg, #fbbf24 0%, #f59e0b 100%);
+    color: #ffffff;
+    font-size: 11px;
+    flex: 0 0 auto;
+    box-shadow: 0 2px 6px -2px rgba(245, 158, 11, 0.8);
+}
+
+.frexo-credits-body {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    line-height: 1.1;
+    min-width: 0;
+}
+
+.frexo-credits-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    opacity: 0.65;
+    white-space: nowrap;
+}
+
+.frexo-credits-value {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 13px;
+    font-weight: 750;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.frexo-credits-delta {
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: rgba(220, 38, 38, 0.12);
+    color: #dc2626;
+}
+
+/* ---------- Review state: document preview + fields table (CSS only) ----- */
+.frexo-split-layout {
+    gap: 12px;
+}
+
+/* Left pane: viewer surface with a quiet chrome bar */
+.frexo-pane-left {
+    border-radius: 12px;
+    border: 1px solid #1e293b;
+    background: #0b1220;
+    box-shadow: 0 10px 30px -22px rgba(15, 23, 42, 0.9);
+}
+
+.frexo-pane-toolbar {
+    background: rgba(148, 163, 184, 0.1);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    padding: 9px 12px;
+    min-height: 40px;
+}
+
+.frexo-pane-title {
+    font-size: 11.5px;
+    font-weight: 650;
+    letter-spacing: 0.01em;
+    color: #f1f5f9;
+}
+
+.frexo-pane-title i {
+    color: #93c5fd;
+}
+
+.frexo-btn-subtle {
+    background: rgba(148, 163, 184, 0.14);
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    border-radius: 7px;
+    padding: 4px 10px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #e2e8f0;
+}
+
+.frexo-btn-subtle:hover:not(:disabled) {
+    background: rgba(148, 163, 184, 0.24);
+    border-color: rgba(148, 163, 184, 0.4);
+    color: #ffffff;
+}
+
+.frexo-preview-box {
+    background: radial-gradient(circle at 50% 0%, #16233a 0%, #0b1220 70%);
+}
+
+.frexo-preview-empty {
+    color: #64748b;
+    font-size: 11.5px;
+    gap: 10px;
+}
+
+/* Active document strip: dark, so it belongs to the viewer */
+.frexo-active-doc-bar {
+    background: rgba(148, 163, 184, 0.08);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+    padding: 7px 12px;
+}
+
+.frexo-active-doc-name {
+    color: #e2e8f0;
+    font-weight: 600;
+}
+
+.frexo-active-doc-size {
+    color: #94a3b8;
+}
+
+.frexo-open-external-btn {
+    background: rgba(59, 130, 246, 0.16);
+    border: 1px solid rgba(96, 165, 250, 0.4);
+    color: #bfdbfe;
+    border-radius: 999px;
+    padding: 3px 9px;
+    font-weight: 600;
+}
+
+.frexo-open-external-btn:hover {
+    background: rgba(59, 130, 246, 0.3);
+    color: #ffffff;
+}
+
+.frexo-doc-nav-arrows {
+    background: rgba(148, 163, 184, 0.12);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 999px;
+    padding: 1px;
+}
+
+.frexo-nav-arrow-btn {
+    color: #cbd5e1;
+    border-radius: 999px;
+    width: 20px;
+    height: 20px;
+}
+
+.frexo-nav-arrow-btn:hover:not(:disabled) {
+    background: rgba(148, 163, 184, 0.28);
+    color: #ffffff;
+}
+
+.frexo-nav-counter {
+    color: #e2e8f0;
+    font-size: 10px;
+}
+
+/* Right pane: clean data surface */
+.frexo-pane-right {
+    border-radius: 12px;
+    border: 1px solid #e6ebf2;
+    box-shadow: 0 10px 30px -24px rgba(15, 23, 42, 0.6);
+}
+
+.frexo-review-toolbar {
+    background: #ffffff;
+    border-bottom: 1px solid #eef2f7;
+    padding: 10px 14px;
+    gap: 10px;
+}
+
+.frexo-review-title {
+    font-size: 12.5px;
+    font-weight: 650;
+    color: #0f172a;
+    letter-spacing: 0.01em;
+    gap: 8px;
+}
+
+.frexo-count-pill {
+    background: #eff6ff;
+    border: 1px solid #dbeafe;
+    color: #1d4ed8;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+}
+
+.frexo-btn-pill {
+    background: #ffffff;
+    border: 1px solid #e3e9f1;
+    color: #475569;
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+}
+
+.frexo-btn-pill:hover {
+    background: #f8fafc;
+    border-color: #cbd5e1;
+    color: #0f172a;
+}
+
+.frexo-btn-pill.is-verified {
+    background: #f0fdf4;
+    border-color: #bbf7d0;
+    color: #15803d;
+}
+
+.frexo-btn-pill.is-verified:hover {
+    background: #dcfce7;
+    border-color: #86efac;
+    color: #166534;
+}
+
+/* Table: lighter head, calmer rows, clear selected state */
+.frexo-table-container {
+    background: #ffffff;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+}
+
+.frexo-table-container::-webkit-scrollbar {
+    width: 8px;
+}
+
+.frexo-table-container::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 999px;
+}
+
+.frexo-table th {
+    background: #f8fafc;
+    color: #64748b;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    padding: 9px 14px;
+    border-bottom: 1px solid #e8edf3;
+}
+
+.frexo-row {
+    border-bottom: 1px solid #f1f5f9;
+}
+
+.frexo-row:hover {
+    background: #fafcff;
+}
+
+.frexo-row.is-selected {
+    background: #f5f9ff;
+    box-shadow: inset 3px 0 0 #3b82f6;
+}
+
+.frexo-cell-field,
+.frexo-cell-value {
+    padding: 10px 14px;
+}
+
+.frexo-label-text {
+    font-size: 12px;
+    font-weight: 600;
+    color: #0f172a;
+}
+
+.frexo-scope-tag {
+    font-size: 9px;
+    font-weight: 700;
+    color: #64748b;
+    background: #f1f5f9;
+    border: 1px solid #e8edf3;
+    border-radius: 5px;
+    padding: 1px 5px;
+}
+
+.frexo-val-chip {
+    background: #f5f9ff;
+    border: 1px solid #e0e9f8;
+    color: #1e3a8a;
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 11.5px;
+}
+
+.frexo-raw-pill {
+    border-radius: 6px;
+    padding: 2px 7px;
+}
+
+.frexo-jump-evidence-btn {
+    border-radius: 5px;
+    padding: 1px 5px;
+    background: #eff6ff;
+    border-color: #dbeafe;
+}
+
+.frexo-badge {
+    border-radius: 5px;
+    padding: 1px 6px;
+}
+
+/* Candidate picker: never spill outside the cell */
+.frexo-candidate-picker {
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 4px;
+}
+
+.frexo-candidate-label {
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: #b45309;
+}
+
+.frexo-candidate-select {
+    flex: 1 1 130px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 3px 6px;
+    border-radius: 6px;
+    font-size: 11px;
+}
+
+/* Empty state: centred icon tile, short text, one action */
+.frexo-table-empty {
+    padding: 56px 18px;
+    text-align: center;
+}
+
+.frexo-empty-block {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+}
+
+.frexo-empty-icon {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #f1f5f9;
+    border: 1px solid #e8edf3;
+    color: #94a3b8;
+    font-size: 22px;
+    margin-bottom: 6px;
+}
+
+.frexo-empty-title {
+    font-size: 13px;
+    font-weight: 650;
+    color: #1e293b;
+}
+
+.frexo-empty-text {
+    font-size: 11.5px;
+    color: #64748b;
+    line-height: 1.55;
+    max-width: 300px;
+}
+
+.frexo-empty-btn {
+    margin-top: 10px;
+    border-radius: 999px;
+    padding: 7px 16px;
+    font-size: 11.5px;
+}
+
+.frexo-empty-btn i {
+    margin-right: 4px;
+    color: #3b82f6;
+}
+
+/* ==========================================================================
    RESPONSIVE LAYOUT ONLY (tablet + mobile).
    Pure CSS, scoped to .frexo-* classes: no markup, no Alpine state, no JS is
    changed, so extraction/preview/credit logic is untouched. Desktop (>900px)
@@ -1906,13 +2608,38 @@
         flex: 0 0 auto;
     }
 
-    /* Review mode on phone */
+    /* Review mode on phone: keep the preview short so the table stays visible */
     .frexo-pane-left {
         min-height: 180px;
+        max-height: 46vh;
     }
 
     .frexo-pane-right {
         min-height: 320px;
+    }
+
+    .frexo-pane-toolbar {
+        padding: 7px 9px;
+        min-height: 0;
+    }
+
+    /* No rows: do not force sideways scroll, so the empty card can centre */
+    .frexo-table.is-empty {
+        min-width: 0;
+    }
+
+    .frexo-table-empty {
+        padding: 32px 12px;
+    }
+
+    .frexo-empty-icon {
+        width: 46px;
+        height: 46px;
+        font-size: 18px;
+    }
+
+    .frexo-empty-text {
+        max-width: 240px;
     }
 
     .frexo-pane-toolbar,

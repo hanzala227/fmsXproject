@@ -57,6 +57,7 @@ class Invoice extends Model
         'idempotency_key',
         'mbl_no',
         'remark',
+        'is_locked',
     ];
 
     protected $appends = [
@@ -72,6 +73,7 @@ class Invoice extends Model
         'shipping_amount' => 'decimal:2',
         'color' => 'string',
         'cancelled_at' => 'datetime',
+        'is_locked' => 'boolean',
     ];
 
     protected static function booted(): void

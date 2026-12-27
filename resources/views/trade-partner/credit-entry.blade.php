@@ -119,7 +119,7 @@
                 <div class="caption" style="display:flex;align-items:center;gap:8px;">
                     <span class="caption-subject">Customer Credit Entry</span>
                     <span style="font-size:10px;color:#64748b;font-weight:400;text-transform:none;">
-                        Manage credit terms &amp; limits
+                        Manage credit terms &amp; limits — {{ auth()->user()->company->name ?? '' }}
                     </span>
                 </div>
                 <div class="actions" style="display:flex;gap:4px;position:relative;align-items:center;">
@@ -274,8 +274,8 @@
                                                    min="0" step="0.01"
                                                    :class="{ 'field-invalid': entries[{{ $p->id }}].credit_limit < 0 }">
                                         </td>
-                                        <td style="text-align:right;padding-right:10px;font-weight:600;color:#1e293b;">0.00</td>
-                                        <td style="text-align:right;padding-right:10px;color:#16a34a;font-weight:600;">0.00</td>
+                                        <td style="text-align:right;padding-right:10px;font-weight:600;color:#1e293b;">{{ number_format($balanceMap[$p->id] ?? 0, 2) }}</td>
+                                        <td style="text-align:right;padding-right:10px;color:#16a34a;font-weight:600;">{{ number_format(max(0, ($balanceMap[$p->id] ?? 0) - ($p->credit_limit ?? 0)), 2) }}</td>
                                         <td class="editable-cell">
                                             <input type="text" x-model="entries[{{ $p->id }}].remark"
                                                    @input="markModified({{ $p->id }})"
@@ -514,12 +514,12 @@
                 @foreach($partners as $p)
                 {{ $p->id }}: {
                     id: {{ $p->id }},
-                    account_group_id: '{{ $p->account_group_id ?? '' }}',
-                    payment_type: '{{ $p->payment_type ?? 'CREDIT' }}',
-                    credit_term_unit: '{{ $p->credit_term_unit ?? 'Days' }}',
+                    account_group_id: @json($p->account_group_id ?? ''),
+                    payment_type: @json($p->payment_type ?? 'CREDIT'),
+                    credit_term_unit: @json($p->credit_term_unit ?? 'Days'),
                     credit_term_days: {{ $p->credit_term_days ?? 0 }},
                     credit_limit: {{ number_format($p->credit_limit ?? 0, 2, '.', '') }},
-                    remark: '{{ addslashes($p->remark ?? '') }}',
+                    remark: @json($p->remark ?? ''),
                     touched: false,
                     _modified: false
                 },
@@ -540,12 +540,12 @@
                 @foreach($creditLimitGroups as $group)
                 {
                     id: {{ $group->id }},
-                    name: '{{ addslashes($group->name) }}',
-                    payment_type: '{{ $group->payment_type ?? '' }}',
-                    credit_term_unit: '{{ $group->credit_term_unit ?? '' }}',
+                    name: @json($group->name),
+                    payment_type: @json($group->payment_type ?? ''),
+                    credit_term_unit: @json($group->credit_term_unit ?? ''),
                     credit_term_days: {{ $group->credit_term_days ?? 'null' }},
                     credit_limit: {{ $group->credit_limit ?? 'null' }},
-                    description: '{{ addslashes($group->description ?? '') }}',
+                    description: @json($group->description ?? ''),
                     trade_partners_count: {{ $group->tradePartners->count() }},
                 },
                 @endforeach

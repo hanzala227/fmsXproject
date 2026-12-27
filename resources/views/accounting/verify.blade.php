@@ -128,9 +128,15 @@
                                             <a href="{{ route('accounting.invoices.show', $row->id) }}" class="btn-tool" style="padding: 2px 8px; text-decoration: none; color: #333; white-space: nowrap;" title="View">
                                                 <i class="fa fa-eye"></i> View
                                             </a>
+                                            @if($row->is_locked)
+                                            <button type="button" class="btn-tool" disabled style="padding: 2px 8px; white-space: nowrap;" title="Locked">
+                                                <i class="fa fa-lock"></i> Locked
+                                            </button>
+                                            @else
                                             <a href="{{ route('accounting.invoices.print', $row->id) }}" target="_blank" class="btn-tool" style="padding: 2px 8px; text-decoration: none; color: #0284c7; white-space: nowrap;" title="Print Document">
                                                 <i class="fa fa-print"></i> Print
                                             </a>
+                                            @endif
                                             @if($row->verification_status === 'Pending Verification')
                                                 <button class="btn-tool green" onclick="verifyDocument({{ $row->id }})" title="Verify" style="padding: 2px 8px; white-space: nowrap;">
                                                     <i class="fa fa-check"></i> Verify
@@ -188,21 +194,8 @@
             .then(data => {
                 if(data.success) {
                     showToast('success', data.message);
-                    const statusCell = document.getElementById(`status-${id}`);
-                    if(statusCell) {
-                        statusCell.innerHTML = '<span class="status-badge" style="color: #22c55e; font-weight: bold;"><i class="fa fa-check-circle"></i> Verified</span>';
-                    }
-                    const actionCell = document.getElementById(`actions-${id}`);
-                    if(actionCell) {
-                        actionCell.innerHTML = `
-                            <div style="display: flex; gap: 6px; justify-content: center; align-items: center; flex-wrap: nowrap;">
-                                <a href="/accounting/invoice/${id}" class="btn-tool" style="padding: 2px 8px; text-decoration: none; color: #333; white-space: nowrap;" title="View">
-                                    <i class="fa fa-eye"></i> View
-                                </a>
-                                <span style="color: #64748b; font-size: 11px;">Processed</span>
-                            </div>
-                        `;
-                    }
+                    const row = document.getElementById(`row-${id}`);
+                    if(row) row.remove();
                 } else {
                     showToast('error', data.message || 'Failed to verify document.');
                 }
@@ -228,6 +221,7 @@
                 alert('Please provide a reason for rejection.');
                 return;
             }
+
             
             const ids = idVal.split(',');
             if (ids.length === 1) {
@@ -246,21 +240,14 @@
                     if(data.success) {
                         showToast('success', data.message);
                         closeRejectModal();
-                        const statusCell = document.getElementById(`status-${id}`);
-                        if(statusCell) statusCell.innerHTML = '<span class="status-badge" style="color: #ef4444; font-weight: bold;"><i class="fa fa-times-circle"></i> Rejected</span>';
-                        const actionCell = document.getElementById(`actions-${id}`);
-                        if(actionCell) {
-                            actionCell.innerHTML = `
-                                <div style="display: flex; gap: 6px; justify-content: center; align-items: center; flex-wrap: nowrap;">
-                                    <a href="/accounting/invoice/${id}" class="btn-tool" style="padding: 2px 8px; text-decoration: none; color: #333; white-space: nowrap;" title="View">
-                                        <i class="fa fa-eye"></i> View
-                                    </a>
-                                    <span style="color: #64748b; font-size: 11px;">Processed</span>
-                                </div>
-                            `;
-                        }
+                        const row = document.getElementById(`row-${id}`);
+                        if(row) row.remove();
                     } else {
-                        showToast('error', data.message || 'Failed to reject document.');
+                        let msg = data.message || 'Failed to reject document.';
+                        if (data.errors && data.errors.reject_reason) {
+                            msg = data.errors.reject_reason[0];
+                        }
+                        showToast('error', msg);
                     }
                 })
                 .catch(() => showToast('error', 'Network error.'));
@@ -282,19 +269,8 @@
                     results.forEach(res => {
                         if(res.data.success) {
                             successCount++;
-                            const statusCell = document.getElementById(`status-${res.id}`);
-                            if(statusCell) statusCell.innerHTML = '<span class="status-badge" style="color: #ef4444; font-weight: bold;"><i class="fa fa-times-circle"></i> Rejected</span>';
-                            const actionCell = document.getElementById(`actions-${res.id}`);
-                            if(actionCell) {
-                                actionCell.innerHTML = `
-                                    <div style="display: flex; gap: 6px; justify-content: center; align-items: center; flex-wrap: nowrap;">
-                                        <a href="/accounting/invoice/${res.id}" class="btn-tool" style="padding: 2px 8px; text-decoration: none; color: #333; white-space: nowrap;" title="View">
-                                            <i class="fa fa-eye"></i> View
-                                        </a>
-                                        <span style="color: #64748b; font-size: 11px;">Processed</span>
-                                    </div>
-                                `;
-                            }
+                            const row = document.getElementById(`row-${res.id}`);
+                            if(row) row.remove();
                         }
                     });
                     showToast('success', `Successfully rejected ${successCount} out of ${ids.length} document(s).`);
@@ -332,20 +308,11 @@
             .then(results => {
                 let successCount = 0;
                 results.forEach(res => {
-                    if(res.data.success) {
-                        successCount++;
-                        const statusCell = document.getElementById(`status-${res.id}`);
-                        if(statusCell) statusCell.innerHTML = '<span class="status-badge" style="color: #22c55e; font-weight: bold;"><i class="fa fa-check-circle"></i> Verified</span>';
-                        const actionCell = document.getElementById(`actions-${res.id}`);
-                        if(actionCell) actionCell.innerHTML = `
-                            <div style="display: flex; gap: 6px; justify-content: center; align-items: center; flex-wrap: nowrap;">
-                                <a href="/accounting/invoice/${res.id}" class="btn-tool" style="padding: 2px 8px; text-decoration: none; color: #333; white-space: nowrap;" title="View">
-                                    <i class="fa fa-eye"></i> View
-                                </a>
-                                <span style="color: #64748b; font-size: 11px;">Processed</span>
-                            </div>
-                        `;
-                    }
+                                            if(res.data.success) {
+                            successCount++;
+                            const row = document.getElementById(`row-${res.id}`);
+                            if(row) row.remove();
+                        }
                 });
                 showToast('success', `Successfully verified ${successCount} out of ${checked.length} document(s).`);
                 document.querySelectorAll('.doc-select:checked').forEach(cb => cb.checked = false);

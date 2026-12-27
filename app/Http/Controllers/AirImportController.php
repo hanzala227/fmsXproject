@@ -159,7 +159,7 @@ class AirImportController extends Controller
         $carriers = TradePartner::whereIn('type', ['CR', 'CARRIER'])->orderBy('name')->get();
         $customers = TradePartner::whereIn('type', ['CS', 'CUSTOMER', 'CLIENT'])->orderBy('name')->get();
         $agents = TradePartner::whereIn('type', ['AG', 'AGENT', 'OA'])->orderBy('name')->get();
-        $truckers = TradePartner::whereIn('type', ['TR', 'TRUCKER'])->orderBy('name')->get();
+        $truckers = TradePartner::whereIn('type', ['TK', 'TRUCKER', 'TR'])->orderBy('name')->get();
         $brokers = TradePartner::whereIn('type', ['CB', 'BROKER'])->orderBy('name')->get();
         $forwarders = TradePartner::whereIn('type', ['FW', 'FORWARDER'])->orderBy('name')->get();
         $coloaders = TradePartner::whereIn('type', ['CL', 'COLOADER'])->orderBy('name')->get();
@@ -168,7 +168,6 @@ class AirImportController extends Controller
         if ($carriers->isEmpty()) $carriers = $allAgents;
         if ($customers->isEmpty()) $customers = $allAgents;
         if ($agents->isEmpty()) $agents = $allAgents;
-        if ($truckers->isEmpty()) $truckers = $allAgents;
         if ($brokers->isEmpty()) $brokers = $allAgents;
         if ($forwarders->isEmpty()) $forwarders = $allAgents;
         if ($coloaders->isEmpty()) $coloaders = $allAgents;
@@ -188,19 +187,78 @@ class AirImportController extends Controller
 
     public function store(StoreAirImportRequest $request)
     {
-        $shipment = $this->airImportService->store($request->validated());
+        try {
+            $shipment = $this->airImportService->store($request->validated());
 
-        $tab = $request->input('active_tab', 'basic');
-        return redirect()->route('air-import.edit', ['air_import' => $shipment->id, 'tab' => $tab])
-            ->with('success', 'Air Import Shipment created successfully.')
-            ->with('active_tab', $tab);
+            $tab = $request->input('active_tab', 'basic');
+            return redirect()->route('air-import.edit', ['air_import' => $shipment->id, 'tab' => $tab])
+                ->with('success', 'Air Import Shipment created successfully.')
+                ->with('active_tab', $tab);
+        } catch (\Illuminate\Database\QueryException $e) {
+            \Log::error('Air Import Store - Database Error:', [
+                'error' => $e->getMessage(),
+                'code' => $e->getCode()
+            ]);
+
+            if ($e->getCode() == 23000 || strpos($e->getMessage(), 'Duplicate entry') !== false) {
+                if (strpos($e->getMessage(), 'cannot be null') !== false) {
+                    preg_match("/Column '(.*?)' cannot be null/", $e->getMessage(), $matches);
+                    $col = $matches[1] ?? 'A required field';
+                    $errorMessage = "Database Error: {$col} cannot be empty.";
+                } elseif (strpos($e->getMessage(), 'Duplicate entry') !== false) {
+                    preg_match("/Duplicate entry '(.*?)' for key '(.*?)'/", $e->getMessage(), $matches);
+                    $val = $matches[1] ?? '';
+                    $key = $matches[2] ?? '';
+                    $errorMessage = "Database Error: Duplicate entry '{$val}' for key '{$key}'.";
+                } else {
+                    $errorMessage = 'Database Integrity Error. ' . $e->getMessage();
+                }
+
+                if ($request->wantsJson() || $request->ajax()) {
+                    return response()->json(['success' => false, 'message' => $errorMessage], 422);
+                }
+
+                return back()->withInput()->with('error', $errorMessage);
+            }
+
+            if (strpos($e->getMessage(), 'foreign key constraint') !== false || strpos($e->getMessage(), 'Cannot add or update a child row') !== false) {
+                $errorMessage = 'Invalid reference: One or more related records do not exist. Please check your selections.';
+
+                if ($request->wantsJson() || $request->ajax()) {
+                    return response()->json(['success' => false, 'message' => $errorMessage], 422);
+                }
+
+                return back()->withInput()->with('error', $errorMessage);
+            }
+
+            $errorMessage = 'Unable to save the shipment. Please check your data and try again.';
+
+            if ($request->wantsJson() || $request->ajax()) {
+                return response()->json(['success' => false, 'message' => $errorMessage], 500);
+            }
+
+            return back()->withInput()->with('error', $errorMessage);
+        } catch (\Exception $e) {
+            \Log::error('Air Import Store - General Error:', [
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString()
+            ]);
+
+            $errorMessage = 'An unexpected error occurred. Please try again or contact support if the problem persists.';
+
+            if ($request->wantsJson() || $request->ajax()) {
+                return response()->json(['success' => false, 'message' => $errorMessage], 500);
+            }
+
+            return back()->withInput()->with('error', $errorMessage);
+        }
     }
 
     public function show($id)
     {
         $airImport = $id instanceof AirImport ? $id : AirImport::findOrFail($id);
         $airImport->load([
-            'hbls.customer', 'hbls.shipper', 'hbls.consignee',
+            'hbls.customer', 'hbls.shipper', 'hbls.consignee', 'hbls.deliveryLocation',
             'charges.currency', 'documents', 'containers',
             'statusLogs.user', 'office', 'carrier', 'overseaAgent',
             'depPort', 'dstPort', 'operator', 'packageUnit',
@@ -222,7 +280,7 @@ class AirImportController extends Controller
     {
         $companyId = $this->getCompanyId(false);
         $airImport->load([
-            'hbls.customer', 'hbls.shipper', 'hbls.consignee',
+            'hbls.customer', 'hbls.shipper', 'hbls.consignee', 'hbls.deliveryLocation',
             'charges.currency', 'documents', 'containers',
             'statusLogs.user', 'office', 'carrier', 'overseaAgent',
             'depPort', 'dstPort', 'operator', 'packageUnit',
@@ -266,7 +324,20 @@ class AirImportController extends Controller
         });
         
         $offices = Office::where('is_active', true)->get();
-        $ports = Port::orderBy('name')->latest()->take(10)->get();
+        $ports = Port::where('type', 'AIR')->orderByRaw("CASE WHEN code IN ('DAC', 'DXB', 'JFK', 'LHR', 'KHI') THEN 1 ELSE 2 END")->orderBy('name')->take(25)->get();
+
+        // Keep ports already saved on this shipment, even if they are not in the default list
+        $savedPortIds = collect([
+            $airImport->dep_port_id, $airImport->dst_port_id,
+            $airImport->freight_location_id, $airImport->final_destination_id,
+        ])->merge($airImport->hbls->pluck('freight_location_id'))
+          ->merge($airImport->hbls->pluck('final_destination_id'))
+          ->merge(collect($airImport->routes ?? [])->pluck('airport_id'))
+          ->filter()->unique()->values();
+        if ($savedPortIds->isNotEmpty()) {
+            $savedPorts = Port::whereIn('id', $savedPortIds)->get();
+            $ports = $ports->concat($savedPorts)->unique('id')->sortBy('name')->values();
+        }
         $users = $this->scopeTenant(\App\Models\User::query(), $companyId)->orderBy('name')->get();
         $packageUnits = \App\Models\PackageUnit::all();
         $containerTypes = ContainerType::all();
@@ -279,7 +350,7 @@ class AirImportController extends Controller
         $carriers = TradePartner::whereIn('type', ['CR', 'CARRIER'])->orderBy('name')->get();
         $customers = TradePartner::whereIn('type', ['CS', 'CUSTOMER', 'CLIENT'])->orderBy('name')->get();
         $agents = TradePartner::whereIn('type', ['AG', 'AGENT', 'OA'])->orderBy('name')->get();
-        $truckers = TradePartner::whereIn('type', ['TR', 'TRUCKER'])->orderBy('name')->get();
+        $truckers = TradePartner::whereIn('type', ['TK', 'TRUCKER', 'TR'])->orderBy('name')->get();
         $brokers = TradePartner::whereIn('type', ['CB', 'BROKER'])->orderBy('name')->get();
         $forwarders = TradePartner::whereIn('type', ['FW', 'FORWARDER'])->orderBy('name')->get();
         $coloaders = TradePartner::whereIn('type', ['CL', 'COLOADER'])->orderBy('name')->get();
@@ -288,13 +359,21 @@ class AirImportController extends Controller
         if ($carriers->isEmpty()) $carriers = $allAgents;
         if ($customers->isEmpty()) $customers = $allAgents;
         if ($agents->isEmpty()) $agents = $allAgents;
-        if ($truckers->isEmpty()) $truckers = $allAgents;
         if ($brokers->isEmpty()) $brokers = $allAgents;
         if ($forwarders->isEmpty()) $forwarders = $allAgents;
         if ($coloaders->isEmpty()) $coloaders = $allAgents;
         
         $quotations = \App\Models\Quotation::with(['customer', 'salesPerson', 'pol', 'pod', 'carrier', 'op', 'items.currency'])->forModule('Air Import')->latest()->get();
         
+        // Keep truckers already saved on this shipment visible, even if the partner type differs.
+        $savedTruckerIds = collect([$airImport->trucker_id])
+            ->merge(\App\Models\AirImportHbl::where('air_import_id', $airImport->id)->pluck('trucker_id'))
+            ->filter()->unique()->values();
+        if ($savedTruckerIds->isNotEmpty()) {
+            $savedTruckers = TradePartner::whereIn('id', $savedTruckerIds)->get();
+            $truckers = $truckers->concat($savedTruckers)->unique('id')->sortBy('name')->values();
+        }
+
         $chargesData = $airImport->charges->isNotEmpty()
             ? $airImport->charges->map(fn($c) => [
                 'id' => $c->id,
@@ -859,6 +938,38 @@ class AirImportController extends Controller
         return response()->json($history);
     }
 
+    public function addStatusLog(Request $request, AirImport $airImport)
+    {
+        $validated = $request->validate([
+            'details' => 'required|string|max:1000',
+            'status_code' => 'nullable|string|max:50',
+            'status_name' => 'nullable|string|max:100',
+        ]);
+
+        $log = ShipmentStatusLog::create([
+            'shipment_type' => AirImport::class,
+            'shipment_id' => $airImport->id,
+            'status_code' => $validated['status_code'] ?? 'STATUS_UPDATE',
+            'status_name' => $validated['status_name'] ?? 'UPDATE',
+            'details' => $validated['details'],
+            'user_id' => auth()->id(),
+            'event_time' => now(),
+        ]);
+
+        $log->load('user');
+
+        return response()->json([
+            'success' => true,
+            'log' => [
+                'date' => $log->created_at ? $log->created_at->format('Y-m-d H:i') : '',
+                'user' => $log->user->name ?? 'System',
+                'status' => $log->status_name ?? 'UPDATE',
+                'status_code' => $log->status_code ?? 'STATUS_UPDATE',
+                'details' => $log->details ?? '',
+            ],
+        ]);
+    }
+
     // ==================== DOCUMENT AJAX ENDPOINTS ====================
 
     public function uploadDocument(Request $request, AirImport $airImport)
@@ -986,7 +1097,9 @@ class AirImportController extends Controller
             $airImportId,
             'Import',
             'Air',
-            $charges
+            $charges,
+            $request->input('type'),
+            $request->input('currency')
         );
 
         if (!$result['success']) {
@@ -1041,5 +1154,24 @@ class AirImportController extends Controller
         ])->findOrFail($id);
 
         return view('air-import.profit-detail', compact('shipment'));
+    }
+
+    public function manifest($id)
+    {
+        $companyId = $this->getCompanyId(false);
+        $shipment = $this->scopeTenant(AirImport::query(), $companyId)->findOrFail($id);
+        $manifest = \App\Services\CargoManifestBuilder::fromAirImport($shipment);
+
+        return view('documents.cargo-manifest', compact('manifest'));
+    }
+
+    public function arrivalNotice($id, Request $request)
+    {
+        $companyId = $this->getCompanyId(false);
+        $shipment = $this->scopeTenant(AirImport::query(), $companyId)->findOrFail($id);
+        $hblId = $request->query('hbl_id') ? (int) $request->query('hbl_id') : null;
+        $notice = \App\Services\ArrivalNoticeBuilder::fromAirImport($shipment, $hblId);
+
+        return view('documents.arrival-notice', compact('notice'));
     }
 }

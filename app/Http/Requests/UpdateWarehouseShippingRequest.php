@@ -20,7 +20,7 @@ class UpdateWarehouseShippingRequest extends FormRequest
 
         return [
             'shipping_no' => [
-                'required',
+                'nullable',
                 'string',
                 'max:255',
                 Rule::unique('warehouse_shippings', 'shipping_no')->where('company_id', $companyId)->ignore($id),

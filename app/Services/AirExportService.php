@@ -63,7 +63,7 @@ class AirExportService
             $data = $this->coerceNumericDefaults($data);
             $data = $this->syncRouteDefaults($data);
             if (empty($data['file_no'])) {
-                $data['file_no'] = \App\Services\DocumentSequenceService::generateBookingNo('MAE', AirExport::class);
+                $data['file_no'] = \App\Services\DocumentSequenceService::generateBookingNo('MAE', AirExport::class, $data['company_id'] ?? null);
             }
             $airExport = AirExport::create($data);
 

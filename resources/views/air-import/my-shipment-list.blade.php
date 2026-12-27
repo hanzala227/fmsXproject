@@ -270,7 +270,29 @@
         if (cb) { cb.checked = !cb.checked; updateToolbar(); }
     }
 
-    function toggleLock(el) { el.classList.toggle('fa-lock'); el.classList.toggle('fa-unlock'); }
+    function toggleLock(el) {
+        var row = el.closest('tr');
+        var id = row.dataset.id;
+        var locked = el.classList.contains('fa-lock');
+        if (!confirm(locked ? 'Are you sure you want to unblock this shipment?' : 'Are you sure you want to block this shipment?')) return;
+        var url = locked ? '/air-import/bulk-unblock' : '/air-import/bulk-block';
+        fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': CSRF },
+            body: JSON.stringify({ ids: [id] })
+        })
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+            if (d.success) {
+                el.classList.toggle('fa-lock', !locked);
+                el.classList.toggle('fa-unlock', locked);
+                el.style.color = locked ? '#22c55e' : '#94a3b8';
+                el.title = locked ? 'Unlocked' : 'Locked';
+                showToast('success', locked ? 'Shipment unlocked' : 'Shipment locked');
+            } else showToast('error', d.message || 'Failed.');
+        })
+        .catch(function() { showToast('error', 'Failed to update lock.'); });
+    }
 
     function getSelectedIds() {
         return [...document.querySelectorAll('.row-check:checked')].map(function(cb) { return cb.value; });
@@ -434,18 +456,21 @@
         if (_isCopying) return;
         var ids = getSelectedIds();
         if (ids.length !== 1) return;
+        if (!confirm('Are you sure you want to copy this shipment?')) return;
         _isCopying = true;
         var cp = document.getElementById('btn-copy'); if (cp) cp.disabled = true;
         showToast('info', 'Copying shipment...');
         window.location.href = '/air-import/create?copy=' + ids[0];
     }
 
-    function blockSelected()   { bulkAction('/air-import/bulk-block',   'Blocked'); }
-    function unblockSelected() { bulkAction('/air-import/bulk-unblock', 'Unblocked'); }
+    function blockSelected()   { bulkAction('/air-import/bulk-block',   'Blocked', 'block'); }
+    function unblockSelected() { bulkAction('/air-import/bulk-unblock', 'Unblocked', 'unblock'); }
 
-    function bulkAction(url, label) {
+    function bulkAction(url, label, action) {
         var ids = getSelectedIds();
         if (!ids.length) return;
+        if (!confirm('Are you sure you want to ' + action + ' ' + ids.length + ' shipment(s)?')) return;
+        showToast('info', label + '...');
         fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': CSRF },

@@ -61,10 +61,6 @@ class PortController extends Controller
 
         // Search by Code, City, Name, or Country
         if ($q !== '') {
-            if (mb_strlen($q) < 2) {
-                return response()->json([]);
-            }
-
             $query->where(function ($sub) use ($q) {
                 $sub->where('ports.code', 'like', $q . '%')
                     ->orWhere('ports.city', 'like', $q . '%')
@@ -82,7 +78,9 @@ class PortController extends Controller
             END", [$q, "{$q}%", "{$q}%", "{$q}%"])
             ->orderBy('ports.name');
         } else {
-            $query->orderByDesc('ports.id');
+            // Default list: main hubs first, then alphabetical. Avoids showing the newest (often obscure) records.
+            $query->orderByRaw("CASE WHEN ports.code IN ('DAC', 'DXB', 'JFK', 'LHR', 'KHI') THEN 1 ELSE 2 END")
+                ->orderBy('ports.name');
         }
 
         // Return max 30 records with standard rich label: [CODE] Name (City, Country)

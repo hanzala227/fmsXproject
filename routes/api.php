@@ -101,6 +101,9 @@ Route::middleware(['web', 'auth'])->group(function () {
     Route::apiResource('accounting-journals', AccountingJournalController::class);
 
     Route::apiResource('trade-partners', TradePartnerController::class);
+    Route::get('trade-partners/{tradePartner}/quick', [App\Http\Controllers\Api\TradePartnerQuickController::class, 'show'])->name('api.trade-partners.quick.show');
+    Route::post('trade-partners/quick', [App\Http\Controllers\Api\TradePartnerQuickController::class, 'store'])->name('api.trade-partners.quick.store');
+    Route::put('trade-partners/{tradePartner}/quick', [App\Http\Controllers\Api\TradePartnerQuickController::class, 'update'])->name('api.trade-partners.quick.update');
     Route::apiResource('trade-partner-credits', TradePartnerCreditController::class);
 
     Route::apiResource('bookings', BookingController::class);
@@ -139,6 +142,7 @@ Route::prefix('dropdown-options')->middleware(['web', 'auth'])->group(function (
     Route::get('/package-units', [App\Http\Controllers\Api\DropdownOptionsController::class, 'packageUnits']);
     Route::get('/container-types', [App\Http\Controllers\Api\DropdownOptionsController::class, 'containerTypes']);
     Route::get('/warehouses', [App\Http\Controllers\Api\DropdownOptionsController::class, 'warehouses']);
+    Route::get('/countries', [App\Http\Controllers\Api\DropdownOptionsController::class, 'countries']);
     Route::get('/currencies', [App\Http\Controllers\Api\DropdownOptionsController::class, 'currencies']);
     Route::get('/quotations', [App\Http\Controllers\Api\DropdownOptionsController::class, 'quotations']);
     Route::get('/truckers', [App\Http\Controllers\Api\DropdownOptionsController::class, 'truckers']);

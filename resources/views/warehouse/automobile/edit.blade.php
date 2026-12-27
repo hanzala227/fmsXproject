@@ -58,7 +58,7 @@
                 <div class="portlet light">
                     <div class="portlet-title">
                         <div class="caption-subject">Automobile</div>
-                        <div>
+                        <div style="display:none !important;">
                             <button type="button" class="btn-default-gf"><i class="fa fa-cog"></i> Docs <i class="fa fa-angle-down"></i></button>
                         </div>
                     </div>

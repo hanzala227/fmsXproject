@@ -57,7 +57,7 @@ class StoreAirExportRequest extends FormRequest
 
         return [
             'file_no' => [
-                'required',
+                'nullable',
                 'string',
                 Rule::unique('air_exports', 'file_no')->where(fn($q) => $q->where('company_id', $companyId)),
             ],
@@ -98,6 +98,8 @@ class StoreAirExportRequest extends FormRequest
             'volume' => 'nullable|numeric',
             'buying_rate' => 'nullable|numeric',
             'selling_rate' => 'nullable|numeric',
+            'buying_rate_unit' => 'nullable|string|max:10',
+            'selling_rate_unit' => 'nullable|string|max:10',
 
             'freight_term' => 'nullable|string',
             'is_ecommerce' => 'boolean',
@@ -155,6 +157,11 @@ class StoreAirExportRequest extends FormRequest
             'hbls.*.volume' => 'nullable|numeric',
             'hbls.*.buying_rate' => 'nullable|numeric',
             'hbls.*.selling_rate' => 'nullable|numeric',
+            'hbls.*.buying_rate_unit' => 'nullable|string|max:10',
+            'hbls.*.selling_rate_unit' => 'nullable|string|max:10',
+            'hbls.*.acct_carrier_id' => 'nullable|exists:trade_partners,id',
+            'hbls.*.op_id' => 'nullable|exists:users,id',
+            'hbls.*.is_blocked' => 'boolean',
             'hbls.*.commodity' => 'nullable|string',
             'hbls.*.incoterms_id' => 'nullable|string',
             'hbls.*.freight_term' => 'nullable|string',

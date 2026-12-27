@@ -220,7 +220,7 @@
                             <i class="fa fa-file-excel-o" style="color:#16a34a;"></i> Excel <i class="fa fa-angle-down"></i>
                         </a>
                         
-                        <div style="position:relative;display:inline-flex;align-items:center;">
+                        <div style="display:none !important; position:relative; align-items:center;">
                             <button class="btn-action-round white" id="btn-Tools" onclick="toggleTools()" title="Batch Docs">
                                 <i class="fa fa-wrench" style="color:#475569;"></i> Docs <i class="fa fa-angle-down"></i>
                             </button>
@@ -255,14 +255,16 @@
                             </div>
                         </div>
 
-                        {{-- Right: Currency Chips (Only USD) --}}
-                        @if(isset($totalsByCurrencyAR['USD']))
+                        {{-- Right: Currency Chips (one per currency present) --}}
+                        @if(!empty($totalsByCurrencyAR))
                         <div class="currency-chips-wrap">
                             <span style="font-size:10px;color:#64748b;font-weight:600;margin-right:2px;">By Currency:</span>
-                            <span title="Inv: {{ number_format($totalsByCurrencyAR['USD']['invoice'], 2) }} | Paid: {{ number_format($totalsByCurrencyAR['USD']['paid'], 2) }} | Bal: {{ number_format($totalsByCurrencyAR['USD']['balance'], 2) }}" style="background:#f0f9ff;border:1px solid #bae6fd;padding:2px 7px;border-radius:3px;font-size:10px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;">
-                                <span style="font-weight:700;color:#0284c7;">USD:</span>
-                                <span style="font-weight:600;color:#1e293b;">{{ number_format($totalsByCurrencyAR['USD']['invoice'], 2) }}</span>
+                            @foreach($totalsByCurrencyAR as $curCode => $curTotals)
+                            <span title="Inv: {{ number_format($curTotals['invoice'], 2) }} | Paid: {{ number_format($curTotals['paid'], 2) }} | Bal: {{ number_format($curTotals['balance'], 2) }}" style="background:#f0f9ff;border:1px solid #bae6fd;padding:2px 7px;border-radius:3px;font-size:10px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;">
+                                <span style="font-weight:700;color:#0284c7;">{{ $curCode }}:</span>
+                                <span style="font-weight:600;color:#1e293b;">{{ number_format($curTotals['invoice'], 2) }}</span>
                             </span>
+                            @endforeach
                         </div>
                         @endif
                     </div>
@@ -284,14 +286,16 @@
                             </div>
                         </div>
 
-                        {{-- Right: Currency Chips (Only USD) --}}
-                        @if(isset($totalsByCurrencyAP['USD']))
+                        {{-- Right: Currency Chips (one per currency present) --}}
+                        @if(!empty($totalsByCurrencyAP))
                         <div class="currency-chips-wrap">
                             <span style="font-size:10px;color:#64748b;font-weight:600;margin-right:2px;">By Currency:</span>
-                            <span title="Inv: {{ number_format($totalsByCurrencyAP['USD']['invoice'], 2) }} | Paid: {{ number_format($totalsByCurrencyAP['USD']['paid'], 2) }} | Bal: {{ number_format($totalsByCurrencyAP['USD']['balance'], 2) }}" style="background:#fff1f2;border:1px solid #fecdd3;padding:2px 7px;border-radius:3px;font-size:10px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;">
-                                <span style="font-weight:700;color:#e11d48;">USD:</span>
-                                <span style="font-weight:600;color:#1e293b;">{{ number_format($totalsByCurrencyAP['USD']['invoice'], 2) }}</span>
+                            @foreach($totalsByCurrencyAP as $curCode => $curTotals)
+                            <span title="Inv: {{ number_format($curTotals['invoice'], 2) }} | Paid: {{ number_format($curTotals['paid'], 2) }} | Bal: {{ number_format($curTotals['balance'], 2) }}" style="background:#fff1f2;border:1px solid #fecdd3;padding:2px 7px;border-radius:3px;font-size:10px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;">
+                                <span style="font-weight:700;color:#e11d48;">{{ $curCode }}:</span>
+                                <span style="font-weight:600;color:#1e293b;">{{ number_format($curTotals['invoice'], 2) }}</span>
                             </span>
+                            @endforeach
                         </div>
                         @endif
                     </div>
@@ -313,6 +317,9 @@
                         </button>
                         <button class="btn-tool" id="btn-delete" disabled title="Delete Selected" onclick="confirmDelete()">
                             <i class="fa fa-trash"></i>
+                        </button>
+                        <button class="btn-tool" id="btn-lock" disabled title="Lock Selected" onclick="toggleLockSelected()">
+                            <i class="fa fa-lock" id="btn-lock-icon"></i> <span id="btn-lock-label">Lock</span>
                         </button>
                         @if($isAdminUser)
                         <button class="btn-tool" id="btn-cancel-doc" disabled title="Cancel Document (Admin Only)" onclick="openCancelModal()" style="color:#ef4444;">
@@ -379,6 +386,7 @@
                                         <th data-col="verified_by" style="width:95px;text-align:left;">Verified By</th>
                                         <th data-col="inv_date" style="width:80px;cursor:pointer;" onclick="doSort('invoice_date')">Invoice Date <i class="fa fa-sort" id="sort-invoice_date2"></i></th>
                                         <th data-col="due_date" style="width:80px;cursor:pointer;" onclick="doSort('due_date')">Due Date <i class="fa fa-sort" id="sort-due_date"></i></th>
+                                        <th data-col="currency" style="width:60px;text-align:center;cursor:pointer;" onclick="doSort('invoice_no')">Currency</th>
                                         <th data-col="amount" style="width:110px;cursor:pointer;" onclick="doSort('total_amount')">Amount <i class="fa fa-sort" id="sort-total_amount"></i></th>
                                         <th data-col="amount_ac" style="width:90px;text-align:right;">Amount (USD)</th>
                                         <th data-col="paid" style="width:110px;cursor:pointer;" onclick="doSort('paid_amount')">Paid Amount <i class="fa fa-sort" id="sort-paid_amount"></i></th>
@@ -406,7 +414,7 @@
                                         <td class="sticky-col" style="left:155px;"><input class="filter-input" data-col-idx="3" placeholder="Booking No..." oninput="filterOnInput()"></td>
                                         <td class="sticky-col" style="left:245px;"><input class="filter-input" data-col-idx="4" placeholder="Invoice No..." oninput="filterOnInput()"></td>
                                         <td><input class="filter-input" data-col-idx="6" placeholder="Type..." oninput="filterOnInput()"></td>
-                                        <td colspan="22"></td>
+                                        <td colspan="23"></td>
                                         <td style="text-align:center;"><button class="btn-tool green" onclick="filterOnInput()" style="height:18px;">Filter</button></td>
                                     </tr>
                                 </thead>
@@ -428,6 +436,7 @@
                                         data-status="{{ $invoice->status }}"
                                         data-approved="{{ $isApproved ? '1' : '0' }}"
                                         data-cancelled="{{ $isCancelled ? '1' : '0' }}"
+                                        data-locked="{{ $invoice->is_locked ? '1' : '0' }}"
                                         onclick="rowClick(event, this)"
                                     >
                                         {{-- Checkbox --}}
@@ -460,6 +469,9 @@
                                         </td>
                                         {{-- Invoice No. --}}
                                         <td class="sticky-col" style="width:100px;left:245px;">
+                                            @if($invoice->is_locked)
+                                                <i class="fa fa-lock" style="color:#ef4444;margin-right:3px;" title="Locked"></i>
+                                            @endif
                                             <a href="{{ route('accounting.invoices.show', $invoice) }}" class="col-link">{{ $invoice->invoice_no }}</a>
                                         </td>
                                         {{-- Scrollable columns --}}
@@ -503,26 +515,36 @@
                                         </td>
                                         <td>{{ $invoice->invoice_date ? $invoice->invoice_date->format('m-d-Y') : '' }}</td>
                                         <td>{{ $invoice->due_date ? $invoice->due_date->format('m-d-Y') : '' }}</td>
+                                        @php
+                                            $rowCurrency = $invoice->currency ? $invoice->currency->code : 'USD';
+                                            $usdTotal = (float) ($invoice->total_amount_usd ?? 0);
+                                            $usdFactor = ($usdTotal > 0 && (float) $invoice->total_amount > 0)
+                                                ? ($usdTotal / (float) $invoice->total_amount)
+                                                : 1.0;
+                                        @endphp
+                                        <td style="text-align:center;">
+                                            <span style="font-weight:700;font-size:10px;padding:1px 6px;border-radius:3px;{{ $rowCurrency === 'BDT' ? 'background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;' : 'background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;' }}">{{ $rowCurrency }}</span>
+                                        </td>
                                         <td>
                                             <div class="currency-block">
-                                                <span><span class="cur">{{ $invoice->currency ? $invoice->currency->code : 'USD' }}</span> {{ number_format($invoice->total_amount, 2) }}</span>
+                                                <span><span class="cur">{{ $rowCurrency }}</span> {{ number_format($invoice->total_amount, 2) }}</span>
                                             </div>
                                         </td>
-                                        <td style="text-align:right;vertical-align:top;">{{ number_format($invoice->total_amount, 2) }}</td>
+                                        <td style="text-align:right;vertical-align:top;">{{ number_format($usdTotal > 0 ? $usdTotal : $invoice->total_amount, 2) }}</td>
                                         <td>
                                             <div class="currency-block">
                                                 <span><span class="cur">{{ $invoice->currency ? $invoice->currency->code : 'USD' }}</span> {{ number_format($invoice->paid_amount, 2) }}</span>
                                             </div>
                                         </td>
-                                        <td style="text-align:right;vertical-align:top;">{{ number_format($invoice->paid_amount, 2) }}</td>
+                                        <td style="text-align:right;vertical-align:top;">{{ number_format((float) $invoice->paid_amount * $usdFactor, 2) }}</td>
                                         <td>
                                             <div class="currency-block">
                                                 <span><span class="cur">{{ $invoice->currency ? $invoice->currency->code : 'USD' }}</span> {{ number_format($invoice->balance_amount, 2) }}</span>
                                             </div>
                                         </td>
-                                        <td style="text-align:right;vertical-align:top;">{{ number_format($invoice->balance_amount, 2) }}</td>
+                                        <td style="text-align:right;vertical-align:top;">{{ number_format((float) $invoice->balance_amount * $usdFactor, 2) }}</td>
                                         <td></td>
-                                        <td style="text-align:center;">{{ $invoice->due_date && $invoice->due_date->isPast() && $invoice->status !== 'PAID' ? $invoice->due_date->diffInDays(now()) : '0' }}</td>
+                                        <td style="text-align:center;">{{ $invoice->due_date && $invoice->due_date->isPast() && $invoice->status !== 'PAID' ? (int) $invoice->due_date->diffInDays(now()) : '0' }}</td>
                                         <td>{{ $invoice->office ? $invoice->office->code : '--' }}</td>
                                         <td>{{ $invoice->issuer ? $invoice->issuer->name : '--' }}</td>
                                         <td>{{ $invoice->created_at ? $invoice->created_at->format('m-d-Y') : '' }}</td>
@@ -536,7 +558,7 @@
                                     </tr>
                                 @empty
                                     <tr id="empty-row">
-                                        <td colspan="31" style="text-align:center;padding:30px 10px;color:#94a3b8;">
+                                        <td colspan="32" style="text-align:center;padding:30px 10px;color:#94a3b8;">
                                             <i class="fa fa-inbox" style="font-size:28px;display:block;margin-bottom:8px;"></i>
                                             No invoices found.
                                         </td>
@@ -577,6 +599,8 @@
         }
 
         let hasApproved = false;
+        let hasLocked = false;
+        let allLocked = n > 0;
         let selectedCancelCandidate = null;
         checked.forEach(cb => {
             const row = cb.closest('tr');
@@ -584,22 +608,44 @@
                 if (row.dataset.approved === '1') {
                     hasApproved = true;
                 }
+                if (row.dataset.locked === '1') {
+                    hasLocked = true;
+                } else {
+                    allLocked = false;
+                }
                 if (n === 1) {
                     selectedCancelCandidate = {
                         id: row.dataset.id,
                         invNo: row.dataset.invNo,
                         isApproved: row.dataset.approved === '1',
                         isCancelled: row.dataset.cancelled === '1',
+                        isLocked: row.dataset.locked === '1',
                         status: row.dataset.status
                     };
                 }
             }
         });
 
+        const btnLock = document.getElementById('btn-lock');
+        if (btnLock) {
+            btnLock.disabled = (n === 0);
+            btnLock.title = n > 0 ? (allLocked ? 'Unlock Selected' : 'Lock Selected') : 'Select invoice(s) to lock or unlock';
+            const lockIcon = document.getElementById('btn-lock-icon');
+            const lockLabel = document.getElementById('btn-lock-label');
+            if (lockIcon) {
+                lockIcon.className = allLocked ? 'fa fa-unlock' : 'fa fa-lock';
+            }
+            if (lockLabel) {
+                lockLabel.textContent = allLocked ? 'Unlock' : 'Lock';
+            }
+        }
+
         const btnDelete = document.getElementById('btn-delete');
         if (btnDelete) {
-            btnDelete.disabled = (n === 0 || hasApproved);
-            if (hasApproved) {
+            btnDelete.disabled = (n === 0 || hasApproved || hasLocked);
+            if (hasLocked) {
+                btnDelete.title = 'This document is locked. Unlock it first.';
+            } else if (hasApproved) {
                 btnDelete.title = 'Document Control: Approved/Posted invoices cannot be deleted. Use Admin Cancel instead.';
             } else {
                 btnDelete.title = n > 0 ? 'Delete Selected' : 'Delete Selected';
@@ -619,10 +665,10 @@
         const isSingleSelected = (n === 1);
         const btnPrintPayable = document.getElementById('btn-print-payable');
         if (btnPrintPayable) {
-            btnPrintPayable.disabled = !isSingleSelected;
+            btnPrintPayable.disabled = !(isSingleSelected && !hasLocked);
             const docNo = checked[0]?.closest('tr')?.dataset?.invNo || '';
-            btnPrintPayable.title = isSingleSelected 
-                ? 'Print Document (' + docNo + ')' 
+            btnPrintPayable.title = isSingleSelected
+                ? (hasLocked ? 'This document is locked. Unlock it first.' : 'Print Document (' + docNo + ')')
                 : 'Select 1 document to print';
         }
 
@@ -667,6 +713,10 @@
             showToast('warning', 'Invalid document selection.');
             return;
         }
+        if (row.dataset.locked === '1') {
+            showToast('error', 'This document is locked. Unlock it first.');
+            return;
+        }
         const invId = row.dataset.id;
         window.open('/accounting/invoice/' + invId + '/print', '_blank');
     }
@@ -682,6 +732,11 @@
     function confirmDelete() {
         const checked = [...document.querySelectorAll('.row-check:checked')];
         if (!checked.length) return;
+        const hasLocked = checked.some(cb => cb.closest('tr')?.dataset.locked === '1');
+        if (hasLocked) {
+            showToast('error', 'This document is locked. Unlock it first.');
+            return;
+        }
         const hasApproved = checked.some(cb => cb.closest('tr')?.dataset.approved === '1');
         if (hasApproved) {
             showToast('error', 'Document Control: Approved invoices cannot be deleted. Administrators must use the Cancel action.');
@@ -849,14 +904,40 @@
     }
 
     /* ================================================================
-       LOCK TOGGLE (visual only)
+       LOCK / UNLOCK SELECTED
     ================================================================ */
-    function toggleLock(el) {
-        const locked = el.classList.contains('fa-lock');
-        el.classList.toggle('fa-lock', !locked);
-        el.classList.toggle('fa-unlock', locked);
-        el.title = locked ? 'Lock' : 'Unlock';
-        showToast('info', locked ? 'Row unlocked.' : 'Row locked.');
+    async function toggleLockSelected() {
+        const checked = [...document.querySelectorAll('.row-check:checked')];
+        if (!checked.length) {
+            showToast('info', 'Please select at least one invoice.');
+            return;
+        }
+        const ids = checked.map(cb => cb.value);
+        const rows = checked.map(cb => cb.closest('tr'));
+        const allLocked = rows.every(r => r && r.dataset.locked === '1');
+        const targetLock = !allLocked;
+        if (!confirm((targetLock ? 'Lock' : 'Unlock') + ' ' + ids.length + ' selected invoice(s)?')) return;
+
+        try {
+            const resp = await fetch('{{ route("accounting.invoices.toggle-lock") }}', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+                    'Accept': 'application/json'
+                },
+                body: JSON.stringify({ ids: ids, lock: targetLock })
+            });
+            const data = await resp.json();
+            if (data.success) {
+                showToast('success', data.message || 'Updated.');
+                setTimeout(() => window.location.reload(), 500);
+            } else {
+                showToast('error', data.message || 'Failed to update lock.');
+            }
+        } catch (e) {
+            showToast('error', 'Failed to update lock.');
+        }
     }
 
     /* ================================================================
@@ -1203,9 +1284,11 @@
     
     function toggleTools() {
         const panel = document.getElementById('Tools-panel');
+        const btn = document.getElementById('btn-Tools');
+        if (!panel || !btn) return;
         const open  = panel.style.display === 'none';
         panel.style.display = open ? 'block' : 'none';
-        document.getElementById('btn-Tools').classList.toggle('active', open);
+        btn.classList.toggle('active', open);
     }
 
     function buildConfigPanel() {

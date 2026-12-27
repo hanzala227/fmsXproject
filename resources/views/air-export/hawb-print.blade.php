@@ -122,6 +122,26 @@ body { background:#475569; font-family: Arial, Helvetica, sans-serif; font-size:
     border-radius: 3px;
     z-index: 10;
 }
+.draft-watermark {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) rotate(-38deg);
+    font-family: 'Inter', Arial, sans-serif;
+    font-size: 190px;
+    font-weight: 900;
+    letter-spacing: 24px;
+    color: rgba(100, 116, 139, 0.22);
+    border: 14px solid transparent; /* borderless look; width kept so layout/print scale don't change */
+    padding: 18px 56px;
+    border-radius: 20px;
+    z-index: 50;
+    pointer-events: none;
+    user-select: none;
+}
 .iata-terms-wrapper {
     display: none;
     margin-top: 25px;
@@ -370,7 +390,8 @@ body { background:#475569; font-family: Arial, Helvetica, sans-serif; font-size:
     body { background: #fff; }
     .toolbar { display: none !important; }
     .page-wrapper { margin: 0; padding: 0; width: 100%; box-shadow: none; }
-    .awb-document { width: 100%; }
+    /* overflow: keep the rotated DRAFT box inside the page so Chrome never shrinks the print to fit */
+    .awb-document { width: 100%; overflow: hidden; }
     .hawb-field { border: none !important; box-shadow: none !important; }
     .hawb-select { border: none !important; appearance: none; -webkit-appearance: none; }
     
@@ -392,6 +413,11 @@ body { background:#475569; font-family: Arial, Helvetica, sans-serif; font-size:
         border: none !important;
         background: transparent !important;
         color: #000 !important;
+    }
+    .draft-watermark {
+        z-index: 99999 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
     }
     .iata-terms-wrapper {
         box-shadow: none !important;
@@ -421,8 +447,8 @@ body { background:#475569; font-family: Arial, Helvetica, sans-serif; font-size:
             <option value="AGENT">AGENT</option>
         </select>
 
-        <label>Doc. Package:</label>
-        <select id="docPackageSelect">
+        <label style="display:none;">Doc. Package:</label>
+        <select id="docPackageSelect" style="display:none;">
             <option value="all" selected>All parties + 1 more copy</option>
             <option value="original">Original Only</option>
         </select>
@@ -438,6 +464,7 @@ body { background:#475569; font-family: Arial, Helvetica, sans-serif; font-size:
 
 <div class="page-wrapper">
     <div class="awb-document">
+        <div class="draft-watermark" aria-hidden="true">DRAFT</div>
         <!-- Copy Designation Title / Watermark -->
         <div id="hawb_copy_designation" class="hawb-copy-title">Original 2 (for Consignee)</div>
 
@@ -833,6 +860,32 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
     }
+});
+
+// Shrink only the values that don't fit their box, so nothing is cut off on paper; undone after printing.
+window.addEventListener('beforeprint', function() {
+    document.querySelectorAll('input.hawb-field, textarea.hawb-field').forEach(function(el) {
+        if (!(el.value || '').trim() || !el.offsetParent) return;
+        var fits = function() {
+            return el.tagName === 'INPUT'
+                ? el.scrollWidth <= el.clientWidth + 1
+                : el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1;
+        };
+        if (fits()) return;
+        el.dataset.fitOrigFont = el.style.fontSize;
+        var size = parseFloat(getComputedStyle(el).fontSize);
+        while (!fits() && size > 6.5) {
+            size -= 0.25;
+            el.style.setProperty('font-size', size + 'px', 'important');
+        }
+    });
+});
+window.addEventListener('afterprint', function() {
+    document.querySelectorAll('[data-fit-orig-font]').forEach(function(el) {
+        el.style.removeProperty('font-size');
+        el.style.fontSize = el.dataset.fitOrigFont;
+        delete el.dataset.fitOrigFont;
+    });
 });
 </script>
 

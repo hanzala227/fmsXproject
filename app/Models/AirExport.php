@@ -19,7 +19,7 @@ class AirExport extends Model
         'forwarding_agent_id', 'oversea_agent_id', 'carrier_id', 'acct_carrier_id',
         'flight_no', 'dep_port_id', 'dst_port_id', 'etd', 'eta', 'atd', 'ata',
         'pkg_qty', 'pkg_unit_id', 'gross_weight', 'chargeable_weight',
-        'volume', 'buying_rate', 'selling_rate',
+        'volume', 'buying_rate', 'selling_rate', 'buying_rate_unit', 'selling_rate_unit',
         'freight_term', 'is_ecommerce', 'sales_type', 'is_blocked', 'internal_remark', 'color', 'label_description',
         'is_direct_master', 'dm_customer_id', 'dm_shipper_id', 'dm_bill_to_id', 'dm_consignee_id', 'dm_notify_id', 'dm_sales_person_id', 'agent_ref_no',
         'shipper_id', 'consignee_id', 'notify_id', 'actual_shipper_id',

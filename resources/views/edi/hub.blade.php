@@ -15,12 +15,11 @@
         .edi-crumbs li > span { color: #334155; font-weight: 700; }
 
         /* ---------- Hero banner ---------- */
-        .edi-hero { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; background: linear-gradient(120deg, #1e293b 0%, #0f172a 100%); border: 1px solid #0f172a; border-radius: 5px; padding: 14px 18px; margin-bottom: 10px; box-shadow: 0 6px 18px -10px rgba(15, 23, 42, 0.6); }
-        .edi-hero::after { content: ''; position: absolute; right: -50px; top: -70px; width: 190px; height: 190px; border-radius: 50%; background: radial-gradient(circle, rgba(56, 189, 248, 0.18), transparent 65%); pointer-events: none; }
-        .edi-hero-main { display: flex; align-items: flex-start; gap: 12px; position: relative; z-index: 1; min-width: 0; }
-        .edi-hero-icon { width: 38px; height: 38px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.35); color: #38bdf8; font-size: 16px; }
-        .edi-hero-title { font-size: 15px; font-weight: 800; letter-spacing: 0.6px; color: #fff; margin: 0; line-height: 1.25; }
-        .edi-hero-sub { margin: 4px 0 0; color: #94a3b8; font-size: 10.5px; line-height: 1.55; max-width: 760px; }
+        .edi-hero { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; background: #fff; border: 1px solid #e7ecf1; border-radius: 6px; padding: 12px 15px; margin-bottom: 10px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05); }
+        .edi-hero-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
+        .edi-hero-icon { width: 32px; height: 32px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; background: #eff6ff; border: 1px solid #bfdbfe; color: #2563eb; font-size: 14px; }
+        .edi-hero-title { font-size: 12px; font-weight: 800; letter-spacing: 0.3px; color: #2d3748; margin: 0; line-height: 1.25; text-transform: none; }
+        .edi-hero-sub { margin: 2px 0 0; color: #8e9eae; font-size: 10.5px; line-height: 1.4; max-width: 760px; }
         .edi-hero-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; position: relative; z-index: 1; }
 
         /* ---------- Buttons ---------- */
@@ -168,10 +167,8 @@
             <div class="edi-hero-main">
                 <span class="edi-hero-icon"><i class="fa fa-exchange"></i></span>
                 <div>
-                    <h1 class="edi-hero-title">EDI TRANSMISSION CENTER</h1>
-                    <p class="edi-hero-sub">
-                        Electronic Data Interchange engine for ocean carriers (UN/EDIFACT D96A IFTMIN &amp; D16A VERMAS SOLAS VGM) and air carriers (IATA Cargo-IMP e-AWB FWB/16 &amp; FHL/4).
-                    </p>
+                    <h1 class="edi-hero-title">EDI Transmission Center</h1>
+                    <p class="edi-hero-sub">Ocean and air export EDI messages.</p>
                 </div>
             </div>
             <div class="edi-hero-actions">
@@ -200,7 +197,7 @@
                 <div>
                     <div class="edi-format-code">UN/EDIFACT IFTMIN</div>
                     <div class="edi-format-name">Shipping Instructions (D96A)</div>
-                    <div class="edi-format-desc">Electronic Booking &amp; B/L SI data for shipping lines.</div>
+
                 </div>
             </div>
             <div class="edi-format edi-fmt-green">
@@ -208,7 +205,7 @@
                 <div>
                     <div class="edi-format-code">UN/EDIFACT VERMAS</div>
                     <div class="edi-format-name">SOLAS VGM Certified Weight (D16A)</div>
-                    <div class="edi-format-desc">Certified Gross Mass reporting per container.</div>
+
                 </div>
             </div>
             <div class="edi-format edi-fmt-sky">
@@ -216,7 +213,7 @@
                 <div>
                     <div class="edi-format-code">IATA Cargo-IMP FWB/16</div>
                     <div class="edi-format-name">Electronic Air Waybill (e-MAWB)</div>
-                    <div class="edi-format-desc">Direct electronic AWB data for airlines.</div>
+
                 </div>
             </div>
             <div class="edi-format edi-fmt-purple">
@@ -224,7 +221,7 @@
                 <div>
                     <div class="edi-format-code">IATA Cargo-IMP FHL/4</div>
                     <div class="edi-format-name">Consolidation List (e-HAWB)</div>
-                    <div class="edi-format-desc">House waybill manifest for consolidated flights.</div>
+
                 </div>
             </div>
         </div>
@@ -297,15 +294,15 @@
                                 <div class="edi-actions">
                                     <!-- Preview IFTMIN -->
                                     <button type="button" @click="openModal('iftmin', {{ $oe->id }})" class="edi-btn edi-btn-blue-soft">
-                                        <i class="fa fa-eye"></i> IFTMIN Preview
+                                        <i class="fa fa-eye"></i> Preview
                                     </button>
                                     <!-- Download IFTMIN -->
                                     <a href="{{ route('edi.ocean-export.iftmin.download', $oe->id) }}" class="edi-btn edi-btn-primary">
-                                        <i class="fa fa-download"></i> .edi (SI)
+                                        <i class="fa fa-download"></i> .edi
                                     </a>
                                     <!-- Preview VERMAS (SOLAS) -->
                                     <button type="button" @click="openModal('vermas', {{ $oe->id }})" class="edi-btn edi-btn-green-soft">
-                                        <i class="fa fa-balance-scale"></i> SOLAS VGM
+                                        <i class="fa fa-balance-scale"></i> VGM
                                     </button>
                                     <!-- Transmit IFTMIN -->
                                     <button type="button" @click="transmitEdi('/edi/ocean-export/{{ $oe->id }}/iftmin/transmit', 'IFTMIN')" class="edi-btn edi-btn-teal">
@@ -383,11 +380,11 @@
                                 <div class="edi-actions">
                                     <!-- Download FWB -->
                                     <a href="{{ route('edi.air-export.fwb.download', $ae->id) }}" class="edi-btn edi-btn-sky">
-                                        <i class="fa fa-download"></i> e-MAWB (FWB/16)
+                                        <i class="fa fa-download"></i> FWB/16
                                     </a>
                                     <!-- Download FHL -->
                                     <a href="{{ route('edi.air-export.fhl.download', $ae->id) }}" class="edi-btn edi-btn-purple">
-                                        <i class="fa fa-download"></i> e-HAWB (FHL/4)
+                                        <i class="fa fa-download"></i> FHL/4
                                     </a>
                                     <!-- Transmit FWB -->
                                     <button type="button" @click="transmitEdi('/edi/air-export/{{ $ae->id }}/fwb/transmit', 'FWB')" class="edi-btn edi-btn-teal">

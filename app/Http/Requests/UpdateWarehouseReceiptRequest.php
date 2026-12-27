@@ -14,13 +14,13 @@ class UpdateWarehouseReceiptRequest extends FormRequest
 
     public function rules(): array
     {
-        $receipt = $this->route('warehouse_receipt');
+        $receipt = $this->route('id') ?? $this->route('warehouse_receipt');
         $id = is_object($receipt) ? $receipt->id : $receipt;
         $companyId = is_object($receipt) ? ($receipt->company_id ?? $this->user()?->company_id ?? 1) : ($this->user()?->company_id ?? 1);
 
         return [
             'receipt_no' => [
-                'required',
+                'nullable',
                 'string',
                 'max:255',
                 Rule::unique('warehouse_receipts', 'receipt_no')->where('company_id', $companyId)->ignore($id),

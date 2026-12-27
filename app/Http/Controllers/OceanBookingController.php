@@ -124,7 +124,7 @@ class OceanBookingController extends Controller
         $customers = TradePartner::whereIn('type', ['CS', 'CLIENT'])->get();
         $truckers = TradePartner::whereIn('type', ['TR', 'TRUCKER'])->get();
         $vessels = Vessel::all();
-        $ports = Port::latest()->take(10)->get();
+        $ports = Port::where('type', 'SEA')->latest()->take(10)->get();
         $users = User::when(auth()->user()?->company_id, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
         $serviceTerms = ServiceTerm::all();
         $containerTypes = ContainerType::all();
@@ -137,7 +137,7 @@ class OceanBookingController extends Controller
     {
         $companyId = $this->getCompanyId();
         $validated = $request->validate([
-            'booking_no'          => ['required', 'string', Rule::unique('ocean_bookings', 'booking_no')->where('company_id', $companyId)],
+            'booking_no'          => ['nullable', 'string', Rule::unique('ocean_bookings', 'booking_no')->where('company_id', $companyId)],
             'booking_date'        => 'required|date',
             'quotation_no'        => 'nullable|string',
             'itn_no'              => 'nullable|string',
@@ -217,6 +217,10 @@ class OceanBookingController extends Controller
         }
         $validated['show_preferences'] = $request->boolean('show_preferences');
 
+        if (empty($validated['booking_no'])) {
+            $validated['booking_no'] = \App\Services\DocumentSequenceService::generateNumber('OBE', OceanBooking::class, 'booking_no', $companyId);
+        }
+
         $booking = OceanBooking::create($validated);
 
         $tab = $request->input('active_tab', 'basic');
@@ -234,7 +238,7 @@ class OceanBookingController extends Controller
         $customers = TradePartner::whereIn('type', ['CS', 'CLIENT'])->get();
         $truckers = TradePartner::whereIn('type', ['TR', 'TRUCKER'])->get();
         $vessels = Vessel::all();
-        $ports = Port::all();
+        $ports = Port::where('type', 'SEA')->orderBy('name')->get();
         $users = User::when(auth()->user()?->company_id, fn($q, $c) => $q->where('company_id', $c))->orderBy('name')->get();
         $serviceTerms = ServiceTerm::all();
         $containerTypes = ContainerType::all();

@@ -130,6 +130,8 @@ x-init="if(activeMenu) { openMenus.push(activeMenu); if(activeMenu === 'settings
                                     ['url' => '/warehouse/items', 'label' => 'Item List'],
                                     ['url' => '/warehouse/inventory/summary', 'label' => 'Inventory Summary'],
                                     ['url' => '/warehouse/inventory/detail', 'label' => 'Inventory Detail'],
+                                    ['url' => '/warehouse/adjustments', 'label' => 'Stock Adjustments'],
+                                    ['url' => '/warehouse/ledger', 'label' => 'Stock Ledger'],
                                 ]],
                                 ['url' => '/warehouse/automobile', 'label' => 'Automobile List'],
                             ]],

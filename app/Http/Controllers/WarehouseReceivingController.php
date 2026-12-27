@@ -163,6 +163,11 @@ class WarehouseReceivingController extends Controller
         }
         $companyId = $this->getCompanyId(true);
         $request->validate(['ids' => 'required|array', 'ids.*' => 'integer|exists:warehouse_receivings,id']);
+        $records = $this->scopeTenant(WarehouseReceiving::query(), $companyId)->with(['receipt', 'items'])->whereIn('id', $request->ids)->get();
+        $stock = app(\App\Services\WarehouseStockService::class);
+        foreach ($records as $r) {
+            $stock->reverseReceiving($r);
+        }
         $count = $this->scopeTenant(WarehouseReceiving::query(), $companyId)->whereIn('id', $request->ids)->delete();
         if ($request->wantsJson()) {
             return response()->json([
@@ -221,6 +226,9 @@ class WarehouseReceivingController extends Controller
                     }
                 }
             }
+
+            // Increase stock from received items
+            app(\App\Services\WarehouseStockService::class)->applyReceiving($receiving);
 
             DB::commit();
 
@@ -285,6 +293,23 @@ class WarehouseReceivingController extends Controller
     {
         DB::beginTransaction();
         try {
+            $warehouse_receiving->loadMissing('receipt');
+            $oldWarehouseId = $warehouse_receiving->receipt?->warehouse_id;
+            $oldCustomerId = $warehouse_receiving->customer_id ?? $warehouse_receiving->receipt?->customer_id;
+            $oldItems = $warehouse_receiving->items()->get();
+
+            // Reverse old stock first
+            app(\App\Services\WarehouseStockService::class)->reverseReceivingItems(
+                (int) $warehouse_receiving->company_id,
+                $oldWarehouseId,
+                $oldCustomerId,
+                $oldItems,
+                'receiving_reversal',
+                \App\Models\WarehouseReceiving::class,
+                $warehouse_receiving->id,
+                $warehouse_receiving->receipt?->receipt_no
+            );
+
             $data = $request->validated();
 
             if ($request->filled('memos_json')) {
@@ -318,6 +343,10 @@ class WarehouseReceivingController extends Controller
                 }
             }
 
+            // Apply new stock
+            $warehouse_receiving->loadMissing('receipt');
+            app(\App\Services\WarehouseStockService::class)->applyReceiving($warehouse_receiving);
+
             DB::commit();
 
             if ($request->input('save_action') === 'save_new') {
@@ -336,6 +365,7 @@ class WarehouseReceivingController extends Controller
 
     public function destroy(Request $request, WarehouseReceiving $warehouse_receiving)
     {
+        app(\App\Services\WarehouseStockService::class)->reverseReceiving($warehouse_receiving);
         $warehouse_receiving->delete();
         if ($request->wantsJson() || $request->ajax()) {
             return response()->json(['success' => true, 'message' => 'Receiving record deleted successfully.']);

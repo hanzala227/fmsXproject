@@ -122,7 +122,7 @@
                     <span class="caption-subject"><i class="fa fa-history mr-2"></i> Booking Status{{ isset($booking) ? ' - ' . $booking->booking_no : '' }}</span>
                     <span style="font-size: 10px; color: #64748b; font-weight: 600; margin-left: 12px;"><i class="fa fa-user-circle"></i> OPERATOR: {{ strtoupper($currentUser->name ?? auth()->user()->name ?? 'N/A') }}</span>
                 </div>
-                <div class="actions" style="display: flex; gap: 5px; position: relative;">
+                <div class="actions" style="display: none !important; gap: 5px; position: relative;">
                     <button class="btn-default-gf" style="height: 22px; padding: 0 8px; font-size: 10px;" @click="ToolsOpen = !ToolsOpen"><i class="fa fa-cogs"></i> Docs <i class="fa fa-angle-down"></i></button>
                     <div x-show="ToolsOpen" @click.away="ToolsOpen = false" style="position: absolute; top: 100%; right: 0; background: white; border: 1px solid #ddd; z-index: 100; min-width: 180px; box-shadow: 0 2px 6px rgba(0,0,0,0.1);">
                         <a href="#" @click.prevent="blockShipment()" class="dropdown-item"><i class="fa fa-lock mr-2"></i> BLOCK</a>
@@ -183,10 +183,19 @@
                                 <div class="timeline-time">
                                     <span><i class="fa fa-calendar-alt"></i> <span x-text="log.event_time"></span></span>
                                     <span><i class="fa fa-clock"></i> <span x-text="log.time"></span></span>
+                                    <span x-show="log.event_datetime" style="font-size:9px;color:#94a3b8;" x-text="'(' + log.event_datetime + ')'"></span>
                                 </div>
-                                <div class="timeline-title" x-text="log.title"></div>
-                                <div class="timeline-user">Operator: <span style="color: var(--primary-blue);" x-text="log.user"></span></div>
-                                <div x-show="log.detail" x-text="log.detail" style="font-size:10px;color:#666;margin-top:2px;"></div>
+                                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                    <div class="timeline-title" x-text="log.action"></div>
+                                    <span x-show="log.status_code" style="background:#eef2ff;color:#4338ca;padding:1px 6px;border-radius:3px;font-size:9px;font-weight:700;" x-text="log.status_code"></span>
+                                </div>
+                                <div class="timeline-user">Operator: <span style="color: var(--primary-blue);" x-text="log.user"></span> <span x-show="log.user_initials" style="color:#94a3b8;font-size:9px;" x-text="'(' + log.user_initials + ')'"></span></div>
+                                <div x-show="log.details" x-text="log.details" style="font-size:10px;color:#666;margin-top:2px;"></div>
+                                <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:9px;color:#94a3b8;margin-top:4px;">
+                                    <span x-show="log.booking_no">Booking: <span x-text="log.booking_no"></span></span>
+                                    <span x-show="log.office">Office: <span x-text="log.office"></span></span>
+                                    <span x-show="log.id">Log ID: <span x-text="log.id"></span></span>
+                                </div>
                             </div>
                         </div>
                     </template>

@@ -342,11 +342,11 @@ class FreightStatementController extends Controller
 
         $customerInfo = [
             'code'    => $tradePartner?->code ?: ('CUST-' . str_pad($tradePartner?->id ?? 1, 6, '0', STR_PAD_LEFT)),
-            'name'    => $tradePartner?->name ?: 'Customer Account',
-            'address' => $tradePartner?->local_address ?: ($tradePartner?->billing_address ?: 'Dhaka, Bangladesh'),
-            'contact' => $tradePartner?->accountant_name ?: 'Accounts Dept',
-            'phone'   => $tradePartner?->phone ?: '+880 1711 000000',
-            'email'   => $tradePartner?->email ?: 'accounts@silkcontainer.com',
+            'name'    => $tradePartner?->name ?: 'All Accounts',
+            'address' => $tradePartner?->local_address ?: ($tradePartner?->billing_address ?: '—'),
+            'contact' => $tradePartner?->accountant_name ?: ($tradePartner?->contact_person ?: '—'),
+            'phone'   => $tradePartner?->phone ?: '—',
+            'email'   => $tradePartner?->email ?: '—',
         ];
 
         // Fetch Invoices
@@ -579,8 +579,26 @@ class FreightStatementController extends Controller
         $statementNo = 'SOA-SCL-' . $asOfCarbon->format('Y') . '-' . str_pad($tradePartner?->id ?? 156, 5, '0', STR_PAD_LEFT);
 
         $company = \App\Models\Company::find($companyId);
-        $companyName = $company?->name ?? 'Silk Container Lines Ltd';
+        $companyName = $company?->name ?? 'FreitX';
         $companyLogo = (!empty($company?->logo) && file_exists(public_path('storage/' . $company->logo))) ? asset('storage/' . $company->logo) : null;
+        $companyAddressLines = [];
+        if (!empty($company?->address)) {
+            foreach (preg_split('/\r\n|\r|\n/', (string) $company->address) as $addrLine) {
+                $t = trim($addrLine);
+                if ($t !== '') {
+                    $companyAddressLines[] = $t;
+                }
+            }
+        }
+        $companyPhone = $company?->phone ?? '';
+        $companyEmail = $company?->email ?? '';
+        $companyWebsite = '';
+        if (!empty($companyEmail) && str_contains($companyEmail, '@')) {
+            $domain = substr(strrchr($companyEmail, '@'), 1);
+            if ($domain !== '') {
+                $companyWebsite = 'www.' . $domain;
+            }
+        }
 
         // Bank Details (Support dual BDT & USD bank details per client markup)
         $baseBankQuery = fn() => \Illuminate\Support\Facades\DB::table('banks')
@@ -621,6 +639,10 @@ class FreightStatementController extends Controller
             'currency'            => 'USD',
             'companyName'         => $companyName,
             'companyLogo'         => $companyLogo,
+            'companyAddressLines' => $companyAddressLines,
+            'companyPhone'        => $companyPhone,
+            'companyEmail'        => $companyEmail,
+            'companyWebsite'      => $companyWebsite,
             'customerInfo'        => $customerInfo,
             'transactions'        => $transactions,
             'agingSummary'        => $agingBuckets,

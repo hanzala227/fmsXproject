@@ -1,4 +1,4 @@
-{{-- Universal Shipment Creation & Update Success Popup (1.5s Auto-Dismiss, No OK button) --}}
+{{-- Universal Shipment Creation & Update Success Popup (0.5s Auto-Dismiss, No OK button) --}}
 <div id="shipment-success-popup-container">
 @if(session('success'))
     <div id="shipment-success-popup-overlay" 
@@ -34,8 +34,8 @@
                 </p>
             </div>
 
-            <!-- Auto-dismiss 1.5s Progress Bar -->
-            <div id="shipment-success-progress" style="height: 3px; background: #059669; width: 100%; transition: width 1.5s linear;"></div>
+            <!-- Auto-dismiss 0.5s Progress Bar -->
+            <div id="shipment-success-progress" style="height: 3px; background: #059669; width: 100%; transition: width 0.5s linear;"></div>
         </div>
     </div>
 @endif
@@ -97,7 +97,7 @@
                         ${message}
                     </p>
                 </div>
-                <div id="shipment-success-progress" style="height: 3px; background: #059669; width: 100%; transition: width 1.5s linear;"></div>
+                <div id="shipment-success-progress" style="height: 3px; background: #059669; width: 100%; transition: width 0.5s linear;"></div>
             </div>
         `;
         document.body.appendChild(overlay);
@@ -116,10 +116,10 @@
             setTimeout(() => { bar.style.width = '0%'; }, 20);
         }
 
-        // Auto-dismiss exactly after 1.5 seconds (1500 ms)
+        // Auto-dismiss exactly after 0.5 seconds (500 ms)
         const autoTimer = setTimeout(() => {
             window.closeShipmentSuccessPopup();
-        }, 1500);
+        }, 500);
 
         const keyHandler = function(e) {
             if (e.key === 'Escape' || e.key === 'Enter') {
